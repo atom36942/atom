@@ -152,7 +152,7 @@ A route with a role, permission, deactivated or deleted check needs a non-empty 
 
 ### Tiers
 
-Four of the groups, `public`, `private`, `my` and `admin`, are the **tiers**: the access levels of Atom's table routes. Each tier sets who may call it and which rows they reach: `public` anyone, all rows; `private` any logged-in user, all rows, read only; `my` a logged-in user, own rows only; `admin` users granted the route, any row. A table is reached only through a tier whose `control` list has it (closed unless listed), and a column can be hidden per tier with `read_blocked` / `write_blocked`. `index`, `auth` and a project's own groups are not tiers.
+`my`, `public`, `private` and `admin` are the **tiers**: the access levels of Atom's table routes. What each allows, how a table is opened to one, and which to pick: [tier.md](tier.md).
 
 ### Anatomy of an Endpoint:
 ```python
