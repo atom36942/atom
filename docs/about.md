@@ -81,7 +81,7 @@ SHUTDOWN → stop background tasks → final buffer flush → close every client
    - `cache_users_role`, `cache_users_deactivated`, `cache_users_deleted`: Backs in-memory auth checks.
    - Write buffers: `buffer_postgres_create` and `buffer_postgres_log_api`.
 6. **Register on `app.state`**: All local `client_*`, `cache_*`, `buffer_*`, `config_*`, and `func_*` are bulk-mounted onto `app.state`, accessible in routes as `request.app.state.<name>`.
-7. **Periodic Tasks (`func_app_tasks_start`)**: Launches the buffer flush loop (`func_postgres_buffer_flush_periodic_task`, each database every `config_postgres_buffer_flush_auto_sec`, or its own `config_postgres_buffer_flush_auto_sec_<name>`), the scheduled-script loop when a `config_schedule_*` is on ([schedule.md](schedule.md); each table's `control.retention_day` runs as `script/postgres_cleanup.py`), the webhook delivery loop when `config_webhook_is_active` is on ([webhook.md](webhook.md)), and in-memory cache cleanup; `func_app_tasks_stop` cancels them at shutdown.
+7. **Periodic Tasks (`func_app_tasks_start`)**: Launches the buffer flush loop (`func_postgres_buffer_flush_periodic_task`, each database every `config_postgres_buffer_flush_auto_sec`, or its own `config_postgres_buffer_flush_auto_sec_<name>`), the scheduled-script loop when a `config_schedule_*` is on ([schedule.md](schedule.md); each table's `control.retention_day` runs as `script/postgres_cleanup.py`), the webhook delivery loop when `config_is_webhook_active` is on ([webhook.md](webhook.md)), the RAM history reading (`func_memory_history_periodic_task`) and in-memory cache cleanup; `func_app_tasks_stop` cancels them at shutdown.
 
 ### Shutdown Sequence:
 1. **Stop Tasks (`func_app_tasks_stop`)**: Cancels runtime background tasks and periodic flush loops with a 5-second graceful window.
@@ -174,7 +174,7 @@ async def func_api_my_api_usage(*, request: Request):
 | Element | Convention | Example |
 | :--- | :--- | :--- |
 | Route Path | `/<tier>/<action-kebab>` | `/my/object-create` |
-| Handler Function | `func_api_<tier>_<action_snake>` | `func_api_my_object_create` |
+| Handler Function | `func_api_<group>_<path words>`, the path's words in snake case; the index group's paths take `func_api_index` (a test checks Atom's) | `func_api_my_object_create`, `/openapi.json` → `func_api_index_openapi_json` |
 | Signature | Keyword-only `request` | `async def func_api_...(*, request: Request)` |
 
 ### Parameter Extraction — `func_request_param_read`:

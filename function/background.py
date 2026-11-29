@@ -20,7 +20,7 @@ def func_background_run(*, app_state: State, coroutine: Any) -> None:
     return
 
 def func_runtime_error_record(*, runtime_error_count: dict, key: str, error: Exception, print_every: int = 1) -> None:
-    """Count a background failure (shown on the monitor's Background tab, /admin/monitor?view=background) and print it; print_every > 1 thins out per-request errors."""
+    """Count a background failure (shown on the monitor's App tab, /admin/monitor?view=app) and print it; print_every > 1 thins out per-request errors."""
     runtime_error_count[key] = runtime_error_count.get(key, 0) + 1
     if runtime_error_count[key] == 1 or runtime_error_count[key] % print_every == 0: print(f"❌ {key} error #{runtime_error_count[key]}: {error!r}")
     return
@@ -107,7 +107,7 @@ def func_app_tasks_start(*, app_state: State) -> None:
         schedules = app_state.func_schedule_read(values=getattr(app_state, "_state", None) or vars(app_state))
         if postgres_master is not None and schedules:
             app_state.runtime_task_schedule = asyncio.create_task(app_state.func_schedule_periodic_task(client_postgres=postgres_master, schedules=schedules, timezone=app_state.func_schedule_timezone(name=app_state.config_schedule_timezone), runtime_error_count=app_state.runtime_error_count))
-        if postgres_master is not None and app_state.config_webhook_is_active:
+        if postgres_master is not None and app_state.config_is_webhook_active:
             app_state.runtime_task_webhook = asyncio.create_task(app_state.func_webhook_deliver_periodic_task(client_postgres=postgres_master, client_http=app_state.client_http, runtime_error_count=app_state.runtime_error_count))
     app_state.runtime_task_memory_history = asyncio.create_task(app_state.func_memory_history_periodic_task(app_state=app_state))
     app_state.runtime_task_inmemory_cache_cleanup = asyncio.create_task(app_state.func_inmemory_cache_cleanup_periodic_task(cache_api_response=app_state.cache_api_response, cache_api_response_bytes=app_state.cache_api_response_bytes, cache_ratelimiter=app_state.cache_ratelimiter, cache_token=app_state.cache_token, runtime_error_count=app_state.runtime_error_count))

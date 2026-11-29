@@ -26,7 +26,7 @@ class FunctionPackageTests(unittest.TestCase):
     def run_python(self, code):
         return subprocess.run(
             [sys.executable, "-c", textwrap.dedent(code)],
-            cwd=self.root, capture_output=True, text=True, timeout=30,
+            cwd=self.root, capture_output=True, text=True, timeout=30, check=False,
         )
 
     def assert_success(self, result):
@@ -90,14 +90,14 @@ class FunctionPackageTests(unittest.TestCase):
     def test_imported_helpers_do_not_conflict_with_definitions(self):
         self.write_module("custom_parser.py", """
             from function.request import func_query_bool_parse
-            def func_custom_parse(value):
-                return func_query_bool_parse(value)
+            def func_custom_parse(*, value):
+                return func_query_bool_parse(value=value)
         """)
         self.assert_success(self.run_python("""
             from function import func_custom_parse, func_query_bool_parse
             from function.request import func_query_bool_parse as original
             assert func_query_bool_parse is original
-            assert func_custom_parse("true") is True
+            assert func_custom_parse(value="true") is True
         """))
 
     def test_worker_imports_and_core_registration(self):

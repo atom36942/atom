@@ -11,49 +11,49 @@ from starlette.datastructures import State
 from .middleware import func_api_error
 
 # function
+def func_blob_url_parse(*, service: str, url: Any) -> tuple | None:
+    """A blob URL as (bucket or container, decoded key), or None when it is not one: http(s) with a host, no user or password, a container and a key.
+    S3 takes both styles (https://<bucket>.s3.<region>.amazonaws.com/<key> and https://s3.<region>.amazonaws.com/<bucket>/<key>), Azure https://<account>.blob.core.windows.net/<container>/<key>."""
+    if not isinstance(url, str) or not url.strip(): return None
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username or parsed.password: return None
+    if service == "s3" and parsed.hostname.split(".")[0] != "s3": container, key = parsed.hostname.split(".")[0], parsed.path.lstrip("/")
+    else:
+        parts = parsed.path.lstrip("/").split("/", 1)
+        if len(parts) != 2: return None
+        container, key = parts
+    decoded_key = urllib.parse.unquote(key)
+    return (container, decoded_key) if container and decoded_key else None
+
+async def func_blob_record_create(*, app_state: State, blob_list: list) -> None:
+    """Write the blob rows of an upload (type 1, a file sent through Atom) or of upload URLs (type 2) to master's blob table; nothing when there are none."""
+    if not blob_list: return
+    await app_state.func_postgres_create(client_postgres=app_state.client_postgres_dict.get("master"), client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=app_state.cache_postgres_schema_dict.get("master", {}), buffer_postgres=app_state.buffer_postgres_create, column_regex=app_state.func_column_regex(app_state=app_state, table="blob"), buffer_limit=app_state.func_buffer_limit(app_state=app_state, table="blob"), mode="now", table="blob", obj_list=blob_list)
+
 async def func_blob_url_delete(*, app_state: State, service: str, urls: list, user_id: int = None) -> list:
-    """Deletes S3 or Azure blobs by their URLs, optionally enforcing user ownership."""
+    """Deletes S3 or Azure blobs by their URLs, optionally enforcing user ownership; returns the URLs sent for deletion (one that is not a blob URL, or not the user's, is skipped)."""
+    if service not in ("s3", "azure"): raise Exception("unsupported blob service")
     if (service == "s3" and not app_state.client_s3) or (service == "azure" and not app_state.client_azure_blob):
         raise func_api_error(message="blob client not initialized", status_code=500)
     tasks = []
     deleted_urls = []
-    if service == "s3":
-        s3_batches = {}
-        for url in urls:
-            if not url: continue
-            parsed = urllib.parse.urlparse(url)
-            host_parts = parsed.netloc.split(".")
-            if host_parts[0] != "s3":
-                bucket = host_parts[0]
-                key = parsed.path.lstrip("/")
-            else:
-                parts = parsed.path.lstrip("/").split("/", 1)
-                if len(parts) != 2: continue
-                bucket, key = parts[0], parts[1]
-            decoded_key = urllib.parse.unquote(key)
-            if user_id is not None and not decoded_key.startswith(f"user_{user_id}/"): continue
-            s3_batches.setdefault(bucket, []).append({"Key": decoded_key})
-            deleted_urls.append(url)
-        for bucket, keys in s3_batches.items():
-            for i in range(0, len(keys), 1000):
-                tasks.append(app_state.client_s3.delete_objects(Bucket=bucket, Delete={"Objects": keys[i:i+1000], "Quiet": True}))
-    elif service == "azure":
-        for url in urls:
-            if not url: continue
-            parsed = urllib.parse.urlparse(url)
-            parts = parsed.path.lstrip("/").split("/", 1)
-            if len(parts) != 2: continue
-            container, key = parts[0], parts[1]
-            decoded_key = urllib.parse.unquote(key)
-            if user_id is not None and not decoded_key.startswith(f"user_{user_id}/"): continue
-            tasks.append(app_state.client_azure_blob.get_blob_client(container=container, blob=decoded_key).delete_blob())
-            deleted_urls.append(url)
+    s3_batches = {}
+    for url in urls:
+        if not (parsed := func_blob_url_parse(service=service, url=url)): continue
+        container, key = parsed
+        if user_id is not None and not key.startswith(f"user_{user_id}/"): continue
+        if service == "s3": s3_batches.setdefault(container, []).append({"Key": key})
+        else: tasks.append(app_state.client_azure_blob.get_blob_client(container=container, blob=key).delete_blob())
+        deleted_urls.append(url)
+    for bucket, keys in s3_batches.items():
+        for i in range(0, len(keys), 1000):
+            tasks.append(app_state.client_s3.delete_objects(Bucket=bucket, Delete={"Objects": keys[i:i+1000], "Quiet": True}))
     if tasks:
         results = await asyncio.gather(*tasks, return_exceptions=True)
         for res in results:
             if isinstance(res, Exception):
                 if type(res).__name__ != "ResourceNotFoundError": raise res
-        return deleted_urls
+    return deleted_urls
 
 async def func_blob_preview_urls_get(*, client_s3: Any, client_azure_blob: Any, config_azure_account_name: str, config_azure_account_key: str, config_blob_expire_sec_preview: int, service: str, urls: list, user_id: int = None) -> list:
     """Return one signed preview URL per input, in order, including duplicates."""
@@ -68,18 +68,8 @@ async def func_blob_preview_urls_get(*, client_s3: Any, client_azure_blob: Any, 
     objects = []
     # Validate the whole batch before signing; never skip entries or deduplicate.
     for url in urls:
-        if not isinstance(url, str) or not url.strip(): raise Exception("invalid blob URL")
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username or parsed.password:
-            raise Exception("invalid blob URL")
-        if service == "s3" and parsed.hostname.split(".")[0] != "s3":
-            container, key = parsed.hostname.split(".")[0], parsed.path.lstrip("/")
-        else:
-            parts = parsed.path.lstrip("/").split("/", 1)
-            if len(parts) != 2: raise Exception("invalid blob URL")
-            container, key = parts
-        decoded_key = urllib.parse.unquote(key)
-        if not container or not decoded_key: raise Exception("invalid blob URL")
+        if not (parsed := func_blob_url_parse(service=service, url=url)): raise Exception("invalid blob URL")
+        container, decoded_key = parsed
         if user_id is not None and not decoded_key.startswith(f"user_{user_id}/"):
             raise Exception("blob preview allowed only for own files")
         objects.append((container, decoded_key))
@@ -137,8 +127,7 @@ async def func_blob_upload_file(*, app_state: State, service: str, container: st
             file_url = blob_client.url
         output[item.filename] = file_url
         blob_list.append({"created_by_id": user_id, "type": 1, "service": service, "file_url": file_url})
-    if blob_list:
-        await app_state.func_postgres_create(client_postgres=app_state.client_postgres_dict.get("master"), client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=app_state.cache_postgres_schema_dict.get("master", {}), buffer_postgres=app_state.buffer_postgres_create, column_regex=app_state.func_column_regex(app_state=app_state, table="blob"), buffer_limit=app_state.func_buffer_limit(app_state=app_state, table="blob"), mode="now", table="blob", obj_list=blob_list)
+    await func_blob_record_create(app_state=app_state, blob_list=blob_list)
     return output
 
 async def func_blob_upload_url(*, app_state: State, service: str, container: str, count: int, user_id: int = None) -> list:
@@ -167,8 +156,7 @@ async def func_blob_upload_url(*, app_state: State, service: str, container: str
             file_url = f"https://{app_state.config_azure_account_name}.blob.core.windows.net/{container}/{file_key}"
             output.append({"upload_url": sas_url, "key": file_key, "file_url": file_url})
         blob_list.append({"created_by_id": user_id, "type": 2, "service": service, "file_url": file_url})
-    if blob_list:
-        await app_state.func_postgres_create(client_postgres=app_state.client_postgres_dict.get("master"), client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=app_state.cache_postgres_schema_dict.get("master", {}), buffer_postgres=app_state.buffer_postgres_create, column_regex=app_state.func_column_regex(app_state=app_state, table="blob"), buffer_limit=app_state.func_buffer_limit(app_state=app_state, table="blob"), mode="now", table="blob", obj_list=blob_list)
+    await func_blob_record_create(app_state=app_state, blob_list=blob_list)
     return output
 
 async def func_blob_containers_read(*, client_s3: Any, client_azure_blob: Any, service: str) -> list:
@@ -217,20 +205,16 @@ async def func_blob_container_ops(*, client_s3: Any, client_azure_blob: Any, con
             res = {"service": service, "mode": mode, "container": container}
         elif mode == "empty":
             container_client = client_azure_blob.get_container_client(container)
+            async def delete_batch(names):    # at most 256 blobs, Azure's batch limit
+                delete_responses = await container_client.delete_blobs(*names, delete_snapshots="include")
+                if hasattr(delete_responses, "__aiter__"):
+                    async for _ in delete_responses: pass
+                return len(names)
             deleted_count, batch = 0, []
             async for blob in container_client.list_blobs():
                 batch.append(blob.name)
-                if len(batch) >= 256:
-                    delete_responses = await container_client.delete_blobs(*batch, delete_snapshots="include")
-                    if hasattr(delete_responses, "__aiter__"):
-                        async for _ in delete_responses: pass
-                    deleted_count += len(batch)
-                    batch = []
-            if batch:
-                delete_responses = await container_client.delete_blobs(*batch, delete_snapshots="include")
-                if hasattr(delete_responses, "__aiter__"):
-                    async for _ in delete_responses: pass
-                deleted_count += len(batch)
+                if len(batch) >= 256: deleted_count, batch = deleted_count + await delete_batch(batch), []
+            if batch: deleted_count += await delete_batch(batch)
             res = {"service": service, "mode": mode, "container": container, "deleted": deleted_count}
         elif mode == "delete":
             await client_azure_blob.delete_container(container)

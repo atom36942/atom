@@ -25,6 +25,7 @@ from function import func_token_decode
 from function import func_api_key_decode
 from function import func_api_key_hash
 from function import func_middleware_check_auth
+from function import func_api_error
 from tests.support import database
 from router.auth import router
 
@@ -276,6 +277,17 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
                         await route.endpoint(request=request)
                     self.assertEqual(caught.exception.status_code, 500)
                     read.assert_not_awaited()
+
+    async def test_static_login_password_wrong_is_401(self):
+        endpoint = next(route.endpoint for route in router.routes if route.path == "/auth/login-password")
+        for password, result in (("right", "ok"), ("wrong", 401)):
+            with self.subTest(password=password):
+                state = SimpleNamespace(config_login_password="right", func_api_error=func_api_error, func_request_param_read=AsyncMock(return_value={"password": password}))
+                request = SimpleNamespace(app=SimpleNamespace(state=state))
+                if result == "ok": self.assertEqual((await endpoint(request=request))["message"], "ok")
+                else:
+                    with self.assertRaisesRegex(Exception, "incorrect password") as caught: await endpoint(request=request)
+                    self.assertEqual(caught.exception.status_code, 401)
 
     async def test_missing_secret_fails_token_creation(self):
         with self.assertRaisesRegex(Exception, "token secret key missing"):

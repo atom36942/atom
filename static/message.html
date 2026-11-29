@@ -210,6 +210,12 @@ dialog.dlg .choices button{display:inline-flex;align-items:center;justify-conten
 dialog.dlg .choices button:hover:not(:disabled){background:transparent;color:var(--text);border-color:transparent}
 dialog.dlg .choices button[aria-checked="true"]{background:var(--card);border-color:var(--line-strong);color:var(--brand-ink)}
 .choices svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* scrollbars: slim and always there, so a list that scrolls says so; faint at rest, clearer under the pointer, darkest while dragged (WebKit/Blink styles only: scrollbar-width / scrollbar-color would bring back the hidden overlay bar) */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(var(--hl),.1);border-radius:3px}
+:hover::-webkit-scrollbar-thumb{background:rgba(var(--hl),.28)}
+::-webkit-scrollbar-thumb:active{background:rgba(var(--hl),.4)}
 /* ==== end atom page: look ==== */
 :root{--mine:rgba(56,161,105,.14);--mine-line:rgba(56,161,105,.3)}
 body{height:100vh;height:100dvh;display:flex;justify-content:center;overflow:hidden}
@@ -317,7 +323,7 @@ h1{margin:0;font-size:18px;font-weight:600}
   </div>
   <dialog class="dlg" id="usersDialog" aria-labelledby="usersTitle">
     <div class="dlg-head"><div><h3 id="usersTitle">New message</h3></div><button type="button" class="dlg-x" id="usersClose" aria-label="Close" title="Close"></button></div>
-    <div class="dlg-body"><input id="userSearch" type="search" placeholder="Search username" autocomplete="off" maxlength="120" aria-label="Search username"/><div class="people" id="userList"></div></div>
+    <div class="dlg-body"><input id="userSearch" type="search" placeholder="Search" autocomplete="off" maxlength="120" aria-label="Search username"/><div class="people" id="userList"></div></div>
   </dialog>
 </main>
 <!-- ==== atom page: dialogs ==== -->

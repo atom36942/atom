@@ -8,20 +8,21 @@ from .middleware import func_api_error
 from .object import func_object_access
 
 # function
+BATCH_ROWS = 5000    # CSV rows read and written per batch, so memory stays flat at any file size
+
 async def func_mongodb_import(*, client_mongodb: Any, mode: str, database: str, table: str, file: Any) -> str:
     """Imports, updates, or deletes records in MongoDB from a CSV upload file in batches."""
     from pymongo import UpdateOne
     from pymongo import DeleteOne
     if not client_mongodb: raise func_api_error(message="mongodb client not initialized", status_code=500)
     count = 0
-    limit_batch = 5000
     collection = client_mongodb[database][table]
     def _mongodb_import_id(item, mode_name):
         if "id" not in item and "_id" not in item: raise Exception(f"CSV format error: MongoDB {mode_name} requires 'id' or '_id' column")
         oid = item.get("id") or item.get("_id")
         if not oid: raise Exception(f"CSV format error: MongoDB {mode_name} requires non-empty 'id' or '_id'")
         return oid
-    async for ol in func_api_file_to_chunks(upload_file=file, chunk_size=limit_batch):
+    async for ol in func_api_file_to_chunks(upload_file=file, chunk_size=BATCH_ROWS):
         if not ol: continue
         if mode == "create":
             await collection.insert_many(ol)
@@ -48,7 +49,7 @@ async def func_postgres_import(*, app_state: State, mode: str, table: str, file:
     count = 0
     async with client_postgres.acquire() as conn:
         async with conn.transaction():
-            async for ol in func_api_file_to_chunks(upload_file=file, chunk_size=5000):
+            async for ol in func_api_file_to_chunks(upload_file=file, chunk_size=BATCH_ROWS):
                 if not ol: continue
                 if mode in ("update", "delete") and any("id" not in obj for obj in ol): raise Exception(f"CSV format error: Postgres {mode} requires 'id' column")
                 if mode in ("create", "update"): func_object_access(app_state=app_state, connection=connection, table=table, group="admin", action=mode, obj_list=ol)

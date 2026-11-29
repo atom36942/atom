@@ -16,7 +16,7 @@ try{if(JSON.parse(localStorage.getItem('pgweb')||'{}').theme==='dark')document.d
   --rp-head:#f1ecf7;
   --side:#f9f9f9; --bg:#fff; --fg:#3a3633; --dim:#aaa; --line:#ddd;
   --th-fg:#333; --th-line:#eae9e9; --th-hover:#fafafa;
-  --row-odd:#f9f9f9; --row-even:#fff; --row-line:#f2f2f2; --row-hover:#fff7d6;
+  --row-line:#f2f2f2; --row-hover:#fff7d6;
   --sel:#3874d7; --sel-fg:#fff; --null:#bbb; --hl:#f1f1f1;
   --green:#7eb54e; --green-h:#64903e; --err:#c0392b; --warn:#b7791f;
   --table-list-bg:#fbfbfc; --runner-neutral:#f1f1f3;
@@ -34,7 +34,7 @@ try{if(JSON.parse(localStorage.getItem('pgweb')||'{}').theme==='dark')document.d
   --rp-head:#1a1d23;
   --side:#0f1114; --bg:#0b0d10; --fg:#e6eef3; --dim:#9aa0a6; --line:#23272e;
   --th-fg:#9aa0a6; --th-line:#23272e; --th-hover:#14171c;
-  --row-odd:#0f1114; --row-even:#0b0d10; --row-line:#1a1d23; --row-hover:#14202d;
+  --row-line:#1a1d23; --row-hover:#14202d;
   --sel:#4299e1; --sel-fg:#fff; --null:#5f656d; --hl:#1a1d23;
   --green:#8fc95f; --green-h:#a5d977; --err:#f2645a; --warn:#e0a84a;
   --table-list-bg:#17171e; --runner-neutral:#202027;
@@ -69,10 +69,12 @@ input:focus,select:focus,textarea:focus{border-color:#999}
 select,.fd-col{appearance:none;-webkit-appearance:none;-moz-appearance:none;padding-right:28px;cursor:pointer;
   background-image:var(--arrow);background-repeat:no-repeat;background-position:right 10px center;background-size:11px 11px}    /* every dropdown: one chevron, 10px from the edge */
 input[type="search"]::-webkit-search-cancel-button{cursor:pointer;margin-left:6px;position:relative;right:-2px}
-::-webkit-scrollbar{width:11px;height:11px}
-::-webkit-scrollbar-thumb{background:#c7c7c7;border-radius:6px;border:3px solid var(--bg)}
-:root[data-theme=dark] ::-webkit-scrollbar-thumb{background:#3a3a45}
-::-webkit-scrollbar-thumb:hover{background:var(--dim)}
+/* scrollbars: slim and always there, so a list that scrolls says so; faint at rest, clearer under the pointer, darkest while dragged; the same as Atom's other pages */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--fg) 10%,transparent);border-radius:3px}
+:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--fg) 28%,transparent)}
+::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--fg) 40%,transparent)}
 
 /* ==== shell: always present, empty until connected ==== */
 #app{display:flex;flex:1;min-width:0}
@@ -126,16 +128,7 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 #qclr svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}    /* a drawn × sits in the circle's exact centre, which a text × doesn't */
 #qclr:hover:not(:disabled){background:transparent;color:var(--err);border-color:transparent}    /* no fill on hover: just the red ×, like every page's search ×*/
 #qclr[hidden]{display:none}
-#tree{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-bottom:4px;font-size:12px;background:var(--bg);
-  scrollbar-width:thin;scrollbar-color:transparent transparent;transition:scrollbar-color .2s ease}
-#tree:hover{scrollbar-color:rgba(0,0,0,.25) transparent}
-:root[data-theme=dark] #tree:hover{scrollbar-color:rgba(255,255,255,.25) transparent}
-#tree::-webkit-scrollbar{width:5px}
-#tree::-webkit-scrollbar-track{background:transparent}
-#tree::-webkit-scrollbar-thumb{background:transparent;border-radius:3px;border:none;transition:background .2s ease}
-#tree:hover::-webkit-scrollbar-thumb{background:rgba(0,0,0,.2)}
-:root[data-theme=dark] #tree:hover::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2)}
-#tree::-webkit-scrollbar-thumb:hover{background:var(--dim)}
+#tree{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-bottom:4px;font-size:12px;background:var(--bg)}
 .obj{display:flex;align-items:center;gap:8px;height:29px;padding:0 12px;cursor:pointer;white-space:nowrap;
   border-bottom:1px solid var(--row-line)}
 .obj[hidden]{display:none}   /* author display:flex would otherwise beat the UA [hidden] rule */
@@ -209,12 +202,12 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 @media (max-width:480px){#tabs{padding-right:6px}#tabs #connbtn,#tabs #optmore{padding:0 8px;margin-left:6px}}
 
 /* ==== the grid card: a header band like the row panel's (the table with its rows and size; pages, page size, refresh, download, filter, add), the slow-filter note, then the grid ==== */
-#gridcard,#qcard{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;margin:8px 10px 10px;background:var(--bg);
+#gridcard,#qcard{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;margin:8px 8px 8px 0;background:var(--bg);
   border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow);overflow:hidden}
 #qcard[hidden]{display:none}
 #gridcard > #vp,#qcard > #vp{margin:0;border:0;border-radius:0;box-shadow:none}
 #v-rows,#qres{--rp-eff:max(300px,min(var(--rp-w,min(480px,42%)),calc(100% - 540px)))}    /* the panel's width: the chosen or default width, never leaving the grid card under about 470px (its header's one line) */
-#v-rows.rp-open #gridcard,#qres.rp-open > #qcard{margin-right:calc(var(--rp-eff) + 58px)}    /* the panel's width and right margin (10px) plus a 48px gap; a query result's grid makes the same room */
+#v-rows.rp-open #gridcard,#qres.rp-open > #qcard{margin-right:calc(var(--rp-eff) + 16px)}    /* the panel's width, its right margin and the gap between: 8px each, as between every card; a query result's grid makes the same room */
 #gridcard{container-type:inline-size}
 @container (max-width:500px){ #tools .pagenum{display:none} }    /* a narrow grid card: the page buttons stay, their label goes, so the header keeps one line */
 .card-head{display:flex;align-items:center;gap:4px;flex:none;min-height:52px;padding:6px 8px 6px 14px;border-bottom:1px solid var(--card-line);background:var(--th-bg)}    /* both cards' headers: one height, one band */
@@ -224,7 +217,7 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 .card-title b{display:block;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-sub{display:block;margin-top:1px;font:11.5px Menlo,Monaco,Consolas,"Courier New",monospace;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tools .gh-group{display:flex;align-items:center;gap:4px;flex:none}
-#tools .gh-group + .gh-group{margin-left:6px;padding-left:10px;border-left:1px solid var(--card-line)}    /* page size and pages, then the actions, with a divider between */
+#tools .gh-group + .gh-group{margin-left:10px;padding-left:12px;border-left:1px solid var(--card-line)}    /* three groups, a divider between each: page size and pages, the actions (refresh, download, add), the filter (filter, clear) */
 #tools .pagenav{gap:2px}
 #tools .pagenum{min-width:0;padding:0 4px;font-size:12px;white-space:nowrap}
 #tools #pagesize{height:26px;min-width:0;margin:0 2px;padding:2px 28px 2px 8px;font-size:12px}
@@ -262,7 +255,7 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 #faddcond{align-self:flex-start;height:28px;padding:0 10px;font-size:12px;color:var(--sel);border-style:dashed}
 #fdlg #fclr{margin-right:auto}
 #fdlg .fd-op,#pagesize{height:32px;min-width:68px;flex:none;padding:4px 28px 4px 10px;font-size:12px}
-.detail-tools{height:50px;flex:none;display:flex;align-items:center;gap:8px;padding:8px 10px;
+.detail-tools{height:50px;flex:none;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 0;
   border:0;background:transparent}    /* on the backdrop, above its table card */
 .detail-tools input{width:210px;min-width:120px;flex:0 1 210px;height:32px;padding:4px 6px 4px 9px;order:4}
 .detail-tools .sp{flex:1;order:1}.detail-count{order:2;color:var(--dim);font-size:12px;white-space:nowrap}
@@ -282,7 +275,7 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 .pagenav[hidden]{display:none}
 .pagebtn{width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .pagebtn svg{width:14px;height:14px}
-.pagenum{font-size:13px;font-weight:700;color:var(--fg);user-select:none;min-width:48px;text-align:center}
+.pagenum{font-size:13px;font-weight:400;color:var(--fg);user-select:none;min-width:48px;text-align:center}
 
 #pane{flex:1;position:relative;min-height:0}
 .view{position:absolute;inset:0;display:none;flex-direction:column;min-height:0}
@@ -306,21 +299,20 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 #canvas{position:relative}
 #canvas.has-rows{border-bottom:2px solid var(--grid-edge)}
 #rows{position:absolute;top:0;left:0;width:100%;will-change:transform}
-.tr{display:flex;height:var(--row-h);contain:layout paint;background:var(--row-even);
+.tr{display:flex;height:var(--row-h);contain:layout paint;background:var(--bg);
     border-bottom:1px solid var(--row-line)}
 .tr[hidden]{display:none}   /* same [hidden] vs display:flex trap as .obj */
-.tr:nth-child(odd){background:var(--row-odd)}
 .tr:hover{background:var(--row-hover)}
 .td{flex:none;padding:0 9px;height:29px;line-height:29px;color:var(--fg);
     overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid var(--row-line)}
 .td:last-child{border-right:1px solid var(--th-line)}
 .td.null{color:var(--null);text-transform:uppercase}
 /* ==== row panel: one row's fields beside the grid ==== */
-.tr.rp-sel,.tr.rp-sel:nth-child(odd){background:var(--row-hover)}    /* the panel's row stays lit in the hover colour */
+.tr.rp-sel{background:var(--row-hover)}    /* the panel's row stays lit in the hover colour */
 #rows .td{cursor:pointer}
 #rowpanel .iconbtn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #rowpanel[hidden]{display:none}
-#rowpanel{position:absolute;top:8px;right:10px;bottom:10px;width:var(--rp-eff);z-index:5;display:flex;flex-direction:column;min-height:0;
+#rowpanel{position:absolute;top:8px;right:8px;bottom:8px;width:var(--rp-eff);z-index:5;display:flex;flex-direction:column;min-height:0;
   background:var(--bg);border:1px solid var(--card-line);border-radius:6px;overflow:hidden;box-shadow:var(--card-shadow)}
 #rp-resize{position:absolute;left:-3px;top:0;bottom:0;width:6px;cursor:col-resize;z-index:1}
 #rp-resize:hover,#rp-resize.dragging{background:var(--nav)}
@@ -402,7 +394,7 @@ button.danger:hover:not(:disabled){background:var(--err);border-color:var(--err)
 #empty.on{display:flex}
 
 /* ==== detail panes ==== */
-.detail-wrap,#dbcat-wrap{flex:1;min-height:0;overflow:auto;margin:0 10px 10px;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* each tab's table is a card, like the rows grid */
+.detail-wrap,#dbcat-wrap{flex:1;min-height:0;overflow:auto;margin:0 8px 8px 0;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* each tab's table is a card, like the rows grid */
 .view:has(> .detail-wrap),#v-info,#v-health{background:var(--canvas)}
 .detail-grid{width:auto;min-width:0;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:12px;
   border-right:1px solid var(--th-line)}
@@ -410,7 +402,6 @@ button.danger:hover:not(:disabled){background:var(--err);border-color:var(--err)
   overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid var(--row-line);border-bottom:1px solid var(--row-line)}
 .detail-grid th{height:40px;line-height:39px;position:sticky;top:0;z-index:2;background:var(--th-bg);color:var(--th-fg);font-weight:700;
   border-right-color:var(--th-line);border-bottom-color:var(--th-line)}
-.detail-grid tbody tr:nth-child(odd){background:var(--row-odd)}
 .detail-grid tbody tr:hover{background:var(--row-hover)}
 .detail-grid td{height:30px;line-height:29px;color:var(--fg);cursor:default}
 .detail-grid th:last-child,.detail-grid td:last-child{border-right:0}
@@ -418,7 +409,7 @@ button.danger:hover:not(:disabled){background:var(--err);border-color:var(--err)
 .detail-grid .empty-detail,#dbcat-table .empty-detail{height:90px;line-height:90px;text-align:center;color:var(--dim);font-family:inherit}
 
 #sqlwrap{height:210px;min-height:70px;flex:none;position:relative;overflow:hidden;
-  margin:10px 10px 0;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* the editor is a card too */
+  margin:8px 8px 0 0;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* the editor is a card too; 8px around every card, as in the side column */
 #sqlresizer{height:9px;margin:-4px 0 -4px 0;position:relative;z-index:10;cursor:row-resize;
   display:flex;align-items:center;justify-content:center;flex:none;
   touch-action:none;user-select:none;outline:none}
@@ -456,7 +447,7 @@ body.resizing-col *{user-select:none!important}
 .sql-key{color:var(--sql-key);font-weight:400}.sql-string{color:var(--sql-string)}
 .sql-ident{color:var(--sql-ident)}.sql-number{color:var(--sql-number)}.sql-comment{color:var(--sql-comment)}
 .sql-param{color:var(--sql-param)}.sql-type{color:var(--sql-type)}.sql-fn{color:var(--sql-fn)}
-#qbar{display:flex;align-items:center;gap:10px;padding:8px 10px}    /* on the backdrop, between the editor and the results cards */
+#qbar{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 0}    /* on the backdrop, between the editor and the results cards */
 #qmsg{color:#888;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto;min-width:0;flex:0 1 auto}    /* fills the middle and gives way first: the buttons keep their places */
 #qbar > button{flex:none}
 #qmsg.err{color:var(--err)}
@@ -547,7 +538,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .json-key{color:var(--sql-ident)}.json-string{color:var(--sql-string)}.json-number{color:var(--sql-number)}
 .json-bool{color:var(--sql-key)}.json-null{color:var(--null)}
 #v-info{overflow:hidden;padding:0}
-#dbinfo-summary{height:100%;overflow:auto;padding:8px 10px 10px}
+#dbinfo-summary{height:100%;overflow:auto;padding:8px 8px 8px 0}
 .dbi{max-width:1100px;display:flex;flex-direction:column;gap:10px}
 .dbi > section{padding:14px 16px;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* one card per section, as in the rows view */
 .dbi-msg{color:var(--dim);font-size:13px}
@@ -577,7 +568,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .dbi-kv dd{display:flex;align-items:center;gap:6px;margin:0;min-width:0;color:var(--fg);font-family:Menlo,Monaco,Consolas,"Courier New",monospace;word-break:break-all}
 .dbi-kv dd .iconbtn{width:24px;height:24px;flex:none}
 #dbinfo-catalog{height:100%;display:flex;flex-direction:column;min-height:0}
-#v-health{overflow:auto;padding:8px 10px 10px}
+#v-health{overflow:auto;padding:8px 8px 8px 0}
 /* Health's KPI cards: label and state on top, the number, a one-line note (… past that, all of it on hover); the left edge in the state's colour */
 .hl-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px}
 .hl-tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid var(--card-line);border-left-width:3px;border-radius:6px;background:var(--bg);box-shadow:var(--card-shadow)}
@@ -606,7 +597,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .hl-table tbody td.hl-none:first-child{color:var(--dim);font-weight:400}
 .hl-actions{margin:8px 0 0;padding-left:18px;font-size:12.5px}
 #dbinfo-catalog[hidden],#dbinfo-summary[hidden]{display:none}
-#dbcat-tools{height:50px;display:flex;align-items:center;gap:8px;padding:8px 10px;background:transparent}
+#dbcat-tools{height:50px;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 0;background:transparent}
 #dbcat-title{font-weight:700}.dbcat-sp{flex:1}#dbcat-count{color:var(--dim);white-space:nowrap}
 #dbcat-search{width:190px;height:32px;padding:4px 6px 4px 9px}#dbcat-download{width:32px;height:32px;padding:0}
 #dbcat-table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:auto;min-width:0;font-size:12px}
@@ -676,9 +667,6 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .login-saved-search{width:min(240px,55%);padding:4px 8px;font-size:12px;font-weight:400;text-transform:none;letter-spacing:normal;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
 .login-saved-search:focus{outline:none;border-color:var(--dim)}
 .login-saved-empty{padding:8px;text-align:center;font-size:11px;color:var(--dim)}
-.login-saved-list::-webkit-scrollbar{width:6px}
-.login-saved-list::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
-.login-saved-list::-webkit-scrollbar-thumb:hover{background:var(--dim)}
 .saved-conn-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 4px 3px 10px;
   border:1px solid var(--line);border-radius:4px;background:var(--bg);cursor:pointer;transition:all .12s}
 .saved-conn-row:hover{border-color:#888;background:var(--hl)}
@@ -790,7 +778,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
           <div class="login-saved" id="login-saved" hidden>
             <div class="login-saved-head">
               <span>Saved Connections <span id="home-saved-count" class="login-saved-count"></span></span>
-              <input type="search" id="home-saved-search" class="login-saved-search" placeholder="Search…" aria-label="Search saved connections" autocomplete="off" spellcheck="false" hidden>
+              <input type="search" id="home-saved-search" class="login-saved-search" placeholder="Search" aria-label="Search saved connections" autocomplete="off" spellcheck="false" hidden>
             </div>
             <div class="login-saved-list" id="home-saved-list"></div>
           </div>
@@ -820,6 +808,8 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
               <button class="iconbtn" id="rowrefresh" title="Refresh table data" aria-label="Refresh table data"></button>
               <button class="iconbtn" id="rowcsv" title="Download the rows on this page as CSV" aria-label="Download the rows on this page as CSV" disabled></button>
               <button class="iconbtn" id="rowadd" title="Add a row" aria-label="Add a row" disabled></button>
+            </div>
+            <div class="gh-group" aria-label="Filter">
               <button class="iconbtn" id="filterbtn" title="Filter rows" aria-label="Filter rows"></button>
               <button class="iconbtn" id="fclearbtn" title="Clear the filter" aria-label="Clear the filter" disabled></button>
             </div>
@@ -835,7 +825,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
           <div id="rp-resize" title="Drag to resize (double-click to reset)"></div>
           <div class="rp-head">
             <div class="rp-title"><b id="rp-title"></b><span class="card-sub" id="rp-sub"></span></div>
-            <input type="search" id="rp-search" placeholder="Filter fields" aria-label="Filter fields" autocomplete="off" spellcheck="false">
+            <input type="search" id="rp-search" placeholder="Search" aria-label="Filter fields" autocomplete="off" spellcheck="false">
             <button type="button" class="iconbtn" id="rp-prev" title="Previous row (↑)" aria-label="Previous row"></button>
             <button type="button" class="iconbtn" id="rp-next" title="Next row (↓)" aria-label="Next row"></button>
             <button type="button" class="iconbtn" id="rp-download" title="Download this row as CSV, one line per column" aria-label="Download this row as CSV"></button>
@@ -844,17 +834,17 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
           <div class="rp-body" id="rp-body"></div>
         </aside>
       </div>
-      <div class="view" id="v-struct"><div class="detail-tools"><label class="detail-filter-box"><span>Data type</span><select class="detail-filter" data-grid="g-struct" data-col="2" data-auto title="Filter by data type"><option value="">All</option></select></label><label class="detail-filter-box"><span>Key</span><select class="detail-filter" data-grid="g-struct" data-col="3" title="Filter by key"><option value="">All</option><option value="~Primary">Primary</option><option value="~Foreign">Foreign</option><option value="~Unique">Unique</option><option value="-">None</option></select></label><label class="detail-filter-box"><span>Nullable</span><select class="detail-filter" data-grid="g-struct" data-col="4" title="Filter by nullable"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Default</span><select class="detail-filter" data-grid="g-struct" data-col="5" title="Filter by default"><option value="">All</option><option value="+">Has one</option><option value="-">None</option></select></label><label class="detail-filter-box"><span>Generated</span><select class="detail-filter" data-grid="g-struct" data-col="6" title="Filter by generated or identity"><option value="">All</option><option value="+">Yes</option><option value="-">No</option></select></label><button type="button" class="detail-reset danger" title="Clear the filters and the search" hidden>Reset</button><input class="detail-search" data-grid="g-struct" data-one="column" data-many="columns" type="search" placeholder="Search columns"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-struct"><thead><tr><th>#</th><th>Column</th><th>Data type</th><th>Key</th><th>Nullable</th><th>Default</th><th>Generated</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-overview"><div class="detail-tools"><input class="detail-search" data-grid="g-overview" data-one="item" data-many="items" type="search" placeholder="Search overview"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-overview"><thead><tr><th>#</th><th>Schema</th><th>Owner</th><th>Kind</th><th>Estimated rows</th><th>Table size</th><th>Index size</th><th>Total size</th><th>Tablespace</th><th>Persistence</th><th>RLS</th><th>Comment</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-indexes"><div class="detail-tools"><label class="detail-filter-box"><span>Method</span><select class="detail-filter" data-grid="g-indexes" data-col="2" data-auto title="Filter by method"><option value="">All</option></select></label><label class="detail-filter-box"><span>Unique</span><select class="detail-filter" data-grid="g-indexes" data-col="4" title="Filter by unique"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Primary</span><select class="detail-filter" data-grid="g-indexes" data-col="5" title="Filter by primary"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Partial</span><select class="detail-filter" data-grid="g-indexes" data-col="7" title="Filter by partial"><option value="">All</option><option value="+">Yes</option><option value="-">No</option></select></label><button type="button" class="detail-reset danger" title="Clear the filters and the search" hidden>Reset</button><input class="detail-search" data-grid="g-indexes" data-one="index" data-many="indexes" type="search" placeholder="Search indexes"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-indexes"><thead><tr><th>#</th><th>Name</th><th>Method</th><th>Columns</th><th>Unique</th><th>Primary</th><th>Size</th><th>Predicate</th><th>Definition</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-constraints"><div class="detail-tools"><label class="detail-filter-box"><span>Kind</span><select class="detail-filter" data-grid="g-constraints" data-col="2" data-auto title="Filter by kind"><option value="">All</option></select></label><label class="detail-filter-box"><span>Deferrable</span><select class="detail-filter" data-grid="g-constraints" data-col="5" title="Filter by deferrable"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Validated</span><select class="detail-filter" data-grid="g-constraints" data-col="6" title="Filter by validated"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><button type="button" class="detail-reset danger" title="Clear the filters and the search" hidden>Reset</button><input class="detail-search" data-grid="g-constraints" data-one="constraint" data-many="constraints" type="search" placeholder="Search constraints"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-constraints"><thead><tr><th>#</th><th>Name</th><th>Kind</th><th>Columns</th><th>References</th><th>Deferrable</th><th>Validated</th><th>Definition</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-statistics"><div class="detail-tools"><input class="detail-search" data-grid="g-statistics" data-one="item" data-many="items" type="search" placeholder="Search statistics"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-statistics"><thead><tr><th>#</th><th>Seq scans</th><th>Index scans</th><th>Live rows</th><th>Dead rows</th><th>Inserts</th><th>Updates</th><th>Deletes</th><th>HOT updates</th><th>Last vacuum</th><th>Last autovacuum</th><th>Last analyze</th><th>Last autoanalyze</th><th>Heap hits</th><th>Heap reads</th><th>Index hits</th><th>Index reads</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-ddl"><div class="detail-tools"><input class="detail-search" data-grid="g-ddl" data-one="statement" data-many="statements" type="search" placeholder="Search DDL"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-ddl"><thead><tr><th>#</th><th>Object</th><th>Name</th><th>SQL</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-triggers"><div class="detail-tools"><input class="detail-search" data-grid="g-triggers" data-one="trigger" data-many="triggers" type="search" placeholder="Search triggers"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-triggers"><thead><tr><th>#</th><th>Name</th><th>Timing</th><th>Events</th><th>Level</th><th>Function</th><th>Enabled</th><th>Condition</th><th>Definition</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-policies"><div class="detail-tools"><input class="detail-search" data-grid="g-policies" data-one="policy" data-many="policies" type="search" placeholder="Search policies"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-policies"><thead><tr><th>#</th><th>Name</th><th>Mode</th><th>Command</th><th>Roles</th><th>Using</th><th>Check</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-privileges"><div class="detail-tools"><input class="detail-search" data-grid="g-privileges" data-one="grant" data-many="grants" type="search" placeholder="Search privileges"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-privileges"><thead><tr><th>#</th><th>Grantee</th><th>Privileges</th><th>Grantor</th><th>Grantable</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-partitions"><div class="detail-tools"><input class="detail-search" data-grid="g-partitions" data-one="partition" data-many="partitions" type="search" placeholder="Search partitions"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-partitions"><thead><tr><th>#</th><th>Schema</th><th>Partition</th><th>Bound</th><th>Estimated rows</th><th>Size</th><th>Tablespace</th></tr></thead><tbody></tbody></table></div></div>
-      <div class="view" id="v-dependencies"><div class="detail-tools"><input class="detail-search" data-grid="g-dependencies" data-one="dependency" data-many="dependencies" type="search" placeholder="Search dependencies"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-dependencies"><thead><tr><th>#</th><th>Type</th><th>Name</th><th>Relationship</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-struct"><div class="detail-tools"><label class="detail-filter-box"><span>Data type</span><select class="detail-filter" data-grid="g-struct" data-col="2" data-auto title="Filter by data type"><option value="">All</option></select></label><label class="detail-filter-box"><span>Key</span><select class="detail-filter" data-grid="g-struct" data-col="3" title="Filter by key"><option value="">All</option><option value="~Primary">Primary</option><option value="~Foreign">Foreign</option><option value="~Unique">Unique</option><option value="-">None</option></select></label><label class="detail-filter-box"><span>Nullable</span><select class="detail-filter" data-grid="g-struct" data-col="4" title="Filter by nullable"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Default</span><select class="detail-filter" data-grid="g-struct" data-col="5" title="Filter by default"><option value="">All</option><option value="+">Has one</option><option value="-">None</option></select></label><label class="detail-filter-box"><span>Generated</span><select class="detail-filter" data-grid="g-struct" data-col="6" title="Filter by generated or identity"><option value="">All</option><option value="+">Yes</option><option value="-">No</option></select></label><button type="button" class="detail-reset danger" title="Clear the filters and the search" hidden>Reset</button><input class="detail-search" data-grid="g-struct" data-one="column" data-many="columns" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-struct"><thead><tr><th>#</th><th>Column</th><th>Data type</th><th>Key</th><th>Nullable</th><th>Default</th><th>Generated</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-overview"><div class="detail-tools"><input class="detail-search" data-grid="g-overview" data-one="item" data-many="items" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-overview"><thead><tr><th>#</th><th>Schema</th><th>Owner</th><th>Kind</th><th>Estimated rows</th><th>Table size</th><th>Index size</th><th>Total size</th><th>Tablespace</th><th>Persistence</th><th>RLS</th><th>Comment</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-indexes"><div class="detail-tools"><label class="detail-filter-box"><span>Method</span><select class="detail-filter" data-grid="g-indexes" data-col="2" data-auto title="Filter by method"><option value="">All</option></select></label><label class="detail-filter-box"><span>Unique</span><select class="detail-filter" data-grid="g-indexes" data-col="4" title="Filter by unique"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Primary</span><select class="detail-filter" data-grid="g-indexes" data-col="5" title="Filter by primary"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Partial</span><select class="detail-filter" data-grid="g-indexes" data-col="7" title="Filter by partial"><option value="">All</option><option value="+">Yes</option><option value="-">No</option></select></label><button type="button" class="detail-reset danger" title="Clear the filters and the search" hidden>Reset</button><input class="detail-search" data-grid="g-indexes" data-one="index" data-many="indexes" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-indexes"><thead><tr><th>#</th><th>Name</th><th>Method</th><th>Columns</th><th>Unique</th><th>Primary</th><th>Size</th><th>Predicate</th><th>Definition</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-constraints"><div class="detail-tools"><label class="detail-filter-box"><span>Kind</span><select class="detail-filter" data-grid="g-constraints" data-col="2" data-auto title="Filter by kind"><option value="">All</option></select></label><label class="detail-filter-box"><span>Deferrable</span><select class="detail-filter" data-grid="g-constraints" data-col="5" title="Filter by deferrable"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><label class="detail-filter-box"><span>Validated</span><select class="detail-filter" data-grid="g-constraints" data-col="6" title="Filter by validated"><option value="">All</option><option value="=Yes">Yes</option><option value="=No">No</option></select></label><button type="button" class="detail-reset danger" title="Clear the filters and the search" hidden>Reset</button><input class="detail-search" data-grid="g-constraints" data-one="constraint" data-many="constraints" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-constraints"><thead><tr><th>#</th><th>Name</th><th>Kind</th><th>Columns</th><th>References</th><th>Deferrable</th><th>Validated</th><th>Definition</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-statistics"><div class="detail-tools"><input class="detail-search" data-grid="g-statistics" data-one="item" data-many="items" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-statistics"><thead><tr><th>#</th><th>Seq scans</th><th>Index scans</th><th>Live rows</th><th>Dead rows</th><th>Inserts</th><th>Updates</th><th>Deletes</th><th>HOT updates</th><th>Last vacuum</th><th>Last autovacuum</th><th>Last analyze</th><th>Last autoanalyze</th><th>Heap hits</th><th>Heap reads</th><th>Index hits</th><th>Index reads</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-ddl"><div class="detail-tools"><input class="detail-search" data-grid="g-ddl" data-one="statement" data-many="statements" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-ddl"><thead><tr><th>#</th><th>Object</th><th>Name</th><th>SQL</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-triggers"><div class="detail-tools"><input class="detail-search" data-grid="g-triggers" data-one="trigger" data-many="triggers" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-triggers"><thead><tr><th>#</th><th>Name</th><th>Timing</th><th>Events</th><th>Level</th><th>Function</th><th>Enabled</th><th>Condition</th><th>Definition</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-policies"><div class="detail-tools"><input class="detail-search" data-grid="g-policies" data-one="policy" data-many="policies" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-policies"><thead><tr><th>#</th><th>Name</th><th>Mode</th><th>Command</th><th>Roles</th><th>Using</th><th>Check</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-privileges"><div class="detail-tools"><input class="detail-search" data-grid="g-privileges" data-one="grant" data-many="grants" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-privileges"><thead><tr><th>#</th><th>Grantee</th><th>Privileges</th><th>Grantor</th><th>Grantable</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-partitions"><div class="detail-tools"><input class="detail-search" data-grid="g-partitions" data-one="partition" data-many="partitions" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-partitions"><thead><tr><th>#</th><th>Schema</th><th>Partition</th><th>Bound</th><th>Estimated rows</th><th>Size</th><th>Tablespace</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="view" id="v-dependencies"><div class="detail-tools"><input class="detail-search" data-grid="g-dependencies" data-one="dependency" data-many="dependencies" type="search" placeholder="Search"/><span class="sp"></span><span class="detail-count"></span></div><div class="detail-wrap"><table class="detail-grid" id="g-dependencies"><thead><tr><th>#</th><th>Type</th><th>Name</th><th>Relationship</th></tr></thead><tbody></tbody></table></div></div>
       <div class="view" id="v-query">
         <div id="sqlwrap">
           <pre id="sqlhl" aria-hidden="true"></pre>
@@ -1186,8 +1176,8 @@ async function doConnect(dsn){
   S.db = m.database; S.connectionUrl = m.connection_url || ''; S.tree = m.tree; S.dbInfo=null; S.dbCatalog={}; S.dbCatalogKind=''; S.connSeq=(S.connSeq||0)+1;    // a reply from the old connection is dropped
   $('health-summary').textContent='';    // another server's health must not show
   setConnected(true);
-  setSideTab('table', false);    // a new database opens on Tables; a reload keeps the tab (boot)
-  drawTree(); openRunner();
+  setSideTab('table', false);    // a new database opens on Tables, with its first table; a reload keeps the tab (boot)
+  drawTree(); await openDefault();
 }
 function disconnected(){ setConnected(false); }
 
@@ -1528,6 +1518,7 @@ function drawResetSql(){
   $('resetsql').disabled=!S.connected || ($('sql').value===DEFAULT_SQL && !S.local && $('qerror').hidden);    // shown always, so the bar never shifts
 }
 function openRunner(){
+  if(S.sideTab!=='sql') setSideTab('sql');    // the runner always comes with the SQL tab, never under Tables
   for(const el of document.querySelectorAll('.obj.on')) el.classList.remove('on');
   S.table=''; S.kind='';
   for(const t of document.querySelectorAll('.tab')) t.hidden = true;
@@ -1538,6 +1529,13 @@ function openRunner(){
   updateSqlHighlight();
   drawResetSql();
   $('sql').focus();
+}
+
+// what the page shows when nothing else is asked for: the open side tab's first object (Tables: the first table), or the runner on SQL or when the tab is empty
+function openDefault(){
+  const kind=S.sideTab||'table';
+  const first=kind==='sql' ? '' : ((S.tree.public||{})[kind]||[]).map(o=>o.name).sort((a,b)=>a.localeCompare(b))[0];
+  return first ? openObject(first, kind, 'rows') : openRunner();
 }
 
 /* ==== open a table ==== */
@@ -1852,9 +1850,9 @@ function drawBatchNav(){
   const unsupported='Requires a single-column primary key';
   $('prevbatch').title=!supported?unsupported:S.pageIndex===0?'First page':`Go to Page ${page-1}`;
   $('nextbatch').title=!supported?unsupported:!S.after?'No more rows':`Go to Page ${page+1}`;
-  const size=S.meta?.stats?.total_size, estimate=S.meta?.stats?.estimated_rows;
+  const estimate=S.meta?.stats?.estimated_rows;
   const rows=`${S.total.toLocaleString()} ${S.total===1?'row':'rows'}`;    // the rows in view: this page, with its filter
-  $('ftxt').textContent=size?`${rows} · ${size}`:rows;
+  $('ftxt').textContent=rows;    // the size is on the Overview tab, said once
   $('ftxt').title=`${rows} on this page${S.filters.length?' (filtered)':''}`+(estimate!=null?`; about ${estimate.toLocaleString()} rows in the table (PostgreSQL's estimate)`:'');
 }
 // pages follow the server's cursor: Next sends the last response's after, Previous the after saved for that page (S.cursors[i] opens page i+1; null is the first page)
@@ -2519,7 +2517,7 @@ function drawFilterActions(){
 // one condition row of the dialog: the column box searches the table's columns (colMenu), the operators follow the column's type
 function filterRow(f={col:'',op:'',val:''}){
   const row=el('div','fd-row'), col=el('input','fd-col'), op=el('select','fd-op'), val=el('input','fd-val'), del=iconButton('trash','Remove this condition','iconbtn fd-del');
-  col.placeholder='Search a column'; col.autocomplete='off'; col.spellcheck=false; col.value=f.col; col.setAttribute('role','combobox'); col.setAttribute('aria-controls','fcolmenu');
+  col.placeholder='Search'; col.autocomplete='off'; col.spellcheck=false; col.value=f.col; col.setAttribute('role','combobox'); col.setAttribute('aria-controls','fcolmenu');
   val.autocomplete='off'; val.value=f.val||'';
   const ops=()=>{ const previous=op.value||f.op, choices=filterOperators(col.value); op.innerHTML=choices.map(o=>`<option>${o}</option>`).join(''); op.value=choices.includes(previous)?previous:choices[0];
     const noValue=op.value.startsWith('IS '); val.disabled=noValue; val.placeholder=noValue?'No value needed':/LIKE$/.test(op.value)?'Contains (% for a pattern)':'Value'; };
@@ -2844,7 +2842,8 @@ function saveResult(format,rows,cols,filename){
   }
   saveFile(text,type,filename);
 }
-const streamSize=bytes=>bytes<1024 ? `${bytes} B` : bytes<1048576 ? `${(bytes/1024).toFixed(1)} KB` : `${(bytes/1048576).toFixed(1)} MB`;
+// a size in the next unit from 1024 up (12 KB, 3.4 MB, 1.5 GB): downloads and server health
+const bytesText=n=>{ if(n==null) return '—'; let v=Number(n); for(const u of ['B','KB','MB','GB','TB']){ if(Math.abs(v)<1024||u==='TB') return (u==='B'||u==='KB'||Math.abs(v)>=10?v.toFixed(0):v.toFixed(1))+' '+u; v/=1024; } };
 async function streamQuery(confirmed=false,filename='',options={file_format:'csv'}){
   const sql=$('sql').value.trim(); if(!sql) return;
   hideQueryError();
@@ -2874,12 +2873,12 @@ async function streamQuery(confirmed=false,filename='',options={file_format:'csv
     const reader=(options.gzip?response.body.pipeThrough(new CompressionStream('gzip')):response.body).getReader();    // gzip in the browser, as the rows arrive
     while(true){
       const {done,value}=await reader.read(); if(done) break;
-      bytes+=value.byteLength; $('streammsg').textContent=streamSize(bytes);
+      bytes+=value.byteLength; $('streammsg').textContent=bytesText(bytes);
       chunks.push(value);
     }
     saveFile(chunks,options.gzip?'application/gzip':(response.headers.get('Content-Type')||'text/csv').split(';')[0],filename); chunks=[];
-    $('streambar').value=1; $('streammsg').textContent=`${streamSize(bytes)} downloaded`;
-    toast(`Saved ${filename} (${streamSize(bytes)})`);
+    $('streambar').value=1; $('streammsg').textContent=`${bytesText(bytes)} downloaded`;
+    toast(`Saved ${filename} (${bytesText(bytes)})`);
   }catch(err){
     $('streammsg').textContent='Download failed'; showQueryError('Stream failed',err.message);
   }finally{
@@ -3316,7 +3315,6 @@ function alertBox(title, msg){
 // server health: the whole server this connection is on, as far as its login may see (POST /pgweb {action:'health'}, read-only); loaded fresh on each open and Refresh
 // one rule for PostgreSQL sizes on every page: a database in GB (tables and indexes come from the server in MB)
 const hlGB=n=>n==null?'—':(Number(n)/1024**3).toFixed(2)+' GB';
-const hlBytes=n=>{ if(n==null) return '—'; let v=Number(n); for(const u of ['B','KB','MB','GB','TB']){ if(Math.abs(v)<1024||u==='TB') return (u==='B'||u==='KB'||Math.abs(v)>=10?v.toFixed(0):v.toFixed(1))+' '+u; v/=1024; } };
 const hlSecs=n=>{ if(n==null) return '—'; n=Number(n); if(n<60) return n+' s'; if(n<3600) return Math.floor(n/60)+' min'; if(n<86400) return Math.floor(n/3600)+' hr '+Math.floor(n%3600/60)+' min'; return Math.floor(n/86400)+' days '+Math.floor(n%86400/3600)+' hr'; };
 function hlTable(cols, rows, empty){    // an empty table still shows its columns, with one row saying so: what would be there stays explicit
   const wrap=el('div','hl-wrap'), t=el('table','hl-table'), head=el('tr'), body=el('tbody');
@@ -3369,7 +3367,7 @@ function drawHealth(m){
     ['Connections',conText,null,r=>byDb[r.name]?.idleTx?'warn':''], ['Transactions',r=>Number(r.transactions).toLocaleString(),'num'],
     ['Rollback %',r=>r.rollback_percent,'num',r=>r.rollback_percent>=5?'bad':r.rollback_percent>=1?'warn':''],
     ['Cache hit %',r=>r.cache_hit_percent,'num',r=>r.cache_hit_percent!=null&&r.cache_hit_percent<95?'bad':r.cache_hit_percent!=null&&r.cache_hit_percent<99?'warn':''],
-    ['Deadlocks',r=>r.deadlocks,'num',r=>r.deadlocks?'warn':''], ['Temp spill',r=>hlBytes(r.temp_bytes),'num',r=>r.temp_bytes>=10*1024**3?'warn':''],
+    ['Deadlocks',r=>r.deadlocks,'num',r=>r.deadlocks?'warn':''], ['Temp spill',r=>bytesText(r.temp_bytes),'num',r=>r.temp_bytes>=10*1024**3?'warn':''],
     ['XID age',r=>Number(r.xid_age).toLocaleString(),'num',r=>r.xid_age>=1e9?'bad':r.xid_age>=5e8?'warn':'']
   ],m.databases,'No databases visible.'));    // always this database's row, and the others this login can see
   root.appendChild(wrap);
@@ -3415,7 +3413,7 @@ $('productname').onclick = $('brandname').onclick = () => {    // the name goes 
 /* ==== boot: restore the saved page ==== */
 async function restorePage(saved, first){
   if(!saved || saved.view === 'home' || saved.view === 'query'){
-    openRunner();
+    await openDefault();    // the runner if it was on SQL, else the open tab's first object
     return;
   }
   if(saved.view === 'info'){
@@ -3434,7 +3432,7 @@ async function restorePage(saved, first){
       if(await openObject(saved.table, kind, saved.view || 'rows', first)) return;
     }
   }
-  openRunner();
+  await openDefault();
 }
 
 /* the server holds one connection, so a reload just picks it back up */

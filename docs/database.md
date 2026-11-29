@@ -174,7 +174,7 @@ Atom can buffer high-volume write requests in application memory and insert them
 ### The Two Runtime Buffers:
 Lifespan initializes two independent buffer dictionaries on `app.state`:
 1. **`buffer_postgres_create`**: Holds records submitted via object-create APIs with `mode=buffer`, and by project code calling `func_postgres_create(mode="buffer")`.
-2. **`buffer_postgres_log_api`**: Holds request audit records produced by the HTTP middleware, for the database whose schema has `log_api`.
+2. **`buffer_postgres_log_api`**: Holds request audit records produced by the HTTP middleware, for the log database (`config_postgres_db_log_api`).
 
 Each buffered row keeps its database: the buffer key is `<connection>|<table>|<columns>|<on_conflict>`, and a flush writes each database's rows through that database's pool (`client_postgres_dict[<connection>]`). A database whose pool is missing, or whose insert fails, keeps its rows for the next flush (counted under `buffer_flush` on the Monitor page's App tab, which lists each buffer with its database); the other databases are still written.
 
@@ -220,22 +220,11 @@ Atom writes one small row to the `log_api` table for every request to a `config_
 - `query_param`, `request_header`, `response_header`, `request_body`, `response_body`: filled only with `config_is_log_api_detail` (off by default; the query string with secret and opaque values masked; (text bodies only: JSON, XML, plain text, `multipart/mixed`; up to `config_log_api_detail_max_kb`; secret headers masked, bodies only with `config_is_log_api_detail_mask`; see [config.md](config.md)).
 
 ### Storing Logs in an Isolated Database:
-To keep high-volume log writes from contending with business transactions, route API logs to a dedicated PostgreSQL database:
+To keep high-volume log writes from contending with business transactions, send API logs to another PostgreSQL database with one setting:
 ```bash
 # .env
 config_postgres_url_master=postgresql://atom:pass@primary-db:5432/atom
 config_postgres_url_logs=postgresql://logger:pass@logs-db:5432/atom_logs
+config_postgres_db_log_api=logs
 ```
-Then move the `log_api` table into that database's schema in `config_extend.py`: out of master's schema and every list of master's `control` (an access list naming a table missing from its database stops startup; a guard or number naming a table not in the schema's `table` part too), into the logs one with its control entries, admin lists included so the Monitor page reads it (the same definition, not a copy). The database whose schema has `log_api` gets the logs:
-```python
-config_postgres_schema_master = {
-**base_config_postgres_schema_master,
-"table": {k: v for k, v in base_config_postgres_schema_master["table"].items() if k != "log_api"},
-"control": {k: [t for t in v if t != "log_api"] if k != "extension" and isinstance(v, list) else {t: n for t, n in v.items() if t != "log_api"} if isinstance(v, dict) else v for k, v in base_config_postgres_schema_master["control"].items()},
-}
-config_postgres_schema_logs = {
-"table": {"log_api": base_config_postgres_schema_master["table"]["log_api"]},
-"control": {"my_read": ["log_api"], "admin_read": ["*"], "row_update_disabled": ["log_api"], "buffer_limit": {"log_api": 1000}, "retention_day": {"log_api": 7}},
-}
-```
-Startup stops while API logging is on and `log_api` is in no schema, or in two. `/admin/monitor?view=app` shows it as `log_database`. Atom resolves `app.state.client_postgres_log_api = app.state.client_postgres_dict["logs"]` and routes log writes, cleanup and `/my/api-usage` to it.
+`config_postgres_db_log_api` (default `"master"`) names the database. At startup Atom moves its own `log_api` table and that table's control entries (access lists, `row_update_disabled`, `buffer_limit`, `retention_day`; an admin `["*"]` on master keeps covering it) from master's schema into that database's schema, creating `config_postgres_schema_logs` when the project has none, and creates the table there. Writes, the background flush, cleanup, the Monitor page's Log API tab ("· logs database") and `/my/api-usage` all use it; `/admin/monitor?view=app` shows it as `log_database`. Leave `log_api` in `config_postgres_schema_master` (Atom's definition): startup stops when `config_postgres_db_log_api` names a database without a `config_postgres_url_<name>`, or when `log_api` ends up in two schemas.

@@ -12,7 +12,7 @@ from argon2 import PasswordHasher
 from .middleware import func_api_error
 
 # function
-async def func_postgres_serialize(*, client_postgres: asyncpg.Pool | None, client_password_hasher: PasswordHasher | None, cache_postgres_schema: dict, table: str, obj_list: list, is_base: bool) -> list:
+async def func_postgres_serialize(*, client_password_hasher: PasswordHasher | None, cache_postgres_schema: dict, table: str, obj_list: list, is_base: bool) -> list:
     """Serialize Python objects (JSON, Arrays, Geog) to PostgreSQL compatible formats using schema-aware injection; each column's converter is worked out once per call, not once per value."""
     if table not in cache_postgres_schema: return obj_list
     output_list, schema, converters = [], cache_postgres_schema[table], {}
@@ -181,19 +181,19 @@ async def func_postgres_where_build(*, client_postgres: asyncpg.Pool | None, cli
         return allowed_ops
     async def serialize_filter_many(col, val_list, is_base_type=False, schema_override=None):
         obj_list = [{col: None if str(val).lower() == "null" else val} for val in val_list]
-        serialized = await func_postgres_serialize(client_postgres=client_postgres, client_password_hasher=client_password_hasher, cache_postgres_schema=schema_override or cache_postgres_schema, table=table, obj_list=obj_list, is_base=is_base_type)
+        serialized = await func_postgres_serialize(client_password_hasher=client_password_hasher, cache_postgres_schema=schema_override or cache_postgres_schema, table=table, obj_list=obj_list, is_base=is_base_type)
         return [item[col] for item in serialized]
     async def serialize_filter(col, val, is_base_type=False):
         return (await serialize_filter_many(col, [val], is_base_type))[0]
     async def serialize_filter_value(filter_key, operator, raw_val, datatype, is_json, is_array):
         if operator == "contains":
             if is_json:
-                if "|" in raw_val and not (raw_val.startswith("{") or raw_val.startswith("[")):
+                if "|" in raw_val and not raw_val.startswith(("{", "[")):
                     parts = raw_val.split("|"); k, vr, t = parts[0], parts[1], parts[2].lower() if len(parts) > 2 else "str"
                     v = int(vr) if t == "int" else (vr.lower() == "true" if t == "bool" else float(vr) if t == "float" else vr)
                     return orjson.dumps({k: v}).decode('utf-8')
                 try: return orjson.dumps(orjson.loads(raw_val)).decode('utf-8')
-                except: return raw_val
+                except orjson.JSONDecodeError: return raw_val
             if is_array:
                 parts = raw_val.split("|"); elem_type = datatype.replace("[]", "").replace("array", "").replace("int4", "int").replace("_", "").strip()
                 fake_schema = {table: {**cache_postgres_schema.get(table, {}), filter_key: {"datatype": elem_type}}}

@@ -29,7 +29,7 @@ When something happens in your app, Atom calls another system's URL with a signe
            → {"id": 3, "secret": "whsec_…"}                          (the secret is shown only here; give it to the receiver)
 2. code    await app_state.func_webhook_send(client_postgres=conn, event="shipment.delivered", data={"shipment_id": 881})
            → one queue_job row per active webhook listening to that event
-3. Atom    the app's delivery loop (config_webhook_is_active) takes the row (FOR UPDATE SKIP LOCKED) and POSTs:
+3. Atom    the app's delivery loop (config_is_webhook_active) takes the row (FOR UPDATE SKIP LOCKED) and POSTs:
              webhook-id: msg_…   webhook-timestamp: 1763712000   webhook-signature: v1,…
              {"type": "shipment.delivered", "timestamp": "2026-11-21T10:42:00Z", "data": {"shipment_id": 881}}
 4. result  2xx → row deleted (delivered)
@@ -39,7 +39,7 @@ When something happens in your app, Atom calls another system's URL with a signe
 
 ## Setup
 
-1. `.env` or `config_extend.py`: `config_webhook_is_active=True`. The delivery loop runs inside the app, one per worker; there is no other process to deploy.
+1. `.env` or `config_extend.py`: `config_is_webhook_active=True`. The delivery loop runs inside the app, one per worker; there is no other process to deploy.
 2. Create the webhook with `/admin/webhook-create` (id 101: root, or a user granted it). The URL must be `https` and resolve to a public address (checked at creation and before every delivery, so a webhook can never reach `localhost`, `10.x`, `169.254.169.254` and the like).
 3. Call `func_webhook_send` where the event happens: a route in `router_extend/`, a function or a script. Pass the connection of the open transaction (`client_postgres=conn`) to queue the deliveries only if the change commits; a pool sends them on its own.
 

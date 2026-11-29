@@ -134,7 +134,7 @@ Disabled (`None`) by default; activated automatically when connection credential
 | `config_sftp_username` | SFTP server username |
 | `config_sftp_password` | SFTP server password |
 | `config_sftp_known_hosts_path` | known_hosts file the server's key is checked against (default `~/.ssh/known_hosts`; add it with `ssh-keyscan -p <port> <host> >> <file>`) |
-| `config_sftp_is_host_verify` | Check the server's key (default true); false only for a server you trust on a network you trust |
+| `config_is_sftp_host_verify` | Check the server's key (default true); false only for a server you trust on a network you trust |
 | `config_aws_access_key_id` | AWS Access Key ID |
 | `config_aws_secret_access_key` | AWS Secret Access Key |
 | `config_aws_s3_region_name` | AWS S3 region name |
@@ -203,6 +203,7 @@ Disabled (`None`) by default; activated automatically when connection credential
 | `config_uvicorn_timeout_keep_alive_sec` | Seconds uvicorn keeps an idle client connection open (default `250`; uvicorn's own default is 5). Behind a load balancer or proxy it must be longer than the proxy's idle timeout (Azure App Service 240 s, nginx 75 s, AWS ALB 60 s), so the proxy never reuses a connection uvicorn has just closed, which shows up as occasional 502 errors. Lower it only when clients connect to uvicorn directly with no proxy. Applies to `python main.py`. |
 | `config_is_prod` | Boolean production-mode toggle (`True` disables debug and protects endpoints) |
 | `config_is_log_api` | API logging to `log_api` (default `True`). `False` (`config_is_log_api=false` in `.env`) turns it off: no rows are written, cleanup skips it, the Monitor's Log API and Errors tabs say logging is off and `/my/api-usage` returns 503. Only routes in `config_api` are logged; to skip some of them, set `"is_log_api": False` on them (Atom does for the pages `/` and `/page/{name}`, the health checks and `/pgweb`). |
+| `config_postgres_db_log_api` | Which database gets the API log (default `"master"`): a name from `config_postgres_url_<name>`. Set another (`config_postgres_db_log_api=logs` in `.env`) and Atom places its `log_api` table, with its control entries (access lists, `row_update_disabled`, `buffer_limit`, `retention_day`), in that database's schema at startup, creating the schema when there is none; writes, cleanup, the Monitor page's Log API tab and `/my/api-usage` follow it. Startup stops when no `config_postgres_url_<name>` matches. |
 | `config_is_log_api_detail` | For debugging: also store each logged request's query string, headers, the response headers and both bodies in `log_api` (`query_param`, `request_header`, `response_header`, `request_body`, `response_body`; default `False`, so a row is only codes, times and the IP). Only text bodies are kept, by their `Content-Type`: JSON (`application/json`, `+json`), XML (`application/xml`, `+xml`), `text/*` and `multipart/mixed`; CSV exports, event streams, forms, uploads, files and compressed bodies are only named (`[skipped: text/csv, 52311 bytes]`), never copied. Secret header and query names are always masked (`Authorization`, `Cookie`, `Set-Cookie`, keys, tokens); bodies are stored as sent unless `config_is_log_api_detail_mask` is on. For debugging: rows get much larger, and bodies hold users' data; lower `log_api`'s `retention_day` while it is on (it deletes them with the rest). |
 | `config_log_api_detail_max_kb` | The most kept per body with `config_is_log_api_detail` (`64`); a longer body is cut and marked with its full size. |
 | `config_is_log_api_detail_mask` | With `config_is_log_api_detail`, also mask secrets inside the bodies: JSON fields and XML elements named password, token, OTP, secret or key become `[REDACTED]` (`False`, for speed: about 2-5 ms per 64 KB body, after the reply is sent). Turn it on when the bodies carry credentials. |
@@ -264,7 +265,7 @@ Disabled (`None`) by default; activated automatically when connection credential
 | `config_cors_allow_methods` | Allowed HTTP methods for CORS (`["*"]`) |
 | `config_cors_allow_headers` | Allowed request headers for CORS (`["*"]`) |
 | `config_cors_expose_headers` | Exposed headers for CORS (`["*"]`) |
-| `config_cors_allow_credentials` | Allow cookies/credentials in CORS requests (`True`) |
+| `config_is_cors_allow_credentials` | Allow cookies/credentials in CORS requests (`True`) |
 
 ### Table Access Control
 
@@ -283,7 +284,7 @@ Which routes may use a table is in its schema's `control` access lists ([control
 | `config_queue_concurrency` | Jobs a consumer runs at once (default 10) |
 | `config_queue_retry_max` | Retries of a failed job before it is kept (Postgres: `status` 2 in `queue_job`; brokers: `<channel>_failed`) (default 3) |
 | `config_queue_retry_wait_sec` | Wait before the first retry, doubled each time: 2, 4, 8 s (default 2) |
-| `config_webhook_is_active` | Runs the webhook delivery loop in the app, one per worker (default `False`); timing is fixed: 10 s per delivery, 8 retries from 60 s doubling, 300 s signature tolerance ([webhook.md](webhook.md)) |
+| `config_is_webhook_active` | Runs the webhook delivery loop in the app, one per worker (default `False`); timing is fixed: 10 s per delivery, 8 retries from 60 s doubling, 300 s signature tolerance ([webhook.md](webhook.md)) |
 | `config_webhook_verify_scheme` | How each provider signs incoming webhooks: `standard`, `stripe`, `github`, `shopify`, `razorpay`; a project adds its own (`{**base, "acme": {...}}`), checked at startup ([webhook.md](webhook.md#schemes-are-data)) |
 | `config_blob_services` | Registered blob storage providers (`s3`, `azure`) |
 | `config_email_services` | Registered email providers (`ses`, `resend`, `azure`) |
@@ -309,7 +310,7 @@ Keys are route paths as declared. A route with path parameters (`/page/{name}`) 
 | `id` | `int` | Unique numeric identifier for the endpoint |
 | `is_active` | `bool` | Toggles endpoint availability (`False` disables the endpoint via middleware) |
 | `auth` | `list` | Required. The credentials the route accepts: `[]` public, `["jwt"]` a JWT access token, `["api_key"]` an API key, `["jwt", "api_key"]` either; both are sent as `Authorization: Bearer` ([auth.md](auth-api-key.md)) |
-| `is_connection_param` | `bool` | `True` lets `?connection=<name>` pick the database for this route (default master; unknown name is 404). Without it the route always uses master and `?connection=` is 400. On a write route, rows are checked against and written to that database, also when buffered or queued ([database.md](database.md#picking-a-database-per-request-connectionname)) |
+| `is_connection_param` | `bool` | `True` lets `?connection=<name>` pick the database for this route (default master; unknown name is 404). Without it the route always uses master and `?connection=` is 400. On a write route, rows are checked against and written to that database, also when buffered or queued. The route reads the name from `request.state.connection` and never lists `connection` in its `param_specs` ([database.md](database.md#picking-a-database-per-request-connectionname)) |
 | `webhook_verify` | `dict` | `{"scheme": <name in config_webhook_verify_scheme>, "secret": <config_ setting holding the secret>}`: the route is called by another service and runs only with a valid signature of its raw body; `auth` must be `[]` ([webhook.md](webhook.md#incoming)) |
 | `ip_allow` | `list` | IP addresses or CIDR ranges (`["203.0.113.0/24"]`): any other caller gets 403, checked before the body is read; for senders that can't sign ([webhook.md](webhook.md#senders-that-cant-sign)) |
 | `token_verify` | `dict` | `{"secret": <config_ setting holding the token>, "in": "header" or "query", "name": <its name>}`: the header (default `x-webhook-token`) or query value (its name must contain `token`) must equal the secret, else 403 ([webhook.md](webhook.md#senders-that-cant-sign)) |
@@ -337,7 +338,7 @@ The role, deactivated and deleted checks share one `users` query per request (`f
 
 ### `config_postgres_schema_master` and `config_postgres_schema_<name>`
 
-Declarative schema per database: `config_postgres_schema_<name>` is applied at startup to the database of `config_postgres_url_<name>`, master first. `config_postgres_schema_master` (Atom's tables) is required; add one for another database in `config_extend.py` (`config_postgres_schema_telematics = {...}`). A database gets exactly what its schema lists, nothing of Atom's; a database without a schema is closed to every table route. API logs go to the database whose schema has `log_api`. Startup stops when a schema names a database without a URL, or when API logging is on and `log_api` is in no schema or in two ([database.md](database.md)).
+Declarative schema per database: `config_postgres_schema_<name>` is applied at startup to the database of `config_postgres_url_<name>`, master first. `config_postgres_schema_master` (Atom's tables) is required; add one for another database in `config_extend.py` (`config_postgres_schema_telematics = {...}`). A database gets exactly what its schema lists, nothing of Atom's; a database without a schema is closed to every table route. API logs go to the database `config_postgres_db_log_api` names (master by default); Atom places its `log_api` there. Startup stops when a schema names a database without a URL, or when API logging is on and `log_api` is in no schema or in two ([database.md](database.md)).
 
 #### Parts
 

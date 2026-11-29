@@ -54,6 +54,21 @@ class FileStructureTests(unittest.TestCase):
                 if path.name == "__init__.py": continue
                 with self.subTest(file=f"{folder}/{path.name}"): self.assertEqual(sections(path), expected)
 
+    def test_route_handlers_are_named_after_their_path(self):
+        # func_api_<group>_<path words>: /my/object-delete -> func_api_my_object_delete; the index group's paths (/, /info, /page/{name}) -> func_api_index[_<words>]
+        checked = 0
+        for path in sorted((ROOT / "router").glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if not isinstance(node, ast.AsyncFunctionDef): continue
+                for decorator in node.decorator_list:
+                    if not (isinstance(decorator, ast.Call) and getattr(decorator.func, "attr", None) in ("get", "post", "put", "delete", "patch", "websocket")): continue
+                    route = decorator.args[0].value
+                    words = re.sub(r"[/.-]+", "_", re.sub(r"\{\w+\}", "", route).strip("/")).strip("_")
+                    expected = "func_api_" + words if route.split("/")[1] in ("auth", "my", "public", "private", "admin") else "func_api_index" + (f"_{words}" if words else "")
+                    with self.subTest(route=route): self.assertEqual(node.name, expected)
+                    checked += 1
+        self.assertGreater(checked, 90)
+
     def test_scripts_have_every_section_in_order(self):
         for path in SCRIPT_PATHS:
             with self.subTest(script=path.name):

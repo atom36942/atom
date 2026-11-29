@@ -25,7 +25,7 @@ class CleanupTests(unittest.IsolatedAsyncioTestCase):
                 state = SimpleNamespace(config_is_read_only=is_read_only, client_postgres_dict={"master": object()}, client_postgres_log_api=object(), runtime_error_count={},
                     buffer_postgres_create={}, buffer_postgres_log_api={}, cache_api_response={}, cache_api_response_bytes={"total": 0}, cache_ratelimiter={}, cache_token={},
                     config_postgres_buffer_flush_auto_sec=1, config_schedule_timezone="UTC",
-                    client_http=object(), config_webhook_is_active=True, func_webhook_deliver_periodic_task=forever,
+                    client_http=object(), config_is_webhook_active=True, func_webhook_deliver_periodic_task=forever,
                     func_postgres_buffer_flush_periodic_task=forever, func_schedule_periodic_task=forever, func_inmemory_cache_cleanup_periodic_task=forever, func_memory_history_periodic_task=forever,
                     func_schedule_read=lambda **kwargs: {"postgres_cleanup": {}}, func_schedule_timezone=lambda **kwargs: None, func_async_tasks_cancel=func_async_tasks_cancel)
                 func_app_tasks_start(app_state=state)
@@ -125,7 +125,7 @@ class RetentionConfigTests(unittest.TestCase):
             setattr(state, key, 1)
             with self.assertRaisesRegex(ValueError, f"{key} removed: use control.retention_day in config_postgres_schema_<name>"):
                 func_check_runtime_config(app_state=state)
-        for old_key, new_key in (("config_retention_day_otp", "control.retention_day.otp"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted")):
+        for old_key, new_key in (("config_retention_day_otp", "control.retention_day.otp"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted"), ("config_webhook_is_active", "config_is_webhook_active"), ("config_sftp_is_host_verify", "config_is_sftp_host_verify"), ("config_cors_allow_credentials", "config_is_cors_allow_credentials")):
             state = self.state(1)
             setattr(state, old_key, 1)
             with self.assertRaisesRegex(ValueError, f"{old_key} was renamed to {new_key}"):

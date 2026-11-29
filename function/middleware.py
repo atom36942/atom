@@ -60,15 +60,15 @@ async def func_middleware_check_auth(*, user_dict: dict, url_path: str, auth: li
     if not auth: return
     if not user_dict: raise func_api_error(message="authorization missing", status_code=401)
     credential = user_dict.get("_token_type") if isinstance(user_dict, dict) else None
-    if credential == "api_key":  # noqa: S105 - credential kind, not a secret
+    if credential == "api_key":
         if "api_key" not in auth: raise func_api_error(message="api_key not allowed on this route", status_code=401)
         scopes = user_dict.get("_api_key_scopes")
         if scopes and url_path not in scopes: raise func_api_error(message="api key scopes do not include this route", status_code=403)
         return
     if "jwt" not in auth: raise func_api_error(message="jwt not allowed on this route", status_code=401)
     if url_path == "/my/token-refresh":
-        if credential != "refresh": raise func_api_error(message="refresh token required", status_code=401)  # noqa: S105 - token kind, not a secret
-    elif credential != "access":  # noqa: S105 - token kind, not a secret
+        if credential != "refresh": raise func_api_error(message="refresh token required", status_code=401)
+    elif credential != "access":
         raise func_api_error(message="access token required", status_code=401)
     return
 
@@ -85,80 +85,37 @@ def func_middleware_user_row_reader(*, client_postgres: asyncpg.Pool | None, use
         return row["value"]
     return read
 
-async def func_middleware_check_user_deactivated(*, user_dict: dict, user_check_deactivated: Any, client_postgres: asyncpg.Pool | None, client_redis: Redis | None, cache_users_deactivated: dict, config_redis_cache_ttl_sec: int, user_row_read: Any = None) -> None:
-    """Check if the user is deactivated using a strictly configured mode from config_api."""
-    cfg = user_check_deactivated
-    if not cfg or not user_dict: return
-    mode = cfg.get("mode") if isinstance(cfg, dict) else (cfg[0] if isinstance(cfg, (list, tuple)) else None)
-    if not mode: return
-    async def fetch_deactivated_status(uid):
-        if user_row_read: return (await user_row_read())["deactivated_at"]
-        if not client_postgres: raise func_api_error(message="postgres client missing", status_code=500)
-        async with client_postgres.acquire() as conn:
-            rows = await conn.fetch("select id, deactivated_at from users where id=$1", uid)
-        if not rows: raise func_api_error(message="user not found", status_code=401)
-        return rows[0]["deactivated_at"]
+async def func_middleware_user_state_read(*, mode: str, user_dict: dict, column: str, redis_key: str, client_postgres: asyncpg.Pool | None, client_redis: Redis | None, cache_users: dict, config_redis_cache_ttl_sec: int, user_row_read: Any = None) -> Any:
+    """Read one users column (role, deactivated_at or deleted_at) for the role, deactivated and deleted checks in the route's mode: redis (cached for config_redis_cache_ttl_sec under redis_key), realtime (the users row), inmemory (the startup cache, the row when missing) or token (the claim); "absent" when the token or cache lacks it."""
+    async def fetch(): return (await (user_row_read or func_middleware_user_row_reader(client_postgres=client_postgres, user_dict=user_dict))())[column]
     if mode == "redis":
         if not client_redis: raise func_api_error(message="redis client missing", status_code=500)
-        cache_key = func_redis_key(client_redis=client_redis, key=f"""cache:user:active:{user_dict["id"]}""")
-        active_status = None
+        cache_key = func_redis_key(client_redis=client_redis, key=f"""cache:user:{redis_key}:{user_dict["id"]}""")
         cached_val = await client_redis.get(cache_key)
-        if cached_val is not None:
-            active_status = None if cached_val in (b"None", "None") else cached_val
-        else:
-            active_status = await fetch_deactivated_status(user_dict["id"])
-            await client_redis.setex(cache_key, config_redis_cache_ttl_sec, str(active_status))
-    elif mode == "realtime":
-        active_status = await fetch_deactivated_status(user_dict["id"])
-    elif mode == "inmemory":
-        active_status = cache_users_deactivated.get(user_dict["id"], "absent")
-        if active_status == "absent":
-            active_status = await fetch_deactivated_status(user_dict["id"])
-    elif mode == "token":
-        active_status = user_dict.get("deactivated_at", "absent")
-    else:
-        raise func_api_error(message=f"invalid mode: {mode}, allowed: redis, realtime, inmemory, token", status_code=500)
-    if active_status == "absent": raise func_api_error(message="missing deactivated_at", status_code=500)
-    if active_status is not None: raise func_api_error(message="account deactivated", status_code=403)
+        if cached_val is not None: return None if cached_val in (b"None", "None", b"", "") else cached_val
+        value = await fetch()
+        await client_redis.setex(cache_key, config_redis_cache_ttl_sec, str(value))
+        return value
+    if mode == "realtime": return await fetch()
+    if mode == "inmemory":
+        value = cache_users.get(user_dict["id"], "absent")
+        return await fetch() if value == "absent" else value
+    if mode == "token": return user_dict.get(column, "absent")
+    raise func_api_error(message=f"invalid mode: {mode}, allowed: redis, realtime, inmemory, token", status_code=500)
 
-async def func_middleware_check_user_deleted(*, user_dict: dict, user_check_deleted: Any, client_postgres: asyncpg.Pool | None, client_redis: Redis | None, cache_users_deleted: dict, config_redis_cache_ttl_sec: int, user_row_read: Any = None) -> None:
-    """Check if the user is deleted using a strictly configured mode from config_api."""
-    cfg = user_check_deleted
+async def func_middleware_check_user_status(*, user_dict: dict, user_check: Any, column: str, client_postgres: asyncpg.Pool | None, client_redis: Redis | None, cache_users: dict, config_redis_cache_ttl_sec: int, user_row_read: Any = None) -> None:
+    """Refuse a deactivated (column deactivated_at) or deleted (column deleted_at) user: 403, reading the column in the route's user_check_deactivated or user_check_deleted mode (cache_users: cache_users_deactivated or cache_users_deleted)."""
+    if column not in ("deactivated_at", "deleted_at"): raise func_api_error(message=f"invalid user status column: {column}", status_code=500)
+    cfg = user_check
     if not cfg or not user_dict: return
     mode = cfg.get("mode") if isinstance(cfg, dict) else (cfg[0] if isinstance(cfg, (list, tuple)) else None)
     if not mode: return
-    async def fetch_deleted(uid):
-        if user_row_read: return (await user_row_read())["deleted_at"]
-        if not client_postgres: raise func_api_error(message="postgres client missing", status_code=500)
-        async with client_postgres.acquire() as conn:
-            rows = await conn.fetch("select deleted_at from users where id=$1", uid)
-        if not rows: raise func_api_error(message="user not found", status_code=401)
-        return rows[0]["deleted_at"]
-    if mode == "redis":
-        if not client_redis: raise func_api_error(message="redis client missing", status_code=500)
-        cache_key = func_redis_key(client_redis=client_redis, key=f"""cache:user:deleted_at:{user_dict["id"]}""")
-        deleted_status = None
-        cached_val = await client_redis.get(cache_key)
-        if cached_val is not None:
-            deleted_status = None if cached_val in (b"None", "None") else cached_val
-        else:
-            deleted_status = await fetch_deleted(user_dict["id"])
-            await client_redis.setex(cache_key, config_redis_cache_ttl_sec, str(deleted_status))
-    elif mode == "realtime":
-        deleted_status = await fetch_deleted(user_dict["id"])
-    elif mode == "inmemory":
-        deleted_status = cache_users_deleted.get(user_dict["id"], "absent")
-        if deleted_status == "absent":
-            deleted_status = await fetch_deleted(user_dict["id"])
-    elif mode == "token":
-        deleted_status = user_dict.get("deleted_at", "absent")
-    else:
-        raise func_api_error(message=f"invalid mode: {mode}, allowed: redis, realtime, inmemory, token", status_code=500)
-    if deleted_status == "absent": raise func_api_error(message="missing deleted_at", status_code=500)
-    if deleted_status is not None: raise func_api_error(message="account deleted", status_code=403)
+    status = await func_middleware_user_state_read(mode=mode, user_dict=user_dict, column=column, redis_key="active" if column == "deactivated_at" else "deleted_at", client_postgres=client_postgres, client_redis=client_redis, cache_users=cache_users, config_redis_cache_ttl_sec=config_redis_cache_ttl_sec, user_row_read=user_row_read)
+    if status == "absent": raise func_api_error(message=f"missing {column}", status_code=500)
+    if status is not None: raise func_api_error(message=f"account {column.removesuffix('_at')}", status_code=403)
 
 async def func_middleware_check_role(*, user_dict: dict, user_check_role: Any, client_postgres: asyncpg.Pool | None, client_redis: Redis | None, cache_users_role: dict, config_redis_cache_ttl_sec: int, user_row_read: Any = None) -> None:
-    """Ensure sufficient roles to access endpoints using a strictly configured mode from config_api."""
+    """Allow only the route's roles (403 otherwise), reading the user's role in the route's config_api mode."""
     cfg = user_check_role
     if not cfg: return
     if not user_dict: raise func_api_error(message="authorization missing", status_code=401)
@@ -171,33 +128,7 @@ async def func_middleware_check_role(*, user_dict: dict, user_check_role: Any, c
     else:
         return
     roles = {int(role) for role in raw_roles}
-    async def fetch_role(uid):
-        if user_row_read: return (await user_row_read())["role"]
-        if not client_postgres: raise func_api_error(message="postgres client missing", status_code=500)
-        async with client_postgres.acquire() as conn:
-            rows = await conn.fetch("select role from users where id=$1", uid)
-        if not rows: raise func_api_error(message="user not found", status_code=401)
-        return rows[0]["role"]
-    if mode == "redis":
-        if not client_redis: raise func_api_error(message="redis client missing", status_code=500)
-        cache_key = func_redis_key(client_redis=client_redis, key=f"""cache:user:role:{user_dict["id"]}""")
-        user_role = None
-        cached_val = await client_redis.get(cache_key)
-        if cached_val is not None:
-            user_role = int(cached_val) if cached_val not in (b"", "") else None
-        else:
-            user_role = await fetch_role(user_dict["id"])
-            await client_redis.setex(cache_key, config_redis_cache_ttl_sec, str(user_role if user_role is not None else ""))
-    elif mode == "realtime":
-        user_role = await fetch_role(user_dict["id"])
-    elif mode == "inmemory":
-        user_role = cache_users_role.get(user_dict["id"])
-        if user_role is None:
-            user_role = await fetch_role(user_dict["id"])
-    elif mode == "token":
-        user_role = user_dict.get("role", "absent")
-    else:
-        raise func_api_error(message=f"invalid mode: {mode}, allowed: redis, realtime, inmemory, token", status_code=500)
+    user_role = await func_middleware_user_state_read(mode=mode, user_dict=user_dict, column="role", redis_key="role", client_postgres=client_postgres, client_redis=client_redis, cache_users=cache_users_role, config_redis_cache_ttl_sec=config_redis_cache_ttl_sec, user_row_read=user_row_read)
     if user_role == "absent": raise func_api_error(message="user role missing", status_code=500)
     if user_role is None or user_role == "": raise func_api_error(message="user role is null", status_code=403)
     if user_role == "role": raise func_api_error(message="user role is invalid", status_code=403)
@@ -258,11 +189,11 @@ def func_middleware_postgres_select(*, client_postgres_dict: dict, cache_postgre
     return client_postgres_dict.get(name), cache_postgres_schema_dict.get(name, {})
 
 async def func_middleware_api_cache(*, mode: str, path: str, query_params: dict, cache: dict | None = None, client_redis: Redis | None = None, user_id: int = 0, cache_api_response: dict = None, cache_api_response_bytes: dict = None, response: Any = None, is_gzip_accepted: bool = False, config_api_cache_inmemory_max_kb: int = 102400) -> Any:
-    """Get or set middleware API cache for a request. Bodies are stored gzipped; a hit is sent still gzipped when the client accepts gzip (no decompress, fewer bytes). The inmemory cache holds at most config_api_cache_inmemory_max_kb of stored bodies per worker: over it, the oldest entries are dropped (they are read from the route again on their next request). cache_api_response_bytes ({"total": n}) keeps the stored size, so a set does not re-add every entry; without it the size is counted."""
+    """Get or set middleware API cache for a request. Bodies are stored gzipped with their media type, which the hit is served with; a hit is sent still gzipped when the client accepts gzip (no decompress, fewer bytes). The inmemory cache holds at most config_api_cache_inmemory_max_kb of stored bodies per worker: over it, the oldest entries are dropped (they are read from the route again on their next request). cache_api_response_bytes ({"total": n}) keeps the stored size, so a set does not re-add every entry; without it the size is counted."""
     if mode not in ("get", "set"): raise func_api_error(message=f"invalid cache operation: {mode}, allowed: get, set", status_code=500)
     cfg = cache or {}
     cache_mode, ttl, is_user_cache = cfg.get("mode"), int(cfg.get("ttl_sec", 0)), cfg.get("is_per_user") is True
-    is_disable_cache = func_query_bool_parse(query_params.get("is_disable_cache"), default=False)
+    is_disable_cache = func_query_bool_parse(value=query_params.get("is_disable_cache"), default=False)
     is_enabled = not is_disable_cache and bool(cfg) and bool(cache_mode) and ttl > 0
     if mode == "set" and not is_enabled: return response
     if mode == "get" and not is_enabled: return None
@@ -270,17 +201,22 @@ async def func_middleware_api_cache(*, mode: str, path: str, query_params: dict,
     uid = user_id if is_user_cache else 0
     key = func_redis_key(client_redis=client_redis if cache_mode == "redis" else None, key=f"cache:api:{path}?{urlencode(sorted(query_params.items()))}:{uid}")    # encoded, so a value holding & or = cannot match another query
     if mode == "get":
-        data = await client_redis.get(key) if cache_mode == "redis" else (item["data"] if (item := cache_api_response.get(key)) and item["expire_at"] > time.time() else None)
+        if cache_mode == "redis":
+            raw = await client_redis.get(key)
+            media_type, _, data = raw.partition(b"\n") if raw else (b"", b"", None)    # stored as "<media type>\n<gzip body>"
+            media_type = media_type.decode("latin-1")
+        else: data, media_type = (item["data"], item["media_type"]) if (item := cache_api_response.get(key)) and item["expire_at"] > time.time() else (None, None)
         if not data: return None
-        if is_gzip_accepted: return Response(content=data, status_code=200, media_type="application/json", headers={"x-cache": "hit", "content-encoding": "gzip"})
-        return Response(content=gzip.decompress(data), status_code=200, media_type="application/json", headers={"x-cache": "hit"})
+        if is_gzip_accepted: return Response(content=data, status_code=200, media_type=media_type, headers={"x-cache": "hit", "content-encoding": "gzip"})
+        return Response(content=gzip.decompress(data), status_code=200, media_type=media_type, headers={"x-cache": "hit"})
     body = getattr(response, "body", None) or b"".join([chunk async for chunk in response.body_iterator])
     comp = gzip.compress(body, compresslevel=1)    # stored as raw bytes: level 1 is several times faster than the default 9 for JSON of this size
-    if cache_mode == "redis": await client_redis.setex(key, ttl, comp)
+    media_type = response.headers.get("content-type") or response.media_type or "application/json"    # the hit is served with the route's own type
+    if cache_mode == "redis": await client_redis.setex(key, ttl, media_type.encode("latin-1") + b"\n" + comp)
     else:
         size = cache_api_response_bytes if cache_api_response_bytes is not None else {"total": sum(len(item["data"]) for item in cache_api_response.values())}
         if (old := cache_api_response.pop(key, None)): size["total"] -= len(old["data"])    # a re-set entry counts as the newest
-        cache_api_response[key] = {"data": comp, "expire_at": time.time() + ttl}
+        cache_api_response[key] = {"data": comp, "media_type": media_type, "expire_at": time.time() + ttl}
         size["total"] += len(comp)
         while size["total"] > config_api_cache_inmemory_max_kb * 1024: size["total"] -= len(cache_api_response.pop(next(iter(cache_api_response)))["data"])    # dicts keep insertion order: the first is the oldest
     response = Response(content=body, status_code=response.status_code, media_type=response.media_type, headers=dict(response.headers))

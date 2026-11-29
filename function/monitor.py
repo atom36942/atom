@@ -76,19 +76,18 @@ async def func_monitor_errors(*, client_postgres: asyncpg.Pool | None, hours: in
     return {"is_enabled": True, "hours": hours, "groups": [{**row, "last_error": (row["last_error"] or "")[:500]} for row in func_monitor_api_named(rows=groups, api_names=api_names)], "latest": func_monitor_api_named(rows=rows, api_names=api_names)}
 
 async def func_monitor_database(*, app_state: State, connection: str, top: int = 20, long_query_sec: int = 5, timeout_sec: int = 15) -> dict:
-    """Pool use of every PostgreSQL connection (which one log_api writes to), and for one database: where it is (database, host, port, user), size, cache hit ratio, connections, long-running queries, waiting locks,
-    the biggest tables, and whether the server needs upgrading (func_monitor_database_upgrade)."""
+    """One database (the project's master by default), only what it holds or uses: this app's pool to it, its size, cache hit ratio, the server's connections against its limit
+    (max_connections is the server's, shared by every database on it), long-running queries, waiting locks, the biggest tables, and whether the server needs upgrading (func_monitor_database_upgrade)."""
     client_postgres_dict = getattr(app_state, "client_postgres_dict", {})
-    log_database = getattr(app_state, "cache_log_api_database", None)
-    pools = [{"name": name, "size": pool.get_size(), "idle": pool.get_idle_size(), "min": pool.get_min_size(), "max": pool.get_max_size(), "is_log_api": name == log_database} for name, pool in client_postgres_dict.items()]
     client_postgres = client_postgres_dict.get(connection)
+    pools = [{"name": connection, "size": client_postgres.get_size(), "idle": client_postgres.get_idle_size(), "min": client_postgres.get_min_size(), "max": client_postgres.get_max_size()}] if client_postgres else []
     if not client_postgres: return {"connection": connection, "pools": pools, "is_enabled": False}
     async with client_postgres.acquire() as conn:
         info = dict(await conn.fetchrow("""
             SELECT current_setting('server_version') AS version, pg_database_size(current_database()) AS size_bytes, current_setting('max_connections')::int AS max_connections,
                    (SELECT round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2)::float FROM pg_stat_database WHERE datname = current_database()) AS cache_hit_percent,
-                   (SELECT count(*) FROM pg_stat_activity) AS connections, (SELECT count(*) FROM pg_locks WHERE NOT granted) AS locks_waiting""", timeout=timeout_sec))
-        states = await conn.fetch("SELECT coalesce(state, 'background') AS state, count(*) AS connections FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1 ORDER BY 2 DESC", timeout=timeout_sec)
+                   (SELECT count(*) FROM pg_stat_activity) AS connections,
+                   (SELECT count(*) FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS locks_waiting""", timeout=timeout_sec))
         queries = await conn.fetch("""
             SELECT pid, usename AS user_name, state, wait_event_type, extract(epoch FROM now() - query_start)::int AS running_sec, left(query, 500) AS query
             FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle' AND query_start < now() - make_interval(secs => $1)
@@ -104,12 +103,17 @@ async def func_monitor_database(*, app_state: State, connection: str, top: int =
                    pg_size_bytes(current_setting('shared_buffers')) AS shared_buffers_bytes, pg_size_bytes(current_setting('work_mem')) AS work_mem_bytes, current_setting('server_version_num')::int AS version_num,
                    (SELECT sum((n_tup_ins - n_tup_del) * pg_total_relation_size(relid)::float / greatest(n_live_tup, 1)) FROM pg_stat_user_tables) AS net_bytes
             FROM pg_stat_database WHERE datname = current_database()""", timeout=timeout_sec))
-        wal = dict(await conn.fetchrow("""
-            SELECT wal_bytes::float, extract(epoch FROM now() - coalesce(stats_reset, pg_postmaster_start_time()))::float AS age_sec, pg_size_bytes(current_setting('max_wal_size')) AS max_wal_bytes,
-                   extract(epoch FROM current_setting('checkpoint_timeout')::interval)::float AS checkpoint_timeout_sec FROM pg_stat_wal""", timeout=timeout_sec)) if stats["version_num"] >= 140000 else {}
+        wal = await func_monitor_wal_read(conn=conn, version_num=stats["version_num"], timeout_sec=timeout_sec)
     slow_queries = await app_state.func_postgres_slow_queries_read(client_postgres=client_postgres, limit=top, order="total_time")
     upgrade = func_monitor_database_upgrade(info=info, stats=stats, wal=wal)
-    return {"connection": connection, "pools": pools, "is_enabled": True, "info": info, "states": [dict(row) for row in states], "long_queries": [dict(row) for row in queries], "tables": [dict(row) for row in tables], "slow_queries": slow_queries, "upgrade": upgrade}
+    return {"connection": connection, "pools": pools, "is_enabled": True, "info": info, "long_queries": [dict(row) for row in queries], "tables": [dict(row) for row in tables], "slow_queries": slow_queries, "upgrade": upgrade}
+
+async def func_monitor_wal_read(*, conn: Any, version_num: int, timeout_sec: float) -> dict:
+    """The WAL counters for func_monitor_database_upgrade: pg_stat_wal's bytes and age, max_wal_size and checkpoint_timeout; {} before PostgreSQL 14 (no pg_stat_wal)."""
+    if version_num < 140000: return {}
+    return dict(await conn.fetchrow("""
+        SELECT wal_bytes::float, extract(epoch FROM now() - coalesce(stats_reset, pg_postmaster_start_time()))::float AS age_sec, pg_size_bytes(current_setting('max_wal_size')) AS max_wal_bytes,
+               extract(epoch FROM current_setting('checkpoint_timeout')::interval)::float AS checkpoint_timeout_sec FROM pg_stat_wal""", timeout=timeout_sec))
 
 def func_monitor_database_upgrade(*, info: dict, stats: dict, wal: dict) -> dict:
     """Whether the PostgreSQL server needs upgrading, from its own counters: one signal per resource (status ok, watch, upgrade or unknown; its value and what it means), the actions to ask DevOps for,
@@ -199,7 +203,7 @@ async def func_monitor_redis(*, client_redis_dict: dict, url_dict: dict, timeout
 
 def func_monitor_background(*, app_state: State) -> dict:
     """Work this worker does outside requests: periodic tasks, rows waiting in the write buffers, running background tasks, open websockets and error counters."""
-    task_names = {"runtime_task_postgres_buffer_flush": "Buffer flush", "runtime_task_inmemory_cache_cleanup": "In-memory cache cleanup", "runtime_task_schedule": "Schedule", "runtime_task_memory_history": "RAM history"}
+    task_names = {"runtime_task_postgres_buffer_flush": "Buffer flush", "runtime_task_inmemory_cache_cleanup": "In-memory cache cleanup", "runtime_task_schedule": "Schedule", "runtime_task_webhook": "Webhook delivery", "runtime_task_memory_history": "RAM history"}
     tasks = []
     for name, label in task_names.items():
         task = getattr(app_state, name, None)
@@ -264,9 +268,10 @@ async def func_monitor_report(*, app_state: State, view: str, hours: int = 24, g
     if view == "users": report = await func_monitor_users(client_postgres=getattr(app_state, "client_postgres_dict", {}).get("master"), group=group, labels=((getattr(app_state, "cache_int_mapping", None) or {}).get("master") or {}).get("users") or {})
     elif view == "memory": report = await app_state.func_memory_report(app_state=app_state)
     elif view == "log_api":
-        client_postgres = getattr(app_state, "client_postgres_log_api", None)    # the database whose schema declares log_api: master or another
+        client_postgres = getattr(app_state, "client_postgres_log_api", None)    # the log database: config_postgres_db_log_api, master by default
         api_names = func_config_api_names(config_api=getattr(app_state, "config_api", None) or {})    # api_id -> the route's path
-        report = {**await func_monitor_requests(client_postgres=client_postgres, hours=hours, api_names=api_names, group=group), "errors": await func_monitor_errors(client_postgres=client_postgres, hours=hours, api_names=api_names)}
+        report = {**await func_monitor_requests(client_postgres=client_postgres, hours=hours, api_names=api_names, group=group), "errors": await func_monitor_errors(client_postgres=client_postgres, hours=hours, api_names=api_names),
+                  "database": getattr(app_state, "cache_log_api_database", None)}    # which database the log is in (config_postgres_db_log_api)
     elif view == "database": report = await func_monitor_database(app_state=app_state, connection=connection)
     elif view == "app":
         report = {**func_monitor_app(app_state=app_state, app_routes=app_routes or []),

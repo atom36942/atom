@@ -113,7 +113,7 @@ async def func_schedule_check(*, client_postgres: asyncpg.Pool, script: str, sch
 
 def _schedule_log_open(*, script: str):
     os.makedirs(f"tmp/{script}", exist_ok=True)
-    return open(f"tmp/{script}/schedule.log", "wb")    # noqa: SIM115 - closed by func_schedule_script_start
+    return open(f"tmp/{script}/schedule.log", "wb")    # closed by func_schedule_script_start
 
 def _schedule_log_last_line(*, path: str) -> str:
     with open(path, encoding="utf-8", errors="replace") as file: return next((line.strip() for line in reversed(file.read().splitlines()) if line.strip()), "")

@@ -12,7 +12,7 @@ class SftpClientTests(unittest.IsolatedAsyncioTestCase):
     async def known_hosts_passed(self, **kwargs):
         connect = AsyncMock(return_value="conn")
         with patch.dict(sys.modules, {"asyncssh": SimpleNamespace(connect=connect)}):
-            await func_client_sftp(host="sftp.example.test", port=22, username="u", password="p", **kwargs)    # noqa: S106 - test value
+            await func_client_sftp(host="sftp.example.test", port=22, username="u", password="p", **kwargs)
         return connect.await_args.kwargs["known_hosts"]
 
     async def test_the_server_key_is_checked_by_default(self):

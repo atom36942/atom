@@ -77,7 +77,7 @@ class RouteLookupTests(unittest.TestCase):
 
     def test_router_level_middleware_keeps_normal_matching(self):
         app = build_app()
-        app.router.middleware_stack = lambda scope, receive, send: app.router.app(scope, receive, send)
+        app.router.middleware_stack = lambda scope, receive, send: app.router.app(scope, receive, send)    # noqa: PLW0108 - a wrapper on purpose: a router-level middleware, not the router itself
         self.assertEqual(func_app_route_lookup_add(app=app), 0)
 
 

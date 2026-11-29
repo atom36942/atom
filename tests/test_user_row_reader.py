@@ -4,8 +4,7 @@ from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 
 from function.middleware import func_middleware_check_role
-from function.middleware import func_middleware_check_user_deactivated
-from function.middleware import func_middleware_check_user_deleted
+from function.middleware import func_middleware_check_user_status
 from function.middleware import func_middleware_user_row_reader
 
 USER = {"id": 7}
@@ -24,8 +23,8 @@ async def run_checks(pool, *, modes=("realtime", "realtime", "realtime"), roles=
     read = func_middleware_user_row_reader(client_postgres=pool, user_dict=USER)
     shared = {"client_postgres": pool, "client_redis": None, "config_redis_cache_ttl_sec": 60, "user_row_read": read}
     await func_middleware_check_role(user_dict=USER, user_check_role={"mode": modes[0], "roles": list(roles)}, cache_users_role={}, **shared)
-    await func_middleware_check_user_deleted(user_dict=USER, user_check_deleted={"mode": modes[2]}, cache_users_deleted={}, **shared)    # deleted first, as in main.py and at login
-    await func_middleware_check_user_deactivated(user_dict=USER, user_check_deactivated={"mode": modes[1]}, cache_users_deactivated={}, **shared)
+    await func_middleware_check_user_status(user_dict=USER, user_check={"mode": modes[2]}, column="deleted_at", cache_users={}, **shared)    # deleted first, as in main.py and at login
+    await func_middleware_check_user_status(user_dict=USER, user_check={"mode": modes[1]}, column="deactivated_at", cache_users={}, **shared)
 
 
 class UserRowReaderTests(unittest.IsolatedAsyncioTestCase):

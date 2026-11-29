@@ -53,12 +53,12 @@ async def func_api_index_info(*, request:Request):
     }
 
 @router.get("/openapi.json")
-async def func_api_openapi_json(*, request:Request):
+async def func_api_index_openapi_json(*, request:Request):
     app_state = request.app.state
     return app_state.cache_openapi
     
 @router.post("/pgweb")
-async def func_api_pgweb(*, request: Request):
+async def func_api_index_pgweb(*, request: Request):
     app_state = request.app.state
     app_state.func_pgweb_request_check(request=request, config_is_pgweb_enabled=app_state.config_is_pgweb_enabled)
     ob = await app_state.func_request_param_read(request=request, mode="body", param_specs=[])

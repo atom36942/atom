@@ -14,10 +14,19 @@ from .postgres_query import func_postgres_where_build
 from .postgres_page import func_page_after_next
 from .postgres_page import func_page_after_where
 from .postgres_page import func_page_keys
+from .postgres_page import func_page_limit
 from .postgres_page import func_page_offset
 from .postgres_page import func_page_order_sql
 
 # function
+def func_postgres_table_check(*, table: str, cache_postgres_schema: dict | None) -> None:
+    """The table a create, update or delete names: a plain identifier, not PostGIS's spatial_ref_sys, and in cache_postgres_schema when one is given."""
+    if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", str(table)): raise Exception(f"invalid identifier {table}")
+    if table == "spatial_ref_sys": raise Exception("system table protected")
+    if cache_postgres_schema is not None and table not in cache_postgres_schema: raise Exception(f"table '{table}' not found")
+
+BATCH_ROWS = 5000    # rows per INSERT, UPDATE or DELETE statement, so a long list never builds one huge query
+
 def func_postgres_buffer_key(*, connection: str, table: str, columns: list, on_conflict: str | None) -> str:
     """The create buffer's key: rows of one database, table, column set and conflict rule are inserted together."""
     return f"{connection}|{table}|{','.join(sorted(columns))}|{on_conflict or ''}"
@@ -45,7 +54,6 @@ async def func_postgres_create(*, client_postgres: asyncpg.Pool | None, client_p
     if not client_postgres and not client_postgres_conn: raise func_api_error(message="postgres client not initialized", status_code=500)
     if on_conflict not in (None, "nothing"): raise Exception(f"invalid on_conflict: {on_conflict}, allowed: nothing")
     if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*$", str(connection)): raise Exception(f"invalid connection {connection}")
-    limit_chunk = 5000
     def insert_tail(tbl, rule):
         """ON CONFLICT and RETURNING of one insert: RETURNING id only when the table has an id column (unknown table: assume it has)."""
         schema_table = (cache_postgres_schema or {}).get(tbl)
@@ -79,13 +87,13 @@ async def func_postgres_create(*, client_postgres: asyncpg.Pool | None, client_p
             all_ids = []
             async def _execute_bulk(connection):
                 async def insert_chunks():
-                    for i in range(0, len(serialized_list), limit_chunk):
-                        batch = serialized_list[i : i + limit_chunk]
+                    for i in range(0, len(serialized_list), BATCH_ROWS):
+                        batch = serialized_list[i : i + BATCH_ROWS]
                         sql = f'INSERT INTO "{tbl}" ({col_list}) SELECT {cast_list} FROM jsonb_to_recordset($1::jsonb) AS x({def_list}){tail}'  # noqa: S608 - identifiers pattern-checked and quoted, values bound as $n
                         ids_batch = await connection.fetch(sql, orjson.dumps(batch, default=str).decode('utf-8'))
                         all_ids.extend([dict(r) for r in ids_batch])
                 # one INSERT is all-or-nothing by itself; a transaction only when several chunks must succeed together and none is open yet
-                if len(serialized_list) > limit_chunk and not connection.is_in_transaction():
+                if len(serialized_list) > BATCH_ROWS and not connection.is_in_transaction():
                     async with connection.transaction(): await insert_chunks()
                 else: await insert_chunks()
             if connection:
@@ -100,13 +108,13 @@ async def func_postgres_create(*, client_postgres: asyncpg.Pool | None, client_p
     def buffer_restore(key, items):
         buffer_postgres[key] = items + buffer_postgres.get(key, [])
     async def serialize_batches():
-        for i in range(0, len(obj_list), limit_chunk):
-            batch = obj_list[i:i+limit_chunk]
+        for i in range(0, len(obj_list), BATCH_ROWS):
+            batch = obj_list[i:i+BATCH_ROWS]
             if is_trusted:
                 yield batch
                 continue
             await func_regex_check(column_regex=column_regex, obj_list=batch)
-            yield await func_postgres_serialize(client_postgres=client_postgres, client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table=table, obj_list=batch, is_base=False if len(batch) > 1 else 1)
+            yield await func_postgres_serialize(client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table=table, obj_list=batch, is_base=len(batch) == 1)
     if mode not in ("now", "buffer", "flush"): raise Exception(f"invalid mode: {mode}")
     if mode == "flush":
         error = None
@@ -123,10 +131,8 @@ async def func_postgres_create(*, client_postgres: asyncpg.Pool | None, client_p
         return "flushed"
     if not obj_list: raise Exception("object list required")
     if len(obj_list) == 1 and not obj_list[0]: raise Exception("object data required")
-    obj_list = [dict(item) for item in obj_list]; [item.pop("id", None) for item in obj_list]
-    if table == "spatial_ref_sys": raise Exception("system table protected")
-    if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", str(table)): raise Exception(f"invalid identifier {table}")
-    if cache_postgres_schema is not None and table not in cache_postgres_schema: raise Exception(f"table '{table}' not found")
+    obj_list = [{k: v for k, v in item.items() if k != "id"} for item in obj_list]
+    func_postgres_table_check(table=table, cache_postgres_schema=cache_postgres_schema)
     if cache_postgres_schema is not None and table in cache_postgres_schema and not is_trusted:
         schema = cache_postgres_schema[table]
         for item in obj_list:
@@ -160,8 +166,8 @@ async def func_postgres_create(*, client_postgres: asyncpg.Pool | None, client_p
                 async for serialized_list in serialize_batches():
                     ids = await insert_serialized(table, serialized_list, connection=connection, rule=on_conflict)
                     if isinstance(ids, list): all_ids.extend(ids)
-            # up to limit_chunk rows is one INSERT, all-or-nothing by itself: no BEGIN/COMMIT round trips
-            if len(obj_list) > limit_chunk and not connection.is_in_transaction():
+            # up to BATCH_ROWS rows is one INSERT, all-or-nothing by itself: no BEGIN/COMMIT round trips
+            if len(obj_list) > BATCH_ROWS and not connection.is_in_transaction():
                 async with connection.transaction(): await insert_batches()
             else: await insert_batches()
             return all_ids if all_ids else "created"
@@ -229,8 +235,7 @@ async def func_postgres_read(*, client_postgres: asyncpg.Pool | None, client_pas
     a plain read with filter "<group_column> = <value>" and that value's after."""
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
     blocked_cols = set(read_blocked) if read_blocked is not None else {"password"}
-    if limit < 1: raise Exception("query limit must be greater than 0")
-    if config_sql_read_limit_max and limit > config_sql_read_limit_max: raise Exception(f"query limit {limit} exceeds maximum allowed: {config_sql_read_limit_max}")
+    func_page_limit(limit=limit, max_limit=config_sql_read_limit_max)
     if group_column is not None or group_values is not None: return await func_postgres_read_group(client_postgres=client_postgres, client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table=table, filter=filter, limit=limit, order=order, column=column, relation=relation, read_blocked=read_blocked, after=after, page=page, group_column=group_column, group_values=group_values)
     offset = func_page_offset(page=page, after=after, limit=limit, offset_max=config_page_offset_max)
     sql, values, keys = await func_postgres_read_sql(client_postgres=client_postgres, client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table=table, filter=filter, order=order, column=column, read_blocked=read_blocked, after=after, is_key_selected=True)
@@ -280,9 +285,7 @@ async def func_postgres_update(*, client_postgres: asyncpg.Pool | None, client_p
     if not obj_list: raise Exception("object list required")
     if len(obj_list) == 1 and not obj_list[0]: raise Exception("object data required")
     if any(not isinstance(obj, dict) for obj in obj_list): raise Exception("object data invalid")
-    if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", str(table)): raise Exception(f"invalid identifier {table}")
-    if table == "spatial_ref_sys": raise Exception("system table protected")
-    if cache_postgres_schema is not None and table not in cache_postgres_schema: raise Exception(f"table '{table}' not found")
+    func_postgres_table_check(table=table, cache_postgres_schema=cache_postgres_schema)
     if cache_postgres_schema is not None and "id" not in cache_postgres_schema[table]: raise func_api_error(message=f"table '{table}' has no id: update needs one", status_code=400)
     if any("id" not in obj for obj in obj_list): raise Exception("missing required field: 'id' for update operation")
     if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", str(ownership_column)): raise Exception(f"invalid identifier {ownership_column}")
@@ -294,17 +297,16 @@ async def func_postgres_update(*, client_postgres: asyncpg.Pool | None, client_p
             if c not in schema: raise Exception(f"column '{c}' not found in table: {table}")
     if any(set(obj.keys()) != set(obj_list[0].keys()) for obj in obj_list): raise Exception("object keys mismatch")
     returned_ids = []
-    limit_batch = 5000
     # simple column types go through unnest: one array per column joined on id, a straight join with the same SQL for the same columns; other types (json, arrays, PostGIS) use CASE
     column_types = [str(((cache_postgres_schema or {}).get(table) or {}).get(c, {}).get("datatype", "")).lower() for c in ["id", *update_cols]]
     is_unnest = column_types[0] in ("smallint", "integer", "bigint") and all(re.match(r"^(smallint|integer|bigint|real|double precision|boolean|text|uuid|date|numeric(\(\d+(,\d+)?\))?|character( varying)?(\(\d+\))?|(timestamp|time)(\(\d\))? with(out)? time zone)$", t) for t in column_types[1:])
-    actual_batch_size = limit_batch if is_unnest else max(1, (limit_batch - (1 if created_by_id is not None else 0)) // ((2 * len(update_cols)) + 1))
+    actual_batch_size = BATCH_ROWS if is_unnest else max(1, (BATCH_ROWS - (1 if created_by_id is not None else 0)) // ((2 * len(update_cols)) + 1))
     async def _execute_update(connection):
         async def update_batches():
             for i in range(0, len(obj_list), actual_batch_size):
                 batch_raw = obj_list[i:i+actual_batch_size]
                 await func_regex_check(column_regex=column_regex, obj_list=batch_raw)
-                batch = await func_postgres_serialize(client_postgres=client_postgres, client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table=table, obj_list=batch_raw, is_base=True)
+                batch = await func_postgres_serialize(client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table=table, obj_list=batch_raw, is_base=True)
                 if is_unnest:
                     first = {}
                     for obj in batch: first.setdefault(obj["id"], obj)    # a repeated id keeps its first values, as CASE did
@@ -342,14 +344,11 @@ async def func_postgres_update(*, client_postgres: asyncpg.Pool | None, client_p
 async def func_postgres_delete(*, client_postgres: asyncpg.Pool | None, client_postgres_conn: asyncpg.Connection | None, cache_postgres_schema: dict = None, table: str, ids: list, created_by_id: int, ownership_column: str = "created_by_id") -> int:
     """Delete records by ID with schema-aware optional ownership restrictions."""
     if not client_postgres and not client_postgres_conn: raise func_api_error(message="postgres client not initialized", status_code=500)
-    if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", str(table)): raise Exception(f"invalid identifier {table}")
-    if table == "spatial_ref_sys": raise Exception("system table protected")
-    if cache_postgres_schema is not None and table not in cache_postgres_schema: raise Exception(f"table '{table}' not found")
+    func_postgres_table_check(table=table, cache_postgres_schema=cache_postgres_schema)
     schema = (cache_postgres_schema or {}).get(table, {})
     if schema and "id" not in schema: raise func_api_error(message=f"table '{table}' has no id: delete needs one", status_code=400)
     if not ids or not isinstance(ids, (list, tuple)): raise Exception("ids required")
     id_list = [int(x) for x in ids]
-    limit_chunk = 5000
     if created_by_id is not None:
         if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", str(ownership_column)): raise Exception(f"invalid identifier {ownership_column}")
         if schema and ownership_column not in schema: raise Exception(f"table '{table}' lacks required '{ownership_column}' column")
@@ -357,8 +356,8 @@ async def func_postgres_delete(*, client_postgres: asyncpg.Pool | None, client_p
         deleted_count = 0
         async def delete_batches():
             nonlocal deleted_count
-            for i in range(0, len(id_list), limit_chunk):
-                batch_ids = id_list[i:i+limit_chunk]
+            for i in range(0, len(id_list), BATCH_ROWS):
+                batch_ids = id_list[i:i+BATCH_ROWS]
                 where_clause = '"id" = ANY($1::bigint[])'
                 values = [batch_ids]
                 if created_by_id is not None:
@@ -366,8 +365,8 @@ async def func_postgres_delete(*, client_postgres: asyncpg.Pool | None, client_p
                     values.append(created_by_id)
                 sql_delete = f'WITH deleted AS (DELETE FROM "{table}" WHERE {where_clause} RETURNING 1) SELECT COUNT(*) FROM deleted;'  # noqa: S608 - identifiers pattern-checked and quoted, values bound as $n
                 deleted_count += await connection.fetchval(sql_delete, *values)
-        # up to limit_chunk ids is one DELETE, all-or-nothing by itself; several share one transaction
-        if len(id_list) > limit_chunk and not connection.is_in_transaction():
+        # up to BATCH_ROWS ids is one DELETE, all-or-nothing by itself; several share one transaction
+        if len(id_list) > BATCH_ROWS and not connection.is_in_transaction():
             async with connection.transaction(): await delete_batches()
         else: await delete_batches()
         return deleted_count

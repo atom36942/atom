@@ -1,5 +1,4 @@
 # import
-import asyncio
 import csv
 import io
 from collections.abc import AsyncIterator
@@ -13,12 +12,18 @@ from fastapi.responses import StreamingResponse
 from .clients import func_postgres_acquire_clean
 from .middleware import func_api_error
 from .postgres_crud import func_postgres_read_sql
-from .query_runners import _clickhouse_read_settings
-from .query_runners import _mssql_read_sql
+from .query_runners import MSSQL_ATTEMPTS
 from .query_runners import func_clickhouse_query_runner_read_sql
+from .query_runners import func_clickhouse_read_settings
+from .query_runners import func_mssql_read_sql_check
+from .query_runners import func_mssql_retry_wait
+from .query_runners import func_query_runner_read_sql_check
 
 # function
-def func_csv_cell(value: Any) -> Any:
+CURSOR_ROWS = 5000    # rows fetched per cursor round trip
+CHUNK_BYTES = 65536    # CSV is sent in 64 KB chunks
+
+def func_csv_cell(*, value: Any) -> Any:
     """Format one value for CSV: JSON for dicts and lists, ISO dates, and a leading ' on text that spreadsheets would run as a formula."""
     if value is None: return ""
     if isinstance(value, (dict, list, tuple)): value = orjson.dumps(value, default=str).decode()
@@ -34,8 +39,8 @@ async def func_csv_stream(*, rows: AsyncIterator, columns: list) -> AsyncIterato
     yield "﻿" + buffer.getvalue()
     buffer.seek(0); buffer.truncate(0)
     async for record in rows:
-        writer.writerow([func_csv_cell(value) for value in record])
-        if buffer.tell() >= 65536:
+        writer.writerow([func_csv_cell(value=value) for value in record])
+        if buffer.tell() >= CHUNK_BYTES:
             yield buffer.getvalue()
             buffer.seek(0); buffer.truncate(0)
     if buffer.tell(): yield buffer.getvalue()
@@ -64,15 +69,14 @@ async def func_postgres_export(*, client_postgres: asyncpg.Pool | None, config_e
     """Every PostgreSQL CSV export (Atom's and a project's): one SELECT/WITH (values bound as $1, $2), at most limit rows (a user's choice, default and maximum config_export_limit), read with a cursor in a read-only transaction (timeout_sec per fetch) and streamed through func_csv_stream; no count, no OFFSET. The header is the query's column names, the values as stored."""
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
     limit = func_export_limit(config_export_limit=config_export_limit, limit=limit)
-    sql = str(sql or "").strip().rstrip(";").strip()
-    if not sql.lower().lstrip("(").strip().startswith(("select", "with")): raise Exception("Only SELECT/WITH queries are supported")
+    sql = func_query_runner_read_sql_check(sql=sql)
     async def chunks():
         async with func_postgres_acquire_clean(client_postgres=client_postgres) as conn:
             async with conn.transaction(readonly=True):
                 await conn.execute(f"SET LOCAL statement_timeout = '{int(timeout_sec) * 1000}ms'")
                 statement = await conn.prepare(f"SELECT * FROM ({sql}) AS export_query LIMIT ${len(values) + 1}")  # noqa: S608 - one read-only statement; the caller's values are bound
                 async def records():
-                    async for record in statement.cursor(*values, limit, prefetch=5000, timeout=timeout_sec): yield record.values()
+                    async for record in statement.cursor(*values, limit, prefetch=CURSOR_ROWS, timeout=timeout_sec): yield record.values()
                 async for chunk in func_csv_stream(rows=records(), columns=[attribute.name for attribute in statement.get_attributes()]): yield chunk
     return await _csv_started(chunks())
 
@@ -87,9 +91,9 @@ async def func_mssql_export(*, client_mssql: Any, config_export_limit: int, sql:
     """Every MSSQL CSV export: one read-only SELECT/WITH, at most config_export_limit rows, fetched in batches and streamed through func_csv_stream; a dropped connection (08S01) is retried until the first row goes out."""
     if not client_mssql: raise func_api_error(message="MSSQL client not initialized", status_code=500)
     limit = func_export_limit(config_export_limit=config_export_limit, limit=limit)
-    sql = _mssql_read_sql(sql)
+    sql = func_mssql_read_sql_check(sql=sql)
     async def chunks():
-        for attempt in range(3):
+        for attempt in range(MSSQL_ATTEMPTS):
             sent = False
             try:
                 async with client_mssql.acquire() as conn:
@@ -98,7 +102,7 @@ async def func_mssql_export(*, client_mssql: Any, config_export_limit: int, sql:
                     async def records(cursor=cursor):
                         count = 0
                         while count < limit:
-                            batch = await cursor.fetchmany(min(5000, limit - count))
+                            batch = await cursor.fetchmany(min(CURSOR_ROWS, limit - count))
                             if not batch: return
                             count += len(batch)
                             for record in batch: yield record
@@ -107,9 +111,7 @@ async def func_mssql_export(*, client_mssql: Any, config_export_limit: int, sql:
                         yield chunk
                 return
             except Exception as e:
-                if not sent and "08S01" in str(e) and attempt < 2:
-                    await asyncio.sleep(0.5)
-                    continue
+                if not sent and await func_mssql_retry_wait(error=e, attempt=attempt): continue
                 raise
     return await _csv_started(chunks())
 
@@ -118,7 +120,7 @@ async def func_clickhouse_export(*, client_clickhouse: Any, config_export_limit:
     if not client_clickhouse: raise func_api_error(message="clickhouse client not initialized", status_code=500)
     sql = func_clickhouse_query_runner_read_sql(sql=sql, limit=func_export_limit(config_export_limit=config_export_limit, limit=limit))
     async def chunks():
-        stream = await client_clickhouse.query_row_block_stream(sql, settings=_clickhouse_read_settings(client_clickhouse))
+        stream = await client_clickhouse.query_row_block_stream(sql, settings=func_clickhouse_read_settings(client_clickhouse=client_clickhouse))
         async with stream:
             async def records():
                 async for block in stream:

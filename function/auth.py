@@ -12,6 +12,7 @@ import asyncpg
 import jwt
 import orjson
 from argon2 import PasswordHasher
+from starlette.datastructures import State
 from .middleware import func_api_error
 
 # function
@@ -84,6 +85,11 @@ async def func_auth_user_find_or_create(*, client_postgres: asyncpg.Pool | None,
         created = await conn.fetch(sql, *list(insert_dict.values()))
         return dict(created[0])
 
+async def func_auth_login_otp(*, app_state: State, client_postgres: asyncpg.Pool | None, field: str, value: str, otp: int, role: int, source: int = None) -> dict:
+    """An OTP login (field email or mobile): the code checked (func_otp_verify), then the user found, or created when signup allows the role (func_auth_user_find_or_create)."""
+    await func_otp_verify(client_postgres=client_postgres, otp=otp, email=value if field == "email" else None, mobile=value if field == "mobile" else None, config_otp_expiry_sec=app_state.config_otp_expiry_sec, config_otp_static=app_state.config_otp_static, config_otp_max_attempt=app_state.config_otp_max_attempt)
+    return await func_auth_user_find_or_create(client_postgres=client_postgres, field=field, value=value, role=role, source=source, config_signup_allowed_roles=app_state.config_signup_allowed_roles)
+
 def func_auth_check_config(*, client_postgres: asyncpg.Pool | None, config_token_secret_key: str) -> None:
     """Check authentication prerequisites in order before any side effects."""
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
@@ -107,24 +113,31 @@ async def func_token_encode(*, user: dict, config_token_secret_key: str, config_
     refresh_token = jwt.encode({"exp": refresh_token_expires_at, "data": serialized_payload, "type": "refresh"}, token_secret_key)
     return {"access_token": access_token, "refresh_token": refresh_token, "access_token_expires_at": access_token_expires_at, "refresh_token_expires_at": refresh_token_expires_at}
 
+def func_token_cache_get(*, cache_token: OrderedDict, key: str) -> dict | None:
+    """A cached decoded user (JWT or API key) still before its expiry, as a copy (its lists and dicts copied, so a route that edits request.state.user leaves the cache alone); an expired entry is dropped; None on a miss."""
+    entry = cache_token.get(key)
+    if entry and entry[1] > time.time(): return {k: v.copy() if isinstance(v, (list, dict)) else v for k, v in entry[0].items()}
+    cache_token.pop(key, None)
+    return None
+
+def func_token_cache_set(*, cache_token: OrderedDict, key: str, user: dict, expires_at: float, config_token_cache_max: int) -> dict:
+    """Cache a decoded user until expires_at, dropping the oldest entries past config_token_cache_max; returns a copy for the request."""
+    while len(cache_token) >= config_token_cache_max: cache_token.popitem(last=False)
+    cache_token[key] = (user, expires_at)
+    return {k: v.copy() if isinstance(v, (list, dict)) else v for k, v in user.items()}
+
 async def func_token_decode(*, headers: dict, config_token_secret_key: str, cache_token: OrderedDict | None = None, config_token_cache_max: int = 0) -> dict:
     """Decode a Bearer JWT if present (an atk_ API key is left to func_api_key_decode); return decoded user dict or empty dict. With a cache, a verified token is reused until its own exp (the key is the full signed token, so an edited token misses and is verified again)."""
     auth_header = headers.get("Authorization")
     token = auth_header.split("Bearer ", 1)[1] if auth_header and auth_header.startswith("Bearer ") else None
     if not token or token.startswith("atk_"): return {}    # an API key (func_api_key_decode)
     is_cache = cache_token is not None and config_token_cache_max > 0
-    if is_cache:
-        entry = cache_token.get(token)
-        if entry and entry[1] > time.time(): return {k: v.copy() if isinstance(v, (list, dict)) else v for k, v in entry[0].items()}
-        cache_token.pop(token, None)
+    if is_cache and (cached := func_token_cache_get(cache_token=cache_token, key=token)) is not None: return cached
     func_token_check_secret_key(config_token_secret_key=config_token_secret_key)
     decoded_payload = jwt.decode(token, str(config_token_secret_key), algorithms="HS256")
     user = orjson.loads(decoded_payload["data"])
     if isinstance(user, dict): user["_token_type"] = decoded_payload.get("type")
-    if is_cache and isinstance(user, dict) and isinstance(decoded_payload.get("exp"), (int, float)):
-        while len(cache_token) >= config_token_cache_max: cache_token.popitem(last=False)
-        cache_token[token] = (user, decoded_payload["exp"])
-        return {k: v.copy() if isinstance(v, (list, dict)) else v for k, v in user.items()}
+    if is_cache and isinstance(user, dict) and isinstance(decoded_payload.get("exp"), (int, float)): return func_token_cache_set(cache_token=cache_token, key=token, user=user, expires_at=decoded_payload["exp"], config_token_cache_max=config_token_cache_max)
     return user
 
 def func_api_key_hash(*, key: str) -> str:
@@ -146,12 +159,9 @@ async def func_api_key_decode(*, headers: dict, client_postgres: asyncpg.Pool | 
     auth_header = headers.get("Authorization")
     if not auth_header or not auth_header.startswith("Bearer atk_"): return {}
     key_hash = func_api_key_hash(key=auth_header[7:].strip())
-    cache_key, now = f"apikey:{key_hash}", time.time()
+    cache_key = f"apikey:{key_hash}"
     is_cache = cache_token is not None and config_token_cache_max > 0 and config_api_key_cache_sec > 0
-    if is_cache:
-        entry = cache_token.get(cache_key)
-        if entry and entry[1] > now: return {k: v.copy() if isinstance(v, (list, dict)) else v for k, v in entry[0].items()}
-        cache_token.pop(cache_key, None)
+    if is_cache and (cached := func_token_cache_get(cache_token=cache_token, key=cache_key)) is not None: return cached
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
     columns = ", ".join('u."' + str(c).replace('"', '""') + '"' for c in (token_column or ["id", "role"]))
     row = await client_postgres.fetchrow(f"SELECT {columns}, u.deleted_at AS _deleted_at, u.deactivated_at AS _deactivated_at, k.id AS _api_key_id, k.scopes AS _api_key_scopes, k.expires_at AS _expires_at FROM api_key k JOIN users u ON u.id=k.created_by_id WHERE k.key_hash=$1", key_hash)  # noqa: S608 - column names from config, quoted
@@ -160,11 +170,9 @@ async def func_api_key_decode(*, headers: dict, client_postgres: asyncpg.Pool | 
     user = orjson.loads(orjson.dumps({k: v for k, v in dict(row).items() if k not in ("_deleted_at", "_deactivated_at", "_expires_at")}, default=str))    # the same JSON types a decoded JWT has
     user["_api_key_scopes"], user["_token_type"] = user["_api_key_scopes"] or [], "api_key"
     if is_cache:
-        expires_at = now + config_api_key_cache_sec
+        expires_at = time.time() + config_api_key_cache_sec
         if row["_expires_at"]: expires_at = min(expires_at, row["_expires_at"].timestamp())
-        while len(cache_token) >= config_token_cache_max: cache_token.popitem(last=False)
-        cache_token[cache_key] = (user, expires_at)
-        return {k: v.copy() if isinstance(v, (list, dict)) else v for k, v in user.items()}
+        return func_token_cache_set(cache_token=cache_token, key=cache_key, user=user, expires_at=expires_at, config_token_cache_max=config_token_cache_max)
     return user
 
 def func_otp_generate(*, client_postgres: asyncpg.Pool | None, config_otp_length: int) -> int:

@@ -29,7 +29,7 @@ class MonitorPageTests(unittest.TestCase):
         self.assertEqual(tabs, re.findall(r'"(\w+)"', allowed))
 
     def test_report_text_is_escaped(self):
-        # names come from the server; every interpolated name or file goes through he()
+        # names come from the server; every interpolated name or file goes through esc()
         self.assertNotRegex(PAGE, r"\$\{(item|o|c|t)\.(name|type|file)\}")
 
 

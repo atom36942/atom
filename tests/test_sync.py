@@ -547,7 +547,7 @@ class SyncTests(unittest.TestCase):
 
     def test_import_has_no_side_effects(self):
         result = subprocess.run([sys.executable, "-c", "import sync"],
-                                cwd=Path(sync.__file__).parent, capture_output=True, text=True)
+                                cwd=Path(sync.__file__).parent, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
 
@@ -567,7 +567,7 @@ class SyncTests(unittest.TestCase):
 
     def run_cli(self):
         return subprocess.run([sys.executable, str(self.root / "sync.py"), "--no-venv", "--no-outdated"], cwd=self.root,
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30, check=False)
 
     def test_cli_restarts_latest_updater_and_applies_new_rules_in_one_run(self):
         latest = self.install_bootstrap_fixture()

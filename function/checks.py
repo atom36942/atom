@@ -14,6 +14,14 @@ from .schedule import func_schedule_read
 from .webhook import func_webhook_verify_scheme_check
 
 # function
+def func_check_int(*, value, key: str, min_value: int = 1) -> int:
+    """A setting or config_api value as an int of at least min_value (a bool or non-number fails), for the startup checks."""
+    if isinstance(value, bool): raise Exception(f"invalid {key}: expected integer")
+    try: value = int(value)
+    except Exception: raise Exception(f"invalid {key}: expected integer") from None
+    if value < min_value: raise Exception(f"invalid {key}: minimum {min_value}")
+    return value
+
 def func_check_log_api_table(*, app_state: State) -> None:
     """Stop startup when API logging is on but the log database has no log_api table (rows would be dropped silently)."""
     log_db = getattr(app_state, "cache_log_api_database", None)
@@ -23,14 +31,8 @@ def func_check_log_api_table(*, app_state: State) -> None:
 
 def func_check_database_config(*, app_state: State) -> None:
     """Validate database pool sizing and named PostgreSQL connections."""
-    def int_check(value, key):
-        if isinstance(value, bool): raise Exception(f"invalid {key}: expected integer")
-        try: value = int(value)
-        except Exception: raise Exception(f"invalid {key}: expected integer") from None
-        if value < 1: raise Exception(f"invalid {key}: minimum 1")
-        return value
-    pool_min = int_check(getattr(app_state, "config_postgres_pool_min_size", None), "config_postgres_pool_min_size")
-    pool_max = int_check(getattr(app_state, "config_postgres_pool_max_size", None), "config_postgres_pool_max_size")
+    pool_min = func_check_int(value=getattr(app_state, "config_postgres_pool_min_size", None), key="config_postgres_pool_min_size")
+    pool_max = func_check_int(value=getattr(app_state, "config_postgres_pool_max_size", None), key="config_postgres_pool_max_size")
     if pool_max < pool_min: raise Exception("config_postgres_pool_max_size must be greater than or equal to config_postgres_pool_min_size")
     for key, example in (("config_postgres_url", "master"), ("config_redis_url", "api_response"), ("config_clickhouse_url", "master"), ("config_mssql_url", "master")):
         if getattr(app_state, key, None) is not None: raise Exception(f"{key} needs a name suffix, e.g. {key}_{example}")
@@ -55,7 +57,7 @@ def func_check_database_config(*, app_state: State) -> None:
             match = re.fullmatch(rf"config_{db}_pool_(min|max)_size_(\w+)", key)
             if not match: continue
             if match.group(2) not in names: raise Exception(f"{key}: no database named {match.group(2)} (config_{db}_url_{match.group(2)} is not set)")
-            int_check(values[key], key)
+            func_check_int(value=values[key], key=key)
         for name in names:
             if values.get(f"config_{db}_pool_min_size_{name}") is None and values.get(f"config_{db}_pool_max_size_{name}") is None: continue
             size_min, size_max = (int(values.get(f"config_{db}_pool_{size}_size_{name}") or values.get(f"config_{db}_pool_{size}_size")) for size in ("min", "max"))
@@ -65,16 +67,20 @@ def func_check_database_config(*, app_state: State) -> None:
         match = re.fullmatch(r"config_postgres_buffer_flush_auto_sec_(\w+)", key)
         if not match: continue
         if match.group(1) not in set(getattr(app_state, "config_postgres_url_dict", None) or {}): raise Exception(f"{key}: no database named {match.group(1)} (config_postgres_url_{match.group(1)} is not set)")
-        int_check(values[key], key)
+        func_check_int(value=values[key], key=key)
     return
 
 def func_check_postgres_schema(*, app_state: State) -> None:
     """Stop startup on a wrong config_postgres_schema_<name>: master missing, a name without a database (config_postgres_url_<name>), an invalid table,
-    or API logging on while log_api is in no schema, or in more than one (the database whose schema has it gets the API logs)."""
+    or API logging on while config_postgres_db_log_api names no database, or log_api ends up in no schema or in two (Atom places it in the one config_postgres_db_log_api names)."""
     values = getattr(app_state, "_state", None) or vars(app_state)
     schemas = func_postgres_schema_dict(values=values)
     if not isinstance(schemas.get("master"), dict): raise Exception("config_postgres_schema_master is required: Atom's tables live there")
     url_names = set(values.get("config_postgres_url_dict") or {})
+    if values.get("config_is_log_api", True):    # the log's database first: its schema may exist only because Atom placed log_api there
+        target = values.get("config_postgres_db_log_api") or "master"
+        if not isinstance(target, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", target): raise Exception(f"config_postgres_db_log_api must be a database name (config_postgres_url_<name>), got {target!r}")
+        if url_names and target not in url_names: raise Exception(f"config_postgres_db_log_api is {target}: no database named {target} (add config_postgres_url_{target} to .env)")
     for name, schema in schemas.items():
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name): raise Exception(f"invalid config_postgres_schema_ name: {name!r}")
         if url_names and name not in url_names: raise Exception(f"config_postgres_schema_{name}: no database named {name} (config_postgres_url_{name} is not set)")
@@ -82,23 +88,17 @@ def func_check_postgres_schema(*, app_state: State) -> None:
         except Exception as e: raise Exception(f"config_postgres_schema_{name}: {e}") from None
     if values.get("config_is_log_api", True):
         holders = [name for name, schema in schemas.items() if "log_api" in (schema.get("table") or {})]
-        if not holders: raise Exception("config_is_log_api is on but no config_postgres_schema_<name> has log_api: keep it in master, or move it to the database for logs with its control entries (my_read, admin lists, row_update_disabled, buffer_limit, retention_day): docs/database.md, Storing Logs in an Isolated Database")
-        if len(holders) > 1: raise Exception(f"log_api is in config_postgres_schema_{holders[0]} and config_postgres_schema_{holders[1]}: keep it in one (that database gets the API logs)")
+        if not holders: raise Exception("config_is_log_api is on but no config_postgres_schema_<name> has log_api: keep Atom's log_api in config_postgres_schema_master and pick its database with config_postgres_db_log_api: docs/database.md, Storing Logs in an Isolated Database")
+        if len(holders) > 1: raise Exception(f"log_api is in config_postgres_schema_{holders[0]} and config_postgres_schema_{holders[1]}: keep Atom's log_api in master only and pick its database with config_postgres_db_log_api")
     return
 
 def func_check_runtime_config(*, app_state: State) -> None:
     """Validate query limits, buffer bounds, and background-task intervals."""
-    def int_check(value, key):
-        if isinstance(value, bool): raise Exception(f"invalid {key}: expected integer")
-        try: value = int(value)
-        except Exception: raise Exception(f"invalid {key}: expected integer") from None
-        if value < 1: raise Exception(f"invalid {key}: minimum 1")
-        return value
-    values = {key: int_check(getattr(app_state, key, None), key) for key in ("config_query_runner_read_limit", "config_export_limit", "config_sql_read_limit_default", "config_sql_read_limit_max", "config_sql_read_relation_fetch_limit_max", "config_postgres_buffer_flush_auto_sec", "config_uvicorn_workers", "config_request_body_max_kb", "config_request_form_max_kb", "config_api_cache_inmemory_max_kb")}
+    values = {key: func_check_int(value=getattr(app_state, key, None), key=key) for key in ("config_query_runner_read_limit", "config_export_limit", "config_sql_read_limit_default", "config_sql_read_limit_max", "config_sql_read_relation_fetch_limit_max", "config_postgres_buffer_flush_auto_sec", "config_uvicorn_workers", "config_request_body_max_kb", "config_request_form_max_kb", "config_api_cache_inmemory_max_kb")}
     if values["config_sql_read_limit_default"] > values["config_sql_read_limit_max"]: raise Exception("config_sql_read_limit_default must not exceed config_sql_read_limit_max")
     values = getattr(app_state, "_state", None) or vars(app_state)
     if "config_table" in values: raise ValueError("config_table was removed in Atom 9.0.0: set a table's buffer size in control.buffer_limit of config_postgres_schema_<name> ({table: rows})")
-    moved = {"config_table_public_create_allowed": "control.public_create", "config_table_public_read_allowed": "control.public_read", "config_table_private_read_allowed": "control.private_read", "config_table_my_create_blocked": "control.my_create", "config_table_my_read_blocked": "control.my_read", "config_table_my_delete_all_allowed": "control.my_delete_all", "config_table_write_blocked": "nothing (the /admin routes reach every table; control.my_* opens tables to users)", "config_table_exclude_from_users_delete": "nothing (the users-delete worker skips users and log_users_delete)", "config_column_private_read_blocked": "read_blocked: [\"private\"] on the column", "config_column_int_mapping": "int_mapping on the column (users role: config_users_role_label; permissions: from config_api)", "config_postgres_db_log_api": "none (the database whose schema has log_api gets the API logs)"}
+    moved = {"config_table_public_create_allowed": "control.public_create", "config_table_public_read_allowed": "control.public_read", "config_table_private_read_allowed": "control.private_read", "config_table_my_create_blocked": "control.my_create", "config_table_my_read_blocked": "control.my_read", "config_table_my_delete_all_allowed": "control.my_delete_all", "config_table_write_blocked": "nothing (the /admin routes reach every table; control.my_* opens tables to users)", "config_table_exclude_from_users_delete": "nothing (the users-delete worker skips users and log_users_delete)", "config_column_private_read_blocked": "read_blocked: [\"private\"] on the column", "config_column_int_mapping": "int_mapping on the column (users role: config_users_role_label; permissions: from config_api)"}
     moved.update({key: "control.buffer_limit" for key in values if key.startswith("config_buffer_limit_")})
     if "config_column_regex" in values: raise ValueError("config_column_regex removed in Atom 24.0.0: set regex and regex_message on each column in config_postgres_schema_<name> (users.password included: checked before it is hashed); delete it from config_extend.py and .env")
     moved.update({key: "control.retention_day" for key in values if key.startswith("config_retention_day_table_")})
@@ -126,7 +126,7 @@ def func_check_runtime_config(*, app_state: State) -> None:
     for key in ("config_cache_row_limit_config", "config_cache_row_limit_users_role", "config_cache_row_limit_users_deactivated", "config_cache_row_limit_users_deleted"):
         limit = values.get(key)
         if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0): raise ValueError(f"{key} must be an integer, 0 or more")
-    for old_key, new_key in (("config_otp_retention_day", "control.retention_day.otp"), ("config_log_api_retention_day", "control.retention_day.log_api"), ("config_users_delete_retention_day", "config_retention_day_user_soft_deleted"), ("config_retention_day_otp", "control.retention_day.otp"), ("config_retention_day_log_api", "control.retention_day.log_api"), ("config_retention_day_script_run", "control.retention_day.script_run"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted")):
+    for old_key, new_key in (("config_otp_retention_day", "control.retention_day.otp"), ("config_log_api_retention_day", "control.retention_day.log_api"), ("config_users_delete_retention_day", "config_retention_day_user_soft_deleted"), ("config_retention_day_otp", "control.retention_day.otp"), ("config_retention_day_log_api", "control.retention_day.log_api"), ("config_retention_day_script_run", "control.retention_day.script_run"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted"), ("config_webhook_is_active", "config_is_webhook_active"), ("config_sftp_is_host_verify", "config_is_sftp_host_verify"), ("config_cors_allow_credentials", "config_is_cors_allow_credentials")):
         if old_key in values: raise ValueError(f"{old_key} was renamed to {new_key}; rename it in config_extend.py or .env")
     retention = getattr(app_state, "config_retention_day_user_soft_deleted", None)
     if retention is not None and (isinstance(retention, bool) or not isinstance(retention, int) or not 1 <= retention <= 36500): raise ValueError("config_retention_day_user_soft_deleted must be an integer from 1 to 36500, or None")
@@ -174,12 +174,6 @@ def func_check_api_config(*, app: FastAPI) -> None:
     api_keys_allowed = ("id", "is_active", "auth", "is_connection_param", "user_check_role", "user_check_permission", "user_check_deactivated", "user_check_deleted", "cache", "rate_limit", "is_log_api", "webhook_verify", "ip_allow", "token_verify")
     def flag_check(value, key):
         if not isinstance(value, bool): raise Exception(f"invalid {key}: expected bool")
-    def int_check(value, key, min_value=0):
-        if isinstance(value, bool): raise Exception(f"invalid {key}: expected integer")
-        try: value = int(value)
-        except Exception: raise Exception(f"invalid {key}: expected integer") from None
-        if value < min_value: raise Exception(f"invalid {key}: minimum {min_value}")
-        return value
     requires_redis = False
     requires_redis_user_state = False
     requires_redis_ratelimiter = False
@@ -192,7 +186,7 @@ def func_check_api_config(*, app: FastAPI) -> None:
         for key in cfg.keys():
             if key not in api_keys_allowed: raise Exception(f"{path} invalid config key: {key}")
         if "id" not in cfg: raise Exception(f"{path} missing required key: id")
-        api_id = int_check(cfg["id"], f"{path} id", 1)
+        api_id = func_check_int(value=cfg["id"], key=f"{path} id")
         if api_id in api_ids: raise Exception(f"duplicate api id: {api_id}")
         if path in project_paths and api_id < 200: raise Exception(f"{path} id {api_id}: project routes use ids from 200 (below 200 is Atom's)")
         api_ids.append(api_id)
@@ -219,7 +213,7 @@ def func_check_api_config(*, app: FastAPI) -> None:
                 raise Exception(f"{path} invalid user_check_role format")
             if mode not in user_mode_allowed: raise Exception(f"{path} invalid user_check_role mode: {mode}")
             if not isinstance(roles, list) or not roles: raise Exception(f"{path} invalid user_check_role roles")
-            for role in roles: int_check(role, f"{path} user_check_role role", 1)
+            for role in roles: func_check_int(value=role, key=f"{path} user_check_role role")
             if mode == "redis": requires_redis_user_state = True
             if mode == "inmemory": inmemory_list.append(f"{path} user_check_role")
         if path.startswith("/admin/") and not (cfg.get("user_check_permission") or cfg.get("user_check_role")): raise Exception(f"{path}: admin routes need user_check_permission or user_check_role (Atom's use the permission; an admin route never opens to every logged-in user)")
@@ -261,7 +255,7 @@ def func_check_api_config(*, app: FastAPI) -> None:
             if unknown := sorted(set(c_val) - {"mode", "ttl_sec", "is_per_user"}): raise Exception(f"{path} cache: unknown key {', '.join(unknown)} (mode, ttl_sec, is_per_user)")
             mode, ttl, is_per_user = c_val.get("mode"), c_val.get("ttl_sec", 0), c_val.get("is_per_user", False)
             if mode not in api_mode_allowed: raise Exception(f"{path} invalid cache mode: {mode}")
-            ttl = int_check(ttl, f"{path} cache ttl", 1)
+            ttl = func_check_int(value=ttl, key=f"{path} cache ttl")
             if ttl > 315360000: raise Exception(f"{path} cache ttl exceeds 10 years")
             flag_check(is_per_user, f"{path} cache is_per_user flag")
             if mode == "redis": requires_redis = True
@@ -272,8 +266,8 @@ def func_check_api_config(*, app: FastAPI) -> None:
             if unknown := sorted(set(r_val) - {"mode", "limit", "window_sec"}): raise Exception(f"{path} rate_limit: unknown key {', '.join(unknown)} (mode, limit, window_sec)")
             mode, limit, window = r_val.get("mode"), r_val.get("limit", 0), r_val.get("window_sec", 0)
             if mode not in api_mode_allowed: raise Exception(f"{path} invalid rate_limit mode: {mode}")
-            int_check(limit, f"{path} rate_limit limit", 1)
-            window = int_check(window, f"{path} rate_limit window", 1)
+            func_check_int(value=limit, key=f"{path} rate_limit limit")
+            window = func_check_int(value=window, key=f"{path} rate_limit window")
             if window > 31536000: raise Exception(f"{path} rate_limit window exceeds 1 year")
             if mode == "redis": requires_redis_ratelimiter = True
             if mode == "inmemory": inmemory_list.append(f"{path} rate_limit")
