@@ -64,7 +64,7 @@ Uniqueness constraints are declared under `config_postgres_schema_master["table"
 ### Adding a Custom Identity Column:
 For an OIDC provider, add it to `config_oidc_provider`: its column comes with it. For anything else (a provider without ID tokens, a company directory):
 1. Add the column to `users` in `config_extend.py`, unique per role: `{"name": "github_login_id", "datatype": "text", "unique": [["github_login_id", "role"]], "write_blocked": ["my"]}`.
-2. Add its login route in `router_extend/` (e.g. `POST /auth/login-github`) ending with `func_auth_login_finish`, so 2FA applies.
+2. Add its login route in `router_extend/` (e.g. `POST /auth/login-github`) ending with `func_auth_login_finish(app_state=app_state, user=user)`, so 2FA applies.
 
 ---
 
@@ -104,7 +104,7 @@ Every login (password, OTP, OIDC):
 | `/auth/login-totp` | mfa_token, code | Second step for a user with 2FA on ([auth-totp.md](auth-totp.md)). |
 
 ### `POST /auth/login-password`
-Compares the input against `config_login_password` configured in `.env`. If unconfigured, raises `"config_login_password not configured"`. Comparison uses `hmac.compare_digest` to prevent timing attacks.
+Compares the input against `config_login_password` configured in `.env`. If unconfigured, raises `"config_login_password not configured"` (500); a wrong password gets `"incorrect password"` (401). Comparison uses `hmac.compare_digest` to prevent timing attacks.
 
 ---
 
@@ -148,7 +148,7 @@ Hard deleting needs two switches, because the database guards `users` too: `conf
 For OTP logins, the client requests a verification code and then submits it:
 1. **Send**: `POST /public/otp-send-email` or `/public/otp-send-mobile` → `func_otp_generate` creates a random code of length `config_otp_length`, the configured provider sends it, and only then `func_otp_save` stores it in the `otp` table (valid for `config_otp_expiry_sec`). A failed send stores nothing.
 2. **Verify / Login**: `POST /auth/login-email-otp` validates code via `func_otp_verify`. Each code accepts at most `config_otp_max_attempt` guesses (default `5`), counted in `otp.attempt`; after that even the correct code returns HTTP 429 and the user must request a new one. Expired codes do not use up attempts.
-3. **Stand-alone check**: `GET /public/otp-verify` validates a code without issuing a JWT session.
+3. **Stand-alone check**: `POST /public/otp-verify {type, value, otp}` (`type` `email` or `mobile`) validates a code without issuing a JWT session.
 
 ### Forgot password and invites
 One route, `POST /public/password-set {role, email or mobile, otp, password}` (5 a minute), after the code from `/public/otp-send-email` or `-mobile`. It sets the password of the user with that `email` (or `mobile`) and role: password rules, hashed, logged in `log_users_password`; the code works once.

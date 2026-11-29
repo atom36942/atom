@@ -58,7 +58,7 @@ async def func_webhook_create(*, client_postgres: asyncpg.Pool | None, user_id: 
     return {**dict(row), "secret": secret}
 
 async def func_webhook_send(*, client_postgres: Any, event: str, data: dict) -> int:
-    """Queue event with data for every active webhook subscribed to it: one queue_job row each on webhook_deliver, delivered by the app (config_webhook_is_active).
+    """Queue event with data for every active webhook subscribed to it: one queue_job row each on webhook_deliver, delivered by the app (config_is_webhook_active).
     client_postgres is a pool or a connection: pass the connection of an open transaction and the deliveries are queued only if it commits. Returns the number queued."""
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
     func_webhook_event_check(event=event)

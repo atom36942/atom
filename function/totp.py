@@ -13,6 +13,7 @@ import asyncpg
 import jwt
 import orjson
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from starlette.datastructures import State
 from .auth import func_auth_check_user_active
 from .auth import func_token_check_secret_key
 from .auth import func_token_encode
@@ -138,10 +139,10 @@ def func_mfa_token_decode(*, mfa_token: str, config_token_secret_key: str) -> in
     if payload.get("type") != "mfa": raise func_api_error(message="mfa token invalid or expired", status_code=401)
     return orjson.loads(payload["data"])["id"]
 
-async def func_auth_login_finish(*, user: dict, config_token_secret_key: str, config_access_token_expires_sec: int, config_refresh_token_expires_sec: int, token_column: list) -> dict:
-    """The end of every login: access and refresh tokens, or, for a user with 2FA on, {"mfa_required": true, "mfa_token"} for /auth/login-totp."""
-    if user and user.get("totp_enabled_at"): return {"mfa_required": True, "mfa_token": func_mfa_token_encode(user_id=user["id"], config_token_secret_key=config_token_secret_key)}
-    return await func_token_encode(user=user, config_token_secret_key=config_token_secret_key, config_access_token_expires_sec=config_access_token_expires_sec, config_refresh_token_expires_sec=config_refresh_token_expires_sec, token_column=token_column)
+async def func_auth_login_finish(*, app_state: State, user: dict) -> dict:
+    """The end of every login: access and refresh tokens (the app's token settings), or, for a user with 2FA on, {"mfa_required": true, "mfa_token"} for /auth/login-totp."""
+    if user and user.get("totp_enabled_at"): return {"mfa_required": True, "mfa_token": func_mfa_token_encode(user_id=user["id"], config_token_secret_key=app_state.config_token_secret_key)}
+    return await func_token_encode(user=user, config_token_secret_key=app_state.config_token_secret_key, config_access_token_expires_sec=app_state.config_access_token_expires_sec, config_refresh_token_expires_sec=app_state.config_refresh_token_expires_sec, token_column=app_state.cache_users_access["token"])
 
 async def func_auth_login_totp(*, client_postgres: asyncpg.Pool, mfa_token: str, code: str, config_totp_encryption_key: str | None, config_token_secret_key: str, config_access_token_expires_sec: int, config_refresh_token_expires_sec: int, token_column: list) -> Any:
     """The second login step: a valid mfa token and a current or recovery code give the same tokens as a login without 2FA."""

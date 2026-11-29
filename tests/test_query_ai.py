@@ -2,6 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock
 from unittest.mock import patch
+from function import ai as ai_module
 from function import query_runners
 from function.query_runners import func_clickhouse_query_ai
 from function.query_runners import func_postgres_query_ai
@@ -13,7 +14,7 @@ AI = {"sql": "SELECT id FROM users", "message": "ok", "warnings": []}
 class QueryAiTests(unittest.IsolatedAsyncioTestCase):
     async def postgres(self, execute):
         runner = AsyncMock(return_value=[{"id": 1}])
-        with patch.object(query_runners, "func_anthropic_json", AsyncMock(return_value=AI)), patch.object(query_runners, "func_postgres_query_runner_read", runner):
+        with patch.object(ai_module, "func_anthropic_json", AsyncMock(return_value=AI)), patch.object(query_runners, "func_postgres_query_runner_read", runner):
             res = await func_postgres_query_ai(client_postgres=object(), client_gemini=None, client_openai=None, client_anthropic=object(), cache_postgres_schema=PG_SCHEMA, config_query_runner_read_limit=100, ai="claude", question="ids", execute=execute)
         return res, runner
 
@@ -31,7 +32,7 @@ class QueryAiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_clickhouse_execute_runs_read_runner(self):
         runner = AsyncMock(return_value=[{"id": 2}])
-        with patch.object(query_runners, "func_anthropic_json", AsyncMock(return_value={"sql": "SELECT id FROM events", "message": "ok", "warnings": []})), patch.object(query_runners, "func_clickhouse_query_runner_read", runner):
+        with patch.object(ai_module, "func_anthropic_json", AsyncMock(return_value={"sql": "SELECT id FROM events", "message": "ok", "warnings": []})), patch.object(query_runners, "func_clickhouse_query_runner_read", runner):
             res = await func_clickhouse_query_ai(client_clickhouse=object(), client_gemini=None, client_openai=None, client_anthropic=object(), cache_clickhouse_schema=CH_SCHEMA, config_query_runner_read_limit=100, ai="claude", question="ids", execute=True)
         self.assertEqual(res["rows"], [{"id": 2}])
         runner.assert_awaited_once()

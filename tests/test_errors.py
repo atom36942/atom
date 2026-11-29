@@ -14,7 +14,7 @@ from function import func_middleware_check_active
 from function import func_middleware_check_ratelimiter
 from function import func_middleware_check_role
 from function import func_middleware_check_auth
-from function import func_middleware_check_user_deactivated
+from function import func_middleware_check_user_status
 from function import func_auth_check_signup_role
 from function import func_token_decode
 from function import func_postgres_query_runner_read
@@ -60,7 +60,7 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_middleware_checks_return_their_http_status(self):
         role = dict(client_postgres=None, client_redis=None, cache_users_role={}, config_redis_cache_ttl_sec=60)
-        user_state = dict(client_postgres=None, client_redis=None, cache_users_deactivated={}, config_redis_cache_ttl_sec=60)
+        user_state = dict(client_postgres=None, client_redis=None, cache_users={}, config_redis_cache_ttl_sec=60)
         limiter = {"cache_ratelimiter": {}, "client_redis": None, "url_path": "/x", "identifier": "7"}
         for label, coro, expected in [
             ("disabled endpoint", lambda: func_middleware_check_active(is_active=False), 404),
@@ -68,7 +68,7 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
             ("refresh token on access route", lambda: func_middleware_check_auth(user_dict={"_token_type": "refresh"}, url_path="/my/x", auth=["jwt"]), 401),
             ("wrong role", lambda: func_middleware_check_role(user_dict={"id": 7, "role": 9}, user_check_role={"mode": "token", "roles": [1]}, **role), 403),
             ("role claim not in token", lambda: func_middleware_check_role(user_dict={"id": 7}, user_check_role={"mode": "token", "roles": [1]}, **role), 500),
-            ("deactivated user", lambda: func_middleware_check_user_deactivated(user_dict={"id": 7, "deactivated_at": "2026-01-01"}, user_check_deactivated={"mode": "token"}, **user_state), 403),
+            ("deactivated user", lambda: func_middleware_check_user_status(user_dict={"id": 7, "deactivated_at": "2026-01-01"}, user_check={"mode": "token"}, column="deactivated_at", **user_state), 403),
             ("redis limiter without redis", lambda: func_middleware_check_ratelimiter(rate_limit={"mode": "redis", "limit": 1, "window_sec": 60}, **limiter), 500),
         ]:
             with self.subTest(label):

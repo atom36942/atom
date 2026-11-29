@@ -12,18 +12,23 @@ from .auth import func_token_check_secret_key
 from .middleware import func_api_error
 
 # function
+async def func_email_resend_post(*, app_state: State, payload: dict) -> Any:
+    """Send one email through Resend (config_resend_url, config_resend_key) for func_email_send and func_otp_send_email; 500 when it is not set up, 502 when Resend refuses. Returns the HTTP response."""
+    if not app_state.client_http: raise func_api_error(message="email client not initialized", status_code=500)
+    if not app_state.config_resend_key: raise func_api_error(message="resend API key not configured", status_code=500)
+    if not app_state.config_resend_url: raise func_api_error(message="resend URL not configured", status_code=500)
+    headers = {"Authorization": f"Bearer {app_state.config_resend_key}", "Content-Type": "application/json"}
+    response = await app_state.client_http.post(app_state.config_resend_url, headers=headers, content=orjson.dumps(payload))
+    if response.status_code not in (200, 201): raise func_api_error(message=f"email delivery service failed (HTTP {response.status_code})", status_code=502)
+    return response
+
 async def func_otp_send_email(*, app_state: State, service: str, sender: str, email: str, otp: int) -> str:
     """Sends OTP code via configured email service (ses, resend, azure)."""
     if service == "ses":
         if not app_state.client_ses: raise func_api_error(message="SES client not initialized", status_code=500)
         await app_state.client_ses.send_email(Source=sender, Destination={"ToAddresses": [email]}, Message={"Subject": {"Data": "your otp code"}, "Body": {"Html": {"Data": str(otp)}}})
     elif service == "resend":
-        if not app_state.config_resend_key: raise func_api_error(message="resend API key not configured", status_code=500)
-        if not app_state.config_resend_url: raise func_api_error(message="resend URL not configured", status_code=500)
-        headers = {"Authorization": f"Bearer {app_state.config_resend_key}", "Content-Type": "application/json"}
-        payload = {"from": sender, "to": [email], "subject": "your otp code", "html": f"<p>Your OTP code is <strong>{otp}</strong>. It is valid for 10 minutes.</p>"}
-        response = await app_state.client_http.post(app_state.config_resend_url, headers=headers, content=orjson.dumps(payload))
-        if response.status_code not in (200, 201): raise func_api_error(message=f"email delivery service failed (HTTP {response.status_code})", status_code=502)
+        await func_email_resend_post(app_state=app_state, payload={"from": sender, "to": [email], "subject": "your otp code", "html": f"<p>Your OTP code is <strong>{otp}</strong>. It is valid for 10 minutes.</p>"})
     elif service == "azure":
         if not app_state.client_azure_email: raise func_api_error(message="azure email client not configured", status_code=500)
         message = {"senderAddress": sender, "recipients": {"to": [{"address": email}]}, "content": {"subject": "your otp code", "plainText": str(otp)}}
@@ -81,16 +86,11 @@ async def func_email_send(*, app_state: State, service: str, sender: str, to: li
         response = await app_state.client_ses.send_email(**params)
         message = {"id": response.get("MessageId")}
     elif service == "resend":
-        if not app_state.config_resend_key: raise func_api_error(message="resend API key not configured", status_code=500)
-        if not app_state.config_resend_url: raise func_api_error(message="resend URL not configured", status_code=500)
-        headers = {"Authorization": f"Bearer {app_state.config_resend_key}", "Content-Type": "application/json"}
         payload = {"from": sender, "to": to, "subject": subject, "text": text}
         if cc: payload["cc"] = cc
         if bcc: payload["bcc"] = bcc
         if reply_to: payload["reply_to"] = reply_to
-        response = await app_state.client_http.post(app_state.config_resend_url, headers=headers, content=orjson.dumps(payload))
-        if response.status_code not in (200, 201): raise func_api_error(message=f"email delivery service failed (HTTP {response.status_code})", status_code=502)
-        message = response.json()
+        message = (await func_email_resend_post(app_state=app_state, payload=payload)).json()
     elif service == "azure":
         azure_message = {"senderAddress": sender, "recipients": {"to": [{"address": email} for email in to]}, "content": {"subject": subject, "plainText": text}}
         if cc: azure_message["recipients"]["cc"] = [{"address": email} for email in cc]
@@ -101,12 +101,6 @@ async def func_email_send(*, app_state: State, service: str, sender: str, to: li
     else:
         raise Exception(f"email service {service} not supported")
     return message
-
-def func_message_limit(*, limit: int, max_limit: int) -> int:
-    """The page size of a message list, checked (more than 0, at most config_sql_read_limit_max)."""
-    if limit < 1: raise Exception("query limit must be greater than 0")
-    if max_limit and limit > max_limit: raise Exception(f"query limit {limit} exceeds maximum allowed: {max_limit}")
-    return limit
 
 async def func_message_socket_auth(*, websocket: WebSocket, config_token_secret_key: str, auth_timeout_sec: int) -> tuple:
     """Read the first websocket message {"token": "<access token>"}; return (user_id, token_expires_at) or raise ValueError with the close reason."""

@@ -457,7 +457,7 @@ Pass the optional `ownership_column` query parameter to select a column whose `o
 | `DELETE /my/user-delete?mode=` | `hard`, `soft` | The user's own account; only an admin restores it |
 
 ### 3. Bulk Wipe User Records (`DELETE /my/object-delete-all`)
-Wipes all records belonging to the current user in a table in batches capped by `config_batch_item_limit` (currently 1,000; fallback 5,000 when unset or zero) to prevent database locks and gateway timeouts on very large tables. Guarded by:
+Wipes all records belonging to the current user in a table in batches capped by `config_batch_item_limit` (1,000 by default) to prevent database locks and gateway timeouts on very large tables. Guarded by:
 - The table must be in `control.my_delete_all`.
 - The ownership column must be `created_by_id` or a column of the table whose `ownership` lists `delete`.
 

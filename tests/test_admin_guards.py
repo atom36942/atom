@@ -31,7 +31,7 @@ class AdminGuardTests(unittest.TestCase):
             with open(f"router/{name}.py") as file: lines = file.readlines()
             for line in lines:
                 if (match := re.match(r'@router\.\w+\("([^"]+)"', line)): path = match.group(1)
-                if "func_object_access(" in line and path: routes.append(path); path = None
+                if ("func_object_access(" in line or "func_route_" in line) and path: routes.append(path); path = None    # the gate, called in the route or in its shared func_route_* body
         routes = sorted({*routes, *[path for path in config.config_api if path.startswith("/admin/postgres-")]})
         self.assertGreaterEqual(len(routes), 30)
         self.assertEqual([path for path in routes if not config.config_api[path].get("is_connection_param")], [])

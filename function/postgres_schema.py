@@ -8,8 +8,23 @@ from starlette.datastructures import State
 
 # function
 def func_postgres_schema_dict(*, values: dict) -> dict:
-    """Every database's schema, {name: schema} from config_postgres_schema_<name>, master first: each is applied at startup to the database of config_postgres_url_<name>."""
+    """Every database's schema, {name: schema} from config_postgres_schema_<name>, master first: each is applied at startup to the database of config_postgres_url_<name>.
+    log_api goes to the database config_postgres_db_log_api names ("master" by default): when it names another, master's log_api table and its control entries move to that database's schema (made when it has none)."""
     found = {key.removeprefix("config_postgres_schema_"): value for key, value in values.items() if key.startswith("config_postgres_schema_")}
+    target = values.get("config_postgres_db_log_api") or "master"
+    master = found.get("master")
+    if target != "master" and isinstance(master, dict) and "log_api" in (master.get("table") or {}):
+        moved, master_control = dict(found.get(target) or {}), dict(master.get("control") or {})
+        moved_control = dict(moved.get("control") or {})
+        for key, value in list(master_control.items()):
+            if isinstance(value, list) and ("log_api" in value or (value == ["*"] and key in CONTROL_WILDCARD)):
+                if "log_api" in value: master_control[key] = [t for t in value if t != "log_api"]
+                moved_control[key] = list(dict.fromkeys([*(moved_control.get(key) or []), "log_api"]))    # an admin ["*"] on master keeps covering log_api where it now is
+            elif isinstance(value, dict) and "log_api" in value:
+                moved_control[key] = {**(moved_control.get(key) or {}), "log_api": value["log_api"]}
+                master_control[key] = {t: n for t, n in value.items() if t != "log_api"}
+        found["master"] = {**master, "table": {t: d for t, d in master["table"].items() if t != "log_api"}, "control": master_control}
+        found[target] = {**moved, "table": {**(moved.get("table") or {}), "log_api": master["table"]["log_api"]}, "control": moved_control}
     return dict(sorted(found.items(), key=lambda item: item[0] != "master"))
 
 TABLE_ACCESS = {"public": ("create", "read"), "private": ("read",), "my": ("create", "read", "update", "delete", "delete_all"), "admin": ("create", "read", "update", "delete")}    # who calls (the route prefix) -> what they may do
@@ -29,7 +44,6 @@ CONTROL_KEYS_REMOVED = {"is_truncate_table": "is_truncate_disabled (True = TRUNC
 TABLE_KEYS_MOVED = {"public": "public_create / public_read", "private": "private_read", "my": "my_create, my_read, my_update, my_delete, my_delete_all", "row_lock": "row_update_disabled / row_delete_disabled", "row_delete_max": "row_delete_max: {table: number}", "buffer_limit": "buffer_limit: {table: number}", "retention_day": "retention_day: {table: days}"}
 ATOM_UPDATED_TABLES = ("users", "otp", "script_run", "queue_job")    # Atom updates their rows itself, so row_update_disabled may not list them
 RETENTION_BLOCKED_TABLES = ("users", "config")    # never aged out: retention_day may not list them, and the cleanup refuses them
-TABLE_BUFFER_LIMIT = 100
 
 def func_postgres_schema_columns(*, config_postgres_schema: dict) -> dict:
     """{table: its column list} of one schema (each table is {"column": [...]})."""
@@ -297,14 +311,14 @@ def func_postgres_schema_context_build(*, config_postgres_schema: dict, users_se
             "is_root_user": bool(users["config_is_root_user"]), "is_users_password_log": bool(users["config_is_users_password_log"]), "is_users_delete_log": bool(users["config_is_users_delete_log"]), "is_totp_clear": bool(users["config_is_totp_clear"]),
             "bulk_blocked": [[name, number] for name, number in (control.get("row_delete_max") or {}).items()], "update_blocked": list(control.get("row_update_disabled") or []), "table_blocked": list(control.get("row_delete_disabled") or [])}
 
-def func_postgres_schema_hash(value: Any) -> str:
+def func_postgres_schema_hash(*, value: Any) -> str:
     """Return the stable short hash used in managed PostgreSQL object names."""
     return hashlib.md5(str(value).encode(), usedforsecurity=False).hexdigest()[:4]
 
-def func_postgres_schema_identifier(name: str) -> str:
+def func_postgres_schema_identifier(*, name: str) -> str:
     """Clamp a managed PostgreSQL identifier to PostgreSQL's 63-byte naming convention."""
     if len(name) <= 63: return name
-    return f"{name[:58]}_{func_postgres_schema_hash(name)}"
+    return f"{name[:58]}_{func_postgres_schema_hash(value=name)}"
 
 INDEX_ORDERS = ("", "ASC", "DESC", "ASC NULLS FIRST", "ASC NULLS LAST", "DESC NULLS FIRST", "DESC NULLS LAST", "NULLS FIRST", "NULLS LAST")
 
@@ -314,16 +328,16 @@ def func_postgres_schema_index_column(*, token: str) -> tuple:
     order = " ".join(words).upper()
     return column, order if order in INDEX_ORDERS else None
 
-def func_postgres_schema_col_setting_enabled(col_cfg: dict, key: str) -> bool:
+def func_postgres_schema_col_setting_enabled(*, col_cfg: dict, key: str) -> bool:
     """Return whether an optional column setting has a usable configured value."""
     return key in col_cfg and col_cfg.get(key) not in (None, "")
 
-def func_postgres_schema_sql_queries(sql_config: Any):
+def func_postgres_schema_sql_queries(*, sql_config: Any):
     """Yield custom SQL strings from nested mapping and sequence configuration."""
     if isinstance(sql_config, dict):
-        for val in sql_config.values(): yield from func_postgres_schema_sql_queries(val)
+        for val in sql_config.values(): yield from func_postgres_schema_sql_queries(sql_config=val)
     elif isinstance(sql_config, (list, tuple)):
-        for val in sql_config: yield from func_postgres_schema_sql_queries(val)
+        for val in sql_config: yield from func_postgres_schema_sql_queries(sql_config=val)
     elif isinstance(sql_config, str) and sql_config.strip(): yield sql_config
 
 async def func_postgres_schema_extensions_init(*, conn: asyncpg.Connection, extensions: list) -> None:
@@ -383,7 +397,7 @@ async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: 
             col_type = col_cfg["datatype"]
             if col_cfg.get("generated"):
                 # a generated column (Postgres fills it from other columns): marked with its expression's hash, rebuilt when the expression changes; it holds no data of its own
-                marker = f"atom generated {func_postgres_schema_hash(col_cfg['generated'])}"
+                marker = f"atom generated {func_postgres_schema_hash(value=col_cfg['generated'])}"
                 if col_name in current_cols:
                     if current_comments.get(col_name) == marker: continue
                     if not current_generated.get(col_name): raise Exception(f"{table_name}.{col_name} is a plain column with data: rename it (old) or drop it before it becomes generated")
@@ -403,7 +417,7 @@ async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: 
                     renamed_cols[col_name] = old_name
                     table_changed = True
                 else:
-                    default_val = f"""DEFAULT {col_cfg["default"]}""" if func_postgres_schema_col_setting_enabled(col_cfg, "default") else ""
+                    default_val = f"""DEFAULT {col_cfg["default"]}""" if func_postgres_schema_col_setting_enabled(col_cfg=col_cfg, key="default") else ""
                     mandatory_val = "NOT NULL" if col_cfg.get("is_not_null") is True else ""
                     await conn.execute(f'ALTER TABLE "{table_name}" ADD COLUMN "{col_name}" {col_type} {default_val} {mandatory_val}')
                     current_cols[col_name] = col_type.split("(")[0].lower()
@@ -426,7 +440,7 @@ async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: 
                     else:
                         await conn.execute(f'ALTER TABLE "{table_name}" ALTER COLUMN "{col_name}" DROP NOT NULL')
                     table_changed = True
-                target_default = str(col_cfg.get("default")).strip() if func_postgres_schema_col_setting_enabled(col_cfg, "default") else None
+                target_default = str(col_cfg.get("default")).strip() if func_postgres_schema_col_setting_enabled(col_cfg=col_cfg, key="default") else None
                 current_default = current_defaults.get(col_name)
                 if target_default:
                     if current_default is None or target_default not in current_default:
@@ -439,14 +453,13 @@ async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: 
             if col_cfg.get("is_primary_key") is True:
                 continue
             col_name = col_cfg["name"]
-            col_type = col_cfg["datatype"]
             if col_cfg.get("index"):
                 for index_group in (x.strip() for x in col_cfg["index"]):
                     if "(" in index_group and index_group.endswith(")"):
                         index_type, cols_str = index_group[:-1].split("(", 1)
                         index_type = index_type.strip().lower()
                         index_cols = [c.strip() for c in cols_str.split(",")]
-                        idx_name = func_postgres_schema_identifier(f"idx_{table_name}_{'_'.join(c.replace(' ', '_') for c in index_cols)}_{index_type}")
+                        idx_name = func_postgres_schema_identifier(name=f"idx_{table_name}_{'_'.join(c.replace(' ', '_') for c in index_cols)}_{index_type}")
                         catalog["idx"].add(idx_name)
                         if idx_name not in existing_meta:
                             # access method + operator class derived from the explicit token
@@ -459,11 +472,11 @@ async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: 
                             table_changed = True
             if col_cfg.get("allowed_values"):    # named by the hash of the values as a tuple, so the name stays as it was when the key was in (a tuple)
                 allowed = tuple(col_cfg["allowed_values"])
-                chk_name = f"check_{table_name}_{col_name}_in_{func_postgres_schema_hash(allowed)}"
+                chk_name = f"check_{table_name}_{col_name}_in_{func_postgres_schema_hash(value=allowed)}"
                 catalog["chk"].add(chk_name)
                 if chk_name not in existing_meta:
                     old_col_name = renamed_cols.get(col_name, col_name)
-                    old_chk_name = f"check_{table_name}_{old_col_name}_in_{func_postgres_schema_hash(allowed)}"
+                    old_chk_name = f"check_{table_name}_{old_col_name}_in_{func_postgres_schema_hash(value=allowed)}"
                     if old_chk_name in existing_meta and old_chk_name != chk_name:
                         await conn.execute(f'ALTER TABLE "{table_name}" RENAME CONSTRAINT "{old_chk_name}" TO "{chk_name}"')
                         existing_meta.remove(old_chk_name)
@@ -471,12 +484,12 @@ async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: 
                     else:
                         await conn.execute(f'ALTER TABLE "{table_name}" ADD CONSTRAINT "{chk_name}" CHECK ("{col_name}" IN ({", ".join(str(v) if isinstance(v, int) else "'" + v.replace("'", "''") + "'" for v in allowed)}));')
                         table_changed = True
-            if func_postgres_schema_col_setting_enabled(col_cfg, "regex") and (table_name, col_name) != ("users", "password"):    # the stored password is its hash: the API checks the typed one
-                regex_name = f"check_{table_name}_{col_name}_regex_{func_postgres_schema_hash(col_cfg['regex'])}"
+            if func_postgres_schema_col_setting_enabled(col_cfg=col_cfg, key="regex") and (table_name, col_name) != ("users", "password"):    # the stored password is its hash: the API checks the typed one
+                regex_name = f"check_{table_name}_{col_name}_regex_{func_postgres_schema_hash(value=col_cfg['regex'])}"
                 catalog["chk"].add(regex_name)
                 if regex_name not in existing_meta:
                     old_col_name = renamed_cols.get(col_name, col_name)
-                    old_regex_name = f"check_{table_name}_{old_col_name}_regex_{func_postgres_schema_hash(col_cfg['regex'])}"
+                    old_regex_name = f"check_{table_name}_{old_col_name}_regex_{func_postgres_schema_hash(value=col_cfg['regex'])}"
                     if old_regex_name in existing_meta and old_regex_name != regex_name:
                         await conn.execute(f'ALTER TABLE "{table_name}" RENAME CONSTRAINT "{old_regex_name}" TO "{regex_name}"')
                         existing_meta.remove(old_regex_name)
@@ -484,12 +497,12 @@ async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: 
                     else:
                         await conn.execute(f'ALTER TABLE "{table_name}" ADD CONSTRAINT "{regex_name}" CHECK ("{col_name}" ~ \'{col_cfg["regex"]}\');')
                         table_changed = True
-            if func_postgres_schema_col_setting_enabled(col_cfg, "check"):
-                vld_name = f"check_{table_name}_{col_name}_vld_{func_postgres_schema_hash(col_cfg['check'])}"
+            if func_postgres_schema_col_setting_enabled(col_cfg=col_cfg, key="check"):
+                vld_name = f"check_{table_name}_{col_name}_vld_{func_postgres_schema_hash(value=col_cfg['check'])}"
                 catalog["chk"].add(vld_name)
                 if vld_name not in existing_meta:
                     old_col_name = renamed_cols.get(col_name, col_name)
-                    old_vld_name = f"check_{table_name}_{old_col_name}_vld_{func_postgres_schema_hash(col_cfg['check'])}"
+                    old_vld_name = f"check_{table_name}_{old_col_name}_vld_{func_postgres_schema_hash(value=col_cfg['check'])}"
                     if old_vld_name in existing_meta and old_vld_name != vld_name:
                         await conn.execute(f'ALTER TABLE "{table_name}" RENAME CONSTRAINT "{old_vld_name}" TO "{vld_name}"')
                         existing_meta.remove(old_vld_name)
@@ -647,7 +660,7 @@ async def func_postgres_schema_cleanup(*, conn: asyncpg.Connection, tables: dict
 
 async def func_postgres_schema_sql_execute(*, conn: asyncpg.Connection, sql_config: Any) -> None:
     """Execute configured custom SQL after managed schema synchronization."""
-    for query in func_postgres_schema_sql_queries(sql_config): await conn.execute(query)
+    for query in func_postgres_schema_sql_queries(sql_config=sql_config): await conn.execute(query)
     return
 
 async def func_postgres_schema_lock_timeout(*, conn: Any, lock_timeout_sec: int) -> Any:
@@ -727,5 +740,5 @@ async def func_postgres_schema_plan(*, app_state: State, client_postgres: asyncp
     for sql in recorder.statements:
         risk = next((reason for pattern, reason in SCHEMA_RISKS if re.search(pattern, sql, re.IGNORECASE)), None)
         table = (re.search(r'(?:ALTER TABLE|ON|INTO|UPDATE)\s+(?:ONLY\s+)?"?(\w+)"?', sql, re.IGNORECASE) or [None, None])[1]
-        plan.append({"sql": sql, "risk": risk, "table": table, "rows": max(rows.get(table, 0), 0) if table else None, "is_routine": any(re.search(pattern, sql) for pattern in SCHEMA_ROUTINE) or sql in func_postgres_schema_sql_queries(config_postgres_schema.get("sql", {}))})
+        plan.append({"sql": sql, "risk": risk, "table": table, "rows": max(rows.get(table, 0), 0) if table else None, "is_routine": any(re.search(pattern, sql) for pattern in SCHEMA_ROUTINE) or sql in func_postgres_schema_sql_queries(sql_config=config_postgres_schema.get("sql", {}))})
     return plan

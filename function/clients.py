@@ -26,27 +26,18 @@ def func_client_pool_size(*, app_state: State, db: str, name: str) -> dict:
 
 async def func_client_dict_open(*, url_dict: dict, client_open, client_close) -> dict:
     """Open one client per named URL at once (client_open(name=, url=)), skipping empty URLs; returns name -> client. When one fails, or startup is cancelled, the ones that opened are closed (client_close(client)) and the error is raised, so nothing is left open."""
-    names = [name for name, url in (url_dict or {}).items() if url]
-    tasks = [asyncio.ensure_future(client_open(name=name, url=url_dict[name])) for name in names]
-    def opened(): return {name: task.result() for name, task in zip(names, tasks, strict=True) if task.done() and not task.cancelled() and task.exception() is None}
-    try: await asyncio.gather(*tasks, return_exceptions=True)
-    except BaseException:
-        for task in tasks: task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        await func_client_dict_close(clients=opened(), client_close=client_close)
-        raise
-    if errors := [task.exception() for task in tasks if task.exception() is not None]:
-        await func_client_dict_close(clients=opened(), client_close=client_close)
-        raise errors[0]
-    return opened()
+    return await func_client_open_all(opens={name: (lambda name=name, url=url: client_open(name=name, url=url)) for name, url in (url_dict or {}).items() if url}, close=lambda clients: func_client_dict_close(clients=clients, client_close=client_close))
 
 async def func_client_dict_close(*, clients: dict, client_close) -> None:
     """Close every client of a named dict (client_close(client), sync or async); one failing is printed and the others still close."""
-    for name, client in (clients or {}).items():
-        try:
-            result = client_close(client)
-            if inspect.isawaitable(result): await result
-        except Exception as e: print(f"❌ close {name}: {e}")
+    for name, client in (clients or {}).items(): await func_client_close_one(name=name, client=client, client_close=client_close)
+
+async def func_client_close_one(*, name: str, client, client_close) -> None:
+    """Close one client with client_close(client), sync or async; a failure is printed, never raised, so the clients after it still close."""
+    try:
+        result = client_close(client)
+        if inspect.isawaitable(result): await result
+    except Exception as e: print(f"❌ close {name}: {e}")
 
 class _FairPool(Pool):
     """asyncpg pool that hands connections to waiting requests in the order they asked: a request first takes a place at a first-come-first-served gate (asyncio.Semaphore, one place per connection), so a request that just arrived never takes a freed connection ahead of one already waiting. Without it, a connection released without a reset query goes back so fast that new requests overtake waiting ones: about the same throughput, but a slow tail (p95 at 50 users on 10 connections: 46 vs 18 ms; at 200 users: 242 vs 91 ms)."""
@@ -237,13 +228,8 @@ async def func_rabbitmq_close(*, connection, channel) -> None:
     if channel is not None and not getattr(channel, "is_closed", True): await channel.close()
     if connection is not None and not getattr(connection, "is_closed", True): await connection.close()
 
-async def func_mssql_close(*, client) -> None:
-    """Close an aioodbc pool and wait for its connections to close."""
-    client.close()
-    await client.wait_closed()
-
-async def func_sftp_close(*, client) -> None:
-    """Close an asyncssh connection and wait for it to close."""
+async def func_client_wait_close(*, client) -> None:
+    """Close a client whose close() only starts closing, then wait for it (an aioodbc pool, an asyncssh connection)."""
     client.close()
     await client.wait_closed()
 
@@ -267,13 +253,13 @@ def func_client_registry(*, app_state: State) -> dict:
         rabbitmq["connection"] = connection
         return channel
     return {
-        "client_password_hasher": (lambda: func_client_password_hasher(), None),
-        "client_http": (lambda: func_client_http(), lambda c: c.aclose()),
+        "client_password_hasher": (func_client_password_hasher, None),
+        "client_http": (func_client_http, lambda c: c.aclose()),
         # pool sizes per database: config_<db>_pool_min_size_<name> / config_<db>_pool_max_size_<name> when set, else the shared config_<db>_pool_min_size / config_<db>_pool_max_size
         "client_postgres_dict": (lambda: func_client_dict_open(url_dict=s.config_postgres_url_dict, client_open=lambda name, url: func_client_postgres(dsn=url, **func_client_pool_size(app_state=s, db="postgres", name=name), is_read_only=s.config_is_read_only, query_timeout_sec=s.config_postgres_query_timeout_sec), client_close=lambda c: c.close()), lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.close())),
-        "client_postgres_pgweb": (lambda: {}, lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.close())),    # pgweb sessions, opened on demand
+        "client_postgres_pgweb": (dict, lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.close())),    # pgweb sessions, opened on demand
         "client_redis_dict": (lambda: {name: func_client_redis(url=url, key_prefix=redis_key_prefix) for name, url in (s.config_redis_url_dict or {}).items() if url}, lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.aclose())),
-        "client_mssql_dict": (lambda: func_client_dict_open(url_dict=s.config_mssql_url_dict, client_open=lambda name, url: func_client_mssql(dsn=url, **func_client_pool_size(app_state=s, db="mssql", name=name), recycle_sec=s.config_mssql_pool_recycle_sec), client_close=lambda c: func_mssql_close(client=c)), lambda d: func_client_dict_close(clients=d, client_close=lambda c: func_mssql_close(client=c))),
+        "client_mssql_dict": (lambda: func_client_dict_open(url_dict=s.config_mssql_url_dict, client_open=lambda name, url: func_client_mssql(dsn=url, **func_client_pool_size(app_state=s, db="mssql", name=name), recycle_sec=s.config_mssql_pool_recycle_sec), client_close=lambda c: func_client_wait_close(client=c)), lambda d: func_client_dict_close(clients=d, client_close=lambda c: func_client_wait_close(client=c))),
         "client_clickhouse_dict": (lambda: func_client_dict_open(url_dict=s.config_clickhouse_url_dict, client_open=lambda name, url: func_client_clickhouse(dsn=url), client_close=lambda c: c.close()), lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.close())),
         "client_mongodb": (lambda: func_client_mongodb(url=s.config_mongodb_url), lambda c: c.close()),
         "client_s3": (lambda: func_client_s3(region_name=s.config_aws_s3_region_name, **aws), lambda c: func_client_aws_close(client=c)),
@@ -285,7 +271,7 @@ def func_client_registry(*, app_state: State) -> dict:
         "client_celery_producer": (lambda: func_client_celery(url=s.config_celery_url), lambda c: func_client_sync_close(client=c)),
         "client_kafka_producer": (lambda: func_client_kafka(url=s.config_kafka_url, username=s.config_kafka_username, password=s.config_kafka_password), lambda c: c.stop()),
         "client_rabbitmq_producer": (rabbitmq_open, lambda c: func_rabbitmq_close(connection=rabbitmq.get("connection"), channel=c)),
-        "client_sftp": (lambda: func_client_sftp(host=s.config_sftp_host, port=s.config_sftp_port, username=s.config_sftp_username, password=s.config_sftp_password, known_hosts_path=s.config_sftp_known_hosts_path, is_host_verify=s.config_sftp_is_host_verify), lambda c: func_sftp_close(client=c)),
+        "client_sftp": (lambda: func_client_sftp(host=s.config_sftp_host, port=s.config_sftp_port, username=s.config_sftp_username, password=s.config_sftp_password, known_hosts_path=s.config_sftp_known_hosts_path, is_host_verify=s.config_is_sftp_host_verify), lambda c: func_client_wait_close(client=c)),
         "client_azure_email": (lambda: func_client_azure_email(connection_string=s.config_azure_email_connection_string), lambda c: c.close()),
         "client_azure_sms": (lambda: func_client_azure_sms(connection_string=s.config_azure_sms_connection_string), lambda c: c.close()),
         "client_azure_blob": (lambda: func_client_azure_blob(account_name=s.config_azure_account_name, account_key=s.config_azure_account_key), lambda c: c.close()),
@@ -310,29 +296,30 @@ async def func_client_open_one(*, client_open) -> object:
     result = client_open()
     return await result if inspect.isawaitable(result) else result
 
-async def func_client_registry_open(*, registry: dict) -> dict:
-    """Open every client of the registry at once; returns name -> client (None when its settings are empty). When any fails, or startup is cancelled, the ones that opened are closed first; one failure raises its own error, several raise one error naming each."""
-    names = list(registry)
-    tasks = [asyncio.ensure_future(func_client_open_one(client_open=registry[name][0])) for name in names]
+async def func_client_open_all(*, opens: dict, close) -> dict:
+    """Run every open (name -> open(), sync or async) at once; returns name -> client. When any fails, or startup is cancelled, await close(opened) closes the ones that opened first; one failure raises its own error, several raise one error naming each."""
+    names = list(opens)
+    tasks = [asyncio.ensure_future(func_client_open_one(client_open=opens[name])) for name in names]
+    def opened(): return {name: task.result() for name, task in zip(names, tasks, strict=True) if task.done() and not task.cancelled() and task.exception() is None}
     try: await asyncio.gather(*tasks, return_exceptions=True)
     except BaseException:
         for task in tasks: task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await func_client_close(registry=registry, clients={name: task.result() for name, task in zip(names, tasks, strict=True) if task.done() and not task.cancelled() and task.exception() is None})
+        await close(opened())
         raise
-    clients = {name: task.result() for name, task in zip(names, tasks, strict=True) if task.exception() is None}
     failed = [(name, task.exception()) for name, task in zip(names, tasks, strict=True) if task.exception() is not None]
-    if not failed: return clients
-    await func_client_close(registry=registry, clients=clients)
+    if not failed: return opened()
+    await close(opened())
     if len(failed) == 1: raise failed[0][1]
     raise Exception("clients failed to open: " + "; ".join(f"{name}: {error}" for name, error in failed)) from failed[0][1]
+
+async def func_client_registry_open(*, registry: dict) -> dict:
+    """Open every client of the registry at once (func_client_open_all); returns name -> client (None when its settings are empty)."""
+    return await func_client_open_all(opens={name: registry[name][0] for name in registry}, close=lambda clients: func_client_close(registry=registry, clients=clients))
 
 async def func_client_close(*, registry: dict, clients: dict) -> None:
     """Close each client of clients (name -> client) with its registry close, the project's first (reverse registry order); a client that is None or has no close is skipped, and one failing to close is printed while the rest still close."""
     for name in reversed(list(registry)):
         client, close = clients.get(name), registry[name][1]
         if client is None or close is None: continue
-        try:
-            result = close(client)
-            if inspect.isawaitable(result): await result
-        except Exception as e: print(f"❌ close {name}: {e}")
+        await func_client_close_one(name=name, client=client, client_close=close)

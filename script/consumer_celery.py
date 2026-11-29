@@ -31,6 +31,7 @@ config_celery_url = os.getenv("config_celery_url")
 def main():
     task = sys.argv[1] if len(sys.argv) > 1 else None    # the task to listen on
     if task not in func_consumer_tasks(): sys.exit(f"Error: task is required. Usage: venv/bin/python -m script.consumer_celery <{'|'.join(func_consumer_tasks())}>")
+    if missing := [key for key, value in (("config_postgres_url_master", config_postgres_url_master), ("config_celery_url", config_celery_url)) if not value]: sys.exit(f"Error: {', '.join(missing)} is not set in .env")
     func_consumer_run(broker="celery", task=task, broker_settings={"config_celery_url": config_celery_url}, postgres_url=config_postgres_url_master, config_postgres_table_rule=func_postgres_table_rule_dict(schemas=(schemas := func_postgres_schema_dict(values=func_config_read()))), cache_column_regex=func_postgres_column_regex_dict(schemas=schemas), config_buffer_rows_max=config_buffer_rows_max, config_queue_concurrency=config_queue_concurrency, config_queue_retry_max=config_queue_retry_max, config_queue_retry_wait_sec=config_queue_retry_wait_sec)
 
 # main

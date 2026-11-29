@@ -28,7 +28,7 @@ class PgwebPageTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is not installed (CI runners have it)")
     def test_script_parses(self):
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as script: script.write(SCRIPT)
-        result = subprocess.run(["node", "--check", script.name], capture_output=True, text=True)  # noqa: S603, S607 - fixed command, our own file
+        result = subprocess.run(["node", "--check", script.name], capture_output=True, text=True, check=False)
         Path(script.name).unlink()
         self.assertEqual(result.returncode, 0, result.stderr)
 

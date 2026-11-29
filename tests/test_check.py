@@ -57,7 +57,7 @@ class CheckSummaryTests(unittest.TestCase):
             "    def test_waits_forever(self): time.sleep(60)\n"
             "tests_run(suite=unittest.TestSuite([Stuck('test_waits_forever')]), timeout_sec=1)\n"
         )
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30, cwd=ROOT)    # noqa: S603 - fixed command
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30, cwd=ROOT, check=False)
         self.assertEqual(done.returncode, 1)
         self.assertIn("HUNG: __main__.Stuck.test_waits_forever (over 1 s)", done.stderr)
         self.assertIn("in test_waits_forever", done.stderr, "the stack shows where it waits")

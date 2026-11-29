@@ -7,7 +7,7 @@
 # import
 import asyncio
 import os
-import urllib.parse
+import sys
 import asyncpg
 from azure.core.exceptions import ResourceNotFoundError
 from dotenv import load_dotenv
@@ -18,6 +18,7 @@ from function import func_postgres_table_rule_dict
 from function import func_client_azure_blob
 from function import func_client_aws_close
 from function import func_client_s3
+from function import func_blob_url_parse
 
 # config
 load_dotenv(os.environ.get("ATOM_ENV_FILE", ".env"))
@@ -111,16 +112,12 @@ async def blob_storage_delete(*, rows: list, clients: dict) -> None:
     s3_batches, azure_tasks = {}, []
     for row in rows:
         service, file_url = row["service"], row["file_url"]
-        if service == "s3":
-            if not clients["s3"]: raise Exception("S3 client is not configured for blob purge")
-            bucket = file_url.split("//", 1)[1].split(".", 1)[0]
-            s3_batches.setdefault(bucket, []).append({"Key": urllib.parse.unquote(file_url.split(".com/", 1)[1])})
-        elif service == "azure":
-            if not clients["azure"]: raise Exception("Azure blob client is not configured for blob purge")
-            container, blob_key = file_url.split(".net/", 1)[1].split("/", 1)
-            azure_tasks.append(clients["azure"].get_blob_client(container=container, blob=urllib.parse.unquote(blob_key)).delete_blob())
-        else:
-            raise Exception(f"unsupported blob service: {service}")
+        if service not in ("s3", "azure"): raise Exception(f"unsupported blob service: {service}")
+        if not clients[service]: raise Exception(f"{'S3' if service == 's3' else 'Azure blob'} client is not configured for blob purge")
+        if not (location := func_blob_url_parse(service=service, url=file_url)): raise Exception(f"invalid {service} blob url: {file_url}")
+        container, key = location
+        if service == "s3": s3_batches.setdefault(container, []).append({"Key": key})
+        else: azure_tasks.append(clients["azure"].get_blob_client(container=container, blob=key).delete_blob())
     for bucket, keys in s3_batches.items():
         for i in range(0, len(keys), 1000):
             response = await clients["s3"].delete_objects(Bucket=bucket, Delete={"Objects": keys[i:i+1000], "Quiet": True})
@@ -183,6 +180,7 @@ async def worker_loop(*, postgres_url, storage, table_include, ownership_column,
         await pool.close()
 
 def main():
+    if not postgres_url_master: sys.exit("Error: config_postgres_url_master is not set in .env")
     print("Starting Users Delete Worker Script...")
     storage = {"aws_region": config_aws_s3_region_name, "aws_key_id": config_aws_access_key_id, "aws_secret": config_aws_secret_access_key, "azure_name": config_azure_account_name, "azure_key": config_azure_account_key}
     master = func_config_read().get("config_postgres_schema_master") or {}

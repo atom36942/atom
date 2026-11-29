@@ -16,8 +16,7 @@ from function import func_check_honeypot
 from function import func_attach_user_audit_fields
 from function import func_middleware_check_role
 from function import func_middleware_check_permission
-from function import func_middleware_check_user_deactivated
-from function import func_middleware_check_user_deleted
+from function import func_middleware_check_user_status
 
 
 class PermissionTests(unittest.IsolatedAsyncioTestCase):
@@ -45,11 +44,17 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
                   "/my/object-create": "my create", "/my/object-read": "my read", "/my/object-read-export": "my read", "/my/object-update": "my update", "/my/object-delete": "my delete", "/my/object-delete-all": "my delete_all",
                   "/private/object-read": "private read", "/private/object-read-export": "private read", "/private/table-column-groupby": "private read", "/private/table-column-distinct": "private read",
                   "/public/object-create": "public create", "/public/object-read": "public read", "/public/object-read-export": "public read", "/public/table-column-groupby": "public read", "/public/table-column-distinct": "public read"}
+        import function.route
         found = {route.path: inspect.getsource(route.endpoint) for module in (router.admin, router.my, router.private, router.public) for route in module.router.routes if route.path in routes}
         self.assertEqual(set(found), set(routes))
         for path, access in routes.items():
             group, _, action = access.partition(" ")
-            with self.subTest(path=path):    # every Atom table route goes through the one gate, with its own prefix as the group
+            with self.subTest(path=path):    # every Atom table route goes through the one gate, with its own prefix as the group: in the route, or in the shared func_route_* body it calls with group=
+                helper = next((name for name in dir(function.route) if name.startswith("func_route_") and f"app_state.{name}(" in found[path]), None)
+                if helper and "func_object_access(" in inspect.getsource(getattr(function.route, helper)):
+                    self.assertIn(f'group="{group}"', found[path])
+                    self.assertIn("group=group" + (f', action="{action}"' if action else ""), inspect.getsource(getattr(function.route, helper)))
+                    continue
                 self.assertIn("func_object_access(", found[path])
                 self.assertIn(f'group="{group}"' + (f', action="{action}"' if action else ""), found[path])
 
@@ -159,7 +164,7 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self, value=None): self.value = value
             async def __aenter__(self): return self.value
             async def __aexit__(self, *exc): return False
-        connection = SimpleNamespace(transaction=lambda: Context())
+        connection = SimpleNamespace(transaction=Context)
         pool = SimpleNamespace(acquire=lambda: Context(connection))
         args = dict(client_postgres=pool, client_password_hasher=None, cache_postgres_schema={}, column_regex={}, updated_by_id=1, is_otp_required=False,
                     update_alone_column=["password"], write_blocked_all=["created_by_id"], write_blocked_my=["role"], config_otp_expiry_sec=300)
@@ -170,7 +175,7 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(call.kwargs["client_postgres_conn"] is connection and call.kwargs["obj_list"][0]["updated_by_id"] == 1 for call in update.await_args_list))
             update.reset_mock()
             for obj_list, message in [([], "object list required"), ([{"name": "a"}], "missing required field"), ([{"id": "x", "name": "a"}], "must be integers"),
-                                      ([{"id": 7, "name": "a"}, {"id": 7, "city": "b"}], r"id repeated: \[7\]"), ([{"id": 7, "name": "a"}, {"id": 1, "role": 2}], "root user role cannot be updated")]:
+                                      ([{"id": 7, "name": "a"}, {"id": 7, "city": "b"}], r"id repeated: \[7\]"), ([{"id": 9, "name": "a"}, {"id": 7, "name": "b"}, {"id": 9, "name": "c"}, {"id": 8, "name": "d"}, {"id": 7, "name": "e"}], r"id repeated: \[7, 9\]"), ([{"id": 7, "name": "a"}, {"id": 1, "role": 2}], "root user role cannot be updated")]:
                 with self.subTest(obj_list=obj_list), self.assertRaisesRegex(Exception, message):
                     await func_user_update(obj_list=obj_list, **args)
             update.assert_not_awaited()    # rules are checked before anything is written
@@ -187,12 +192,10 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
                 await func_middleware_check_role(user_dict=user, **args)
 
     async def test_deactivated_and_deleted_users_are_rejected(self):
-        for func, key, cache_key, field in [
-            (func_middleware_check_user_deactivated, "user_check_deactivated", "cache_users_deactivated", "deactivated_at"),
-            (func_middleware_check_user_deleted, "user_check_deleted", "cache_users_deleted", "deleted_at"),
-        ]:
-            args = {key: {"mode": "token"}, cache_key: {}, "client_postgres": None,
+        for field in ("deactivated_at", "deleted_at"):
+            args = {"user_check": {"mode": "token"}, "column": field, "cache_users": {}, "client_postgres": None,
                     "client_redis": None, "config_redis_cache_ttl_sec": 60}
+            func = func_middleware_check_user_status
             await func(user_dict={"id": 7, field: None}, **args)
             for user in ({"id": 7, field: "2026-01-01"}, {"id": 7}):
                 with self.subTest(field=field, user=user), self.assertRaisesRegex(Exception, "missing deactivated_at|missing deleted_at|account deleted|account deactivated"):

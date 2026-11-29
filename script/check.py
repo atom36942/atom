@@ -102,7 +102,7 @@ def node_check(*, node, code, is_module, name):
     for suffix in ([".mjs"] if is_module else [".cjs"] if is_module is False else [".cjs", ".mjs"]):
         file = Path(PAGE_TMP, f"page{suffix}")
         file.write_text(code, encoding="utf-8")
-        done = subprocess.run([node, "--check", str(file)], capture_output=True, text=True)    # noqa: S603 - node from PATH, a file this script wrote
+        done = subprocess.run([node, "--check", str(file)], capture_output=True, text=True, check=False)    # noqa: S603 - node from PATH, a file this script wrote
         if done.returncode == 0: return None
         error = error or done.stderr.replace(str(file.resolve()), name).replace(str(file), name).strip()
     return error
@@ -170,7 +170,7 @@ def ruff_run():
     """(is_ok, output) of ruff on the whole project; ruff comes from the venv running this script."""
     ruff = Path(sys.executable).parent / ("ruff.exe" if os.name == "nt" else "ruff")
     if not ruff.exists(): return False, f"ruff not found at {ruff}: run python3 sync.py to rebuild venv/"
-    done = subprocess.run([str(ruff), "check", ".", "--output-format", "concise", "--quiet"], capture_output=True, text=True)    # noqa: S603 - fixed command, no user input
+    done = subprocess.run([str(ruff), "check", ".", "--output-format", "concise", "--quiet"], capture_output=True, text=True, check=False)    # noqa: S603 - fixed command, no user input
     return done.returncode == 0, (done.stdout + done.stderr).strip()
 
 

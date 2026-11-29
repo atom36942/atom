@@ -9,7 +9,7 @@ from function import func_postgres_serialize
 
 
 async def serialize(datatype, value, is_base=True):
-    rows = await func_postgres_serialize(client_postgres=None, client_password_hasher=None, cache_postgres_schema={"t": {"c": {"datatype": datatype}}}, table="t", obj_list=[{"c": value}], is_base=is_base)
+    rows = await func_postgres_serialize(client_password_hasher=None, cache_postgres_schema={"t": {"c": {"datatype": datatype}}}, table="t", obj_list=[{"c": value}], is_base=is_base)
     return rows[0]["c"]
 
 
@@ -40,15 +40,15 @@ class PostgresSerializeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_every_row_is_converted_with_its_column_type(self):
         schema = {"t": {"n": {"datatype": "integer"}, "j": {"datatype": "jsonb"}}}
-        rows = await func_postgres_serialize(client_postgres=None, client_password_hasher=None, cache_postgres_schema=schema, table="t", obj_list=[{"n": str(i), "j": {"i": i}, "id": "9"} for i in range(3)], is_base=True)
+        rows = await func_postgres_serialize(client_password_hasher=None, cache_postgres_schema=schema, table="t", obj_list=[{"n": str(i), "j": {"i": i}, "id": "9"} for i in range(3)], is_base=True)
         self.assertEqual(rows, [{"n": i, "j": f'{{"i":{i}}}', "id": "9"} for i in range(3)])
         with self.assertRaisesRegex(Exception, "column 'x' does not exist in table 't'"):
-            await func_postgres_serialize(client_postgres=None, client_password_hasher=None, cache_postgres_schema=schema, table="t", obj_list=[{"x": 1}], is_base=True)
+            await func_postgres_serialize(client_password_hasher=None, cache_postgres_schema=schema, table="t", obj_list=[{"x": 1}], is_base=True)
 
     async def test_users_password_is_hashed(self):
         hasher = MagicMock()
         hasher.hash.return_value = "hashed"
-        rows = await func_postgres_serialize(client_postgres=None, client_password_hasher=hasher, cache_postgres_schema={"users": {"password": {"datatype": "text"}}}, table="users", obj_list=[{"password": "secret"}], is_base=True)
+        rows = await func_postgres_serialize(client_password_hasher=hasher, cache_postgres_schema={"users": {"password": {"datatype": "text"}}}, table="users", obj_list=[{"password": "secret"}], is_base=True)
         self.assertEqual(rows, [{"password": "hashed"}])
 
 

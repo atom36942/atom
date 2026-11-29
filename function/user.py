@@ -1,4 +1,5 @@
 # import
+from collections import Counter
 import asyncpg
 from argon2 import PasswordHasher
 from .auth import func_auth_check_user_active
@@ -21,7 +22,7 @@ async def func_user_create(*, client_postgres: asyncpg.Pool | None, client_passw
     if refused := [c for c in columns if c in ("id", "role", "username", "password", "deactivated_at") or c in (columns_blocked or [])]: raise func_api_error(message=f"{', '.join(refused)} cannot be set when creating a user", status_code=400)
     obj = {**columns, "role": role, "username": username.strip(), "password": password, "created_by_id": created_by_id}
     await func_regex_check(column_regex=column_regex, obj_list=[obj])
-    row = (await func_postgres_serialize(client_postgres=client_postgres, client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table="users", obj_list=[obj], is_base=True))[0]
+    row = (await func_postgres_serialize(client_password_hasher=client_password_hasher, cache_postgres_schema=cache_postgres_schema, table="users", obj_list=[obj], is_base=True))[0]
     names = list(row)
     sql = f'INSERT INTO users ({", ".join(f'"{n}"' for n in names)}) VALUES ({", ".join(f"${i + 1}" for i in range(len(names)))}) RETURNING id;'  # noqa: S608 - names are users columns checked by serialization, values bound as $n
     return await client_postgres.fetchval(sql, *[row[n] for n in names])
@@ -69,7 +70,7 @@ async def func_user_update(*, client_postgres: asyncpg.Pool | None, client_passw
     try: obj_list = [{**obj, "id": int(obj["id"]), **({"otp": int(obj["otp"])} if obj.get("otp") is not None else {})} for obj in obj_list]
     except (TypeError, ValueError): raise Exception("id and otp must be integers") from None
     ids = [obj["id"] for obj in obj_list]
-    if repeated := sorted({i for i in ids if ids.count(i) > 1}): raise Exception(f"id repeated: {repeated}")
+    if repeated := sorted(i for i, n in Counter(ids).items() if n > 1): raise Exception(f"id repeated: {repeated}")
     groups = {}
     for obj in obj_list:
         values = await func_user_update_check(client_postgres=client_postgres, obj=obj, is_admin=True, actor_id=updated_by_id, is_otp_required=is_otp_required, update_alone_column=update_alone_column, write_blocked_all=write_blocked_all, write_blocked_my=write_blocked_my, config_otp_expiry_sec=config_otp_expiry_sec, config_otp_static=config_otp_static, config_otp_max_attempt=config_otp_max_attempt, config_permission_label=config_permission_label)

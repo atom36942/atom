@@ -328,6 +328,19 @@ class HttpRouteTests(unittest.TestCase):
         self.assertEqual(self.message(self.client.get("/my/message-inbox", params={"mode": "unread"}, headers=self.auth(self.bob)))["obj_list"], [])
         self.assertEqual(fetch(self.url, "SELECT read_at IS NOT NULL AS is_read FROM message WHERE description = 'hi bob'"), [{"is_read": True}])
 
+    def test_message_inbox_keeps_each_pair_apart_and_skips_soft_deleted(self):
+        # alice's chats with alice-2 and alice+2 have the same id difference: they are still two conversations
+        low, high, gone = self.alice_id - 2, self.alice_id + 2, self.alice_id + 3
+        for sender, receiver, text in ((self.alice_id, low, "pair low"), (high, self.alice_id, "pair high"), (self.alice_id, gone, "pair gone")):
+            fetch(self.url, "INSERT INTO message (created_by_id, received_by_id, description) VALUES ($1, $2, $3)", sender, receiver, text)
+        fetch(self.url, "UPDATE message SET deleted_at = now() WHERE description = 'pair gone'")
+        inbox = self.message(self.client.get("/my/message-inbox", params={"mode": "all", "limit": 100}, headers=self.auth(self.alice)))["obj_list"]
+        self.assertEqual(sorted(m["description"] for m in inbox if m["description"].startswith("pair ")), ["pair high", "pair low"])
+        self.assertEqual(self.message(self.client.get("/my/message-thread", params={"user_id": gone}, headers=self.auth(self.alice)))["obj_list"], [])
+
+    def test_my_user_update_refuses_another_users_id_with_403(self):
+        self.assertEqual(self.message(self.client.put("/my/user-update", json={"id": self.bob_id, "name": "x"}, headers=self.auth(self.alice)), 403), "ownership issue: cannot update other users")
+
     def test_message_delete_thread_removes_only_that_conversation(self):
         dave = app_login(self.client, path="/auth/signup-username-password", body={"role": 5, "username": "thread-dave", "password": "dave-pass"})
         dave_id = self.client.get("/my/profile", headers=self.auth(dave)).json()["message"]["id"]
@@ -388,8 +401,9 @@ class HttpRouteTests(unittest.TestCase):
     def test_otp_verify_and_otp_logins(self):
         # otp rows are inserted directly, as the send routes would after delivering the code
         fetch(self.url, "INSERT INTO otp (otp, email) VALUES (111111, 'verify@example.test')")
-        self.assertEqual(self.message(self.client.get("/public/otp-verify", params={"type": "email", "value": "verify@example.test", "otp": 222222}), 400), "invalid otp code")
-        self.assertEqual(self.message(self.client.get("/public/otp-verify", params={"type": "email", "value": "verify@example.test", "otp": 111111})), "done")
+        self.assertEqual(self.message(self.client.post("/public/otp-verify", json={"type": "email", "value": "verify@example.test", "otp": 222222}), 400), "invalid otp code")
+        self.assertEqual(self.message(self.client.post("/public/otp-verify", json={"type": "email", "value": "verify@example.test", "otp": 111111})), "done")
+        self.assertEqual(self.client.get("/public/otp-verify", params={"type": "email", "value": "verify@example.test", "otp": 111111}).status_code, 405)    # the code travels in the body, never the URL
         fetch(self.url, "INSERT INTO otp (otp, email) VALUES (333333, 'otp-user@example.test')")
         email_token = self.message(self.client.post("/auth/login-email-otp", json={"role": 5, "email": "otp-user@example.test", "otp": 333333}))["access_token"]
         self.assertEqual(self.message(self.client.get("/my/profile", headers=self.auth(email_token)))["email"], "otp-user@example.test")
@@ -490,8 +504,7 @@ class HttpRouteTests(unittest.TestCase):
         self.assertNotIn("background", log_api["errors"])    # background counters are listed once, in the app view
         database = view("database")
         self.assertGreater(database["info"]["size_bytes"], 0)
-        self.assertEqual([pool["name"] for pool in database["pools"] if pool["is_log_api"]], ["master"])
-        self.assertIn("master", {pool["name"] for pool in database["pools"]})
+        self.assertEqual([pool["name"] for pool in database["pools"]], ["master"])    # only the database it shows: this app's pool to master
         self.assertIn("users", {table["name"].split(".")[-1] for table in database["tables"]})
         self.assertEqual(self.client.get("/admin/monitor", params={"view": "database", "connection": "missing"}, headers=self.auth(self.admin)).status_code, 404)    # unknown connection: 404, as on every route
         app = self.client.get("/admin/monitor", params={"view": "app"}, headers=self.auth(self.admin))

@@ -44,7 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 # setting
 # Atom's version: raised by hand when a change is worth a new number (no tags); a project's sync.py shows the version it has
-ATOM_VERSION = "31.0.0"
+ATOM_VERSION = "32.0.0"
 REPO_URL = "https://github.com/atom36942/atom.git"
 # Single files replaced from upstream on every sync.
 SYNC_FILES = [
@@ -192,7 +192,7 @@ def merge_requirements(*, local, upstream):
     upstream_atom, upstream_rest, upstream_sections = requirements_sections(text=upstream)
     atom_lines = lines_trimmed(lines=upstream_atom if upstream_sections else upstream_rest)
     atom_versions = {name: line.strip() for line in atom_lines if (name := get_pkg_name(line=line))}
-    local_atom, local_extend, local_sections = requirements_sections(text=local or "")
+    local_atom, local_extend, _ = requirements_sections(text=local or "")
     local_extend_names = {get_pkg_name(line=line) for line in local_extend}
     notes, options, extend = [], [], {}
     for line in local_atom:
@@ -228,7 +228,7 @@ def merge_gitignore(*, local, upstream):
 def pypi_latest(*, name):
     """The newest release on PyPI, or None when PyPI can't be reached."""
     try:
-        with urllib.request.urlopen(f"https://pypi.org/pypi/{urllib.parse.quote(name)}/json", timeout=5) as response:  # noqa: S310 - fixed https host, quoted package name
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{urllib.parse.quote(name)}/json", timeout=5) as response:    # fixed https host, quoted package name
             return json.load(response)["info"]["version"]
     except (OSError, ValueError, KeyError):
         return None
@@ -282,8 +282,6 @@ def prepare_update(*, root, revision):
     # Mirror complete Atom folders on every run, including the first sync.
     # Reject symlinks rather than following them while inventorying local files.
     for folder in SYNC_FOLDERS:
-        if folder not in FILES_TO_SYNC:
-            continue
         directory = root / folder
         if directory.is_symlink():
             raise ValueError(f"Refusing symlinked Atom folder: {folder}")
@@ -361,8 +359,6 @@ def apply_update(*, root, plan):
         raise
 
     for folder in SYNC_FOLDERS:
-        if folder not in FILES_TO_SYNC:
-            continue
         for parent, directories, _filenames in os.walk(root / folder, topdown=False):
             for child in directories:
                 path = Path(parent) / child
@@ -467,7 +463,7 @@ def venv_python(*, venv):
 def python_command(*, version):
     """A command that runs this Python version: this interpreter's base Python when it matches, else python3.X (or py -3.X on Windows)."""
     if f"{sys.version_info.major}.{sys.version_info.minor}" == version: return [getattr(sys, "_base_executable", sys.executable)]
-    if sys.platform == "win32" and shutil.which("py") and subprocess.run(["py", f"-{version}", "-c", "pass"], capture_output=True).returncode == 0: return ["py", f"-{version}"]  # noqa: S603, S607 - the py launcher, fixed arguments; it exits non-zero (103) when that version is not installed
+    if sys.platform == "win32" and shutil.which("py") and subprocess.run(["py", f"-{version}", "-c", "pass"], capture_output=True, check=False).returncode == 0: return ["py", f"-{version}"]  # noqa: S603, S607 - the py launcher, fixed arguments; it exits non-zero (103) when that version is not installed
     if path := shutil.which(f"python{version}"): return [path]
     hint = f"install it from python.org (includes the py launcher, so py -{version} works)" if sys.platform == "win32" else f"macOS: brew install python@{version}; Linux: your distribution's python{version} package"
     raise ValueError(f"Python {version} (named in the Dockerfile) is not installed: {hint}; then run sync again")
@@ -573,7 +569,8 @@ def bootstrap_sync(*, root, repo_url=REPO_URL, is_venv_sync=True, is_outdated_ch
         compile(source, "sync.py", "exec")
         script = safe_path(root=root, name="sync.py")
         previous = (script.read_bytes(), script.stat().st_mode & 0o777) if script.exists() else None
-        print(version_change(old=atom_version(source=previous[0]) if previous else None, new=atom_version(source=source), is_same_revision=synced_revision(root=root) == revision), flush=True)
+        change = version_change(old=atom_version(source=previous[0]) if previous else None, new=atom_version(source=source), is_same_revision=synced_revision(root=root) == revision)
+        print(change, flush=True)
         atomic_write(path=script, content=source, mode=0o755 if mode == "100755" else 0o644)
         print("Running the latest Atom updater...", flush=True)
         try:
@@ -581,7 +578,7 @@ def bootstrap_sync(*, root, repo_url=REPO_URL, is_venv_sync=True, is_outdated_ch
             # Windows venv launchers may insert another process between us and Python.
             child_env = os.environ.copy()
             child_env[LOCK_TOKEN_ENV] = lock_token
-            result = subprocess.run([sys.executable, str(script), "--apply-revision", revision, *([] if is_venv_sync else ["--no-venv"]), *([] if is_outdated_check else ["--no-outdated"])], cwd=root, env=child_env)  # noqa: S603 - runs the validated sync.py with this interpreter, no shell
+            result = subprocess.run([sys.executable, str(script), "--apply-revision", revision, *([] if is_venv_sync else ["--no-venv"]), *([] if is_outdated_check else ["--no-outdated"])], check=False, cwd=root, env=child_env)  # noqa: S603 - runs the validated sync.py with this interpreter, no shell
         except OSError:
             if previous is None:
                 script.unlink(missing_ok=True)
@@ -590,7 +587,7 @@ def bootstrap_sync(*, root, repo_url=REPO_URL, is_venv_sync=True, is_outdated_ch
             raise
         if result.returncode:
             raise ValueError(f"Latest Atom updater failed (exit {result.returncode}). sync.py now shows Atom {atom_version(source=source) or 'unknown'}, but the other files may not be updated: review the working tree, then run python3 sync.py again")
-        print(f'Next, ask your AI agent: "Update this repo to the latest Atom: follow Update in AGENTS.md" ({version_change(old=atom_version(source=previous[0]) if previous else None, new=atom_version(source=source), is_same_revision=False)}).')
+        print(f'Next, ask your AI agent: "Update this repo to the latest Atom: follow Update in AGENTS.md" ({change}).')
 
 def apply_bootstrapped_revision(*, root, revision, is_venv_sync=True, is_outdated_check=True):
     """Internal child entry: validate the parent lock and pinned updater source."""

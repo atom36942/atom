@@ -15,6 +15,7 @@ from function import func_csv_stream
 from function import func_export_limit
 from function import func_postgres_update
 from function import func_postgres_delete
+from function import func_postgres_mark_read
 from function import func_postgres_where_build
 from tests.support import database
 
@@ -171,7 +172,7 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((caught.exception.status_code, str(caught.exception)), (400, "Rows must be between 1 and 1,000,000."))
 
     def test_csv_cells_are_readable_and_formula_safe(self):
-        self.assertEqual([func_csv_cell(v) for v in (None, 5, -5, "plain", "-1+1", "=SUM(A1)", "@x", {"a": 1}, [1, 2], date(2026, 1, 2))],
+        self.assertEqual([func_csv_cell(value=v) for v in (None, 5, -5, "plain", "-1+1", "=SUM(A1)", "@x", {"a": 1}, [1, 2], date(2026, 1, 2))],
                          ["", 5, -5, "plain", "'-1+1", "'=SUM(A1)", "'@x", '{"a":1}', "[1,2]", "2026-01-02"])
 
     async def test_read_binds_filters_and_limit_and_removes_password(self):
@@ -319,3 +320,10 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
                 await operation(table='product"; DROP TABLE users; --')
         self.conn.fetch.assert_not_awaited()
         self.conn.fetchval.assert_not_awaited()
+
+    async def test_mark_read_failure_is_counted(self):
+        counts = {}
+        self.conn.execute.side_effect = RuntimeError("database down")
+        func_postgres_mark_read(client_postgres=self.pool, table="message", ownership_column="received_by_id", user_id=7, ids=[1, 2], runtime_error_count=counts)
+        await asyncio.sleep(0.01)
+        self.assertEqual(counts, {"mark_read": 1})

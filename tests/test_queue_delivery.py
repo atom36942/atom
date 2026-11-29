@@ -66,7 +66,7 @@ class ConsumerProcess:
         test.addCleanup(self.cleanup)
 
     def start(self):
-        self.process = subprocess.Popen(self.args, cwd=ROOT, env={**os.environ, "SLOW_GO": str(self.slow_go)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)    # noqa: S603 - fixed command
+        self.process = subprocess.Popen(self.args, cwd=ROOT, env={**os.environ, "SLOW_GO": str(self.slow_go)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def kill(self):
         self.process.kill()

@@ -8,8 +8,7 @@ from unittest.mock import MagicMock
 from function.clients import func_client_redis
 from function.middleware import func_middleware_check_ratelimiter
 from function.middleware import func_middleware_check_role
-from function.middleware import func_middleware_check_user_deactivated
-from function.middleware import func_middleware_check_user_deleted
+from function.middleware import func_middleware_check_user_status
 from tests.support import service_setting
 
 REDIS_URL = service_setting("ATOM_TEST_REDIS_URL")
@@ -36,22 +35,21 @@ class RedisCheckTests(unittest.IsolatedAsyncioTestCase):
         await self.redis.delete(*self.keys)
         await self.redis.aclose()
 
-    async def status_check(self, check, key, row):
-        cache = "cache_users_deactivated" if "deactivated" in key else "cache_users_deleted"
-        return await check(user_dict={"id": USER_ID}, client_postgres=pool_returning(row), client_redis=self.redis, config_redis_cache_ttl_sec=60, **{key: {"mode": "redis"}, cache: {}})
+    async def status_check(self, column, row):
+        return await func_middleware_check_user_status(user_dict={"id": USER_ID}, user_check={"mode": "redis"}, column=column, client_postgres=pool_returning(row), client_redis=self.redis, cache_users={}, config_redis_cache_ttl_sec=60)
 
     async def test_active_user_passes_on_cache_miss_and_hit(self):
-        for check, key in ((func_middleware_check_user_deactivated, "user_check_deactivated"), (func_middleware_check_user_deleted, "user_check_deleted")):
-            with self.subTest(check=key):
-                for _ in range(2): await self.status_check(check, key, {"deactivated_at": None, "deleted_at": None})
+        for column in ("deactivated_at", "deleted_at"):
+            with self.subTest(column=column):
+                for _ in range(2): await self.status_check(column, {"deactivated_at": None, "deleted_at": None})
 
     async def test_deactivated_or_deleted_user_is_blocked_on_cache_miss_and_hit(self):
         when = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
-        for check, key in ((func_middleware_check_user_deactivated, "user_check_deactivated"), (func_middleware_check_user_deleted, "user_check_deleted")):
-            with self.subTest(check=key):
+        for column in ("deactivated_at", "deleted_at"):
+            with self.subTest(column=column):
                 await self.redis.delete(*self.keys)
                 for _ in range(2):
-                    with self.assertRaises(Exception) as caught: await self.status_check(check, key, {"deactivated_at": when, "deleted_at": when})
+                    with self.assertRaises(Exception) as caught: await self.status_check(column, {"deactivated_at": when, "deleted_at": when})
                     self.assertEqual(caught.exception.status_code, 403)
 
     async def test_role_is_read_back_from_cache_and_null_role_is_403(self):

@@ -16,10 +16,9 @@ from starlette.requests import Request
 from function import func_postgres_query_runner_read
 from function import func_mssql_query_runner_read
 from function import func_mssql_export
-from function import func_mssql_client_read
+from function import func_query_runner_client_read
 from function import func_clickhouse_query_runner_read
 from function import func_clickhouse_export
-from function import func_clickhouse_client_read
 from function import func_postgres_relation
 from function import func_blob_upload_file
 from function import func_blob_preview_urls_get
@@ -109,7 +108,7 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
                     "SELECT 1; WAITFOR DELAY '00:01:00'", "SELECT * FROM OPENROWSET('provider','secret','query')"):
             for runner, limit in ((func_mssql_query_runner_read, "config_query_runner_read_limit"),
                                   (func_mssql_export, "config_export_limit")):
-                with self.subTest(sql=sql, runner=runner.__name__), self.assertRaisesRegex(Exception, "Only one read SQL statement is allowed|read mode restricted"):
+                with self.subTest(sql=sql, runner=runner.__name__), self.assertRaisesRegex(Exception, "Only one SQL statement is allowed|read mode restricted"):
                     await runner(client_mssql=client, sql=sql, **{limit: 10})
         client.acquire.assert_not_called()
 
@@ -125,32 +124,22 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         statement.fetch.assert_awaited_once_with(10, timeout=30)
         self.assertIn("statement_timeout", conn.execute.await_args.args[0])
 
-    def test_mssql_client_read_picks_by_name(self):
+    def test_query_runner_client_read_picks_by_name(self):
         master, erp = object(), object()
-        self.assertIs(func_mssql_client_read(client_mssql_dict={"master": master, "erp": erp}, name="erp"), erp)
-        self.assertIsNone(func_mssql_client_read(client_mssql_dict={}, name="master"))
+        self.assertIs(func_query_runner_client_read(client_dict={"master": master, "erp": erp}, name="erp"), erp)
+        self.assertIsNone(func_query_runner_client_read(client_dict={}, name="master"))
         with self.assertRaises(Exception) as caught:
-            func_mssql_client_read(client_mssql_dict={"erp": erp}, name="master")
+            func_query_runner_client_read(client_dict={"erp": erp}, name="master")
         self.assertEqual((caught.exception.status_code, str(caught.exception)), (404, "connection 'master' not found"))
 
     def test_only_admin_picks_a_runner_connection(self):
         # a project may open a query runner to other roles: they always get master, never its other logins
         master, events = object(), object()
-        for read, key in ((func_clickhouse_client_read, "client_clickhouse_dict"), (func_mssql_client_read, "client_mssql_dict")):
-            with self.subTest(read.__name__):
-                clients = {key: {"master": master, "events": events}}
-                self.assertIs(read(**clients, name="events", user={"id": 1, "role": 1}), events)
-                self.assertIs(read(**clients, name="master", user={"id": 7, "role": 2}), master)
-                with self.assertRaises(Exception) as caught: read(**clients, name="events", user={"id": 7, "role": 2})
-                self.assertEqual(caught.exception.status_code, 403)
-
-    def test_clickhouse_client_read_picks_by_name(self):
-        master, events = object(), object()
-        self.assertIs(func_clickhouse_client_read(client_clickhouse_dict={"master": master, "events": events}, name="events"), events)
-        self.assertIsNone(func_clickhouse_client_read(client_clickhouse_dict={}, name="master"))
-        with self.assertRaises(Exception) as caught:
-            func_clickhouse_client_read(client_clickhouse_dict={"events": events}, name="master")
-        self.assertEqual((caught.exception.status_code, str(caught.exception)), (404, "connection 'master' not found"))
+        clients = {"client_dict": {"master": master, "events": events}}
+        self.assertIs(func_query_runner_client_read(**clients, name="events", user={"id": 1, "role": 1}), events)
+        self.assertIs(func_query_runner_client_read(**clients, name="master", user={"id": 7, "role": 2}), master)
+        with self.assertRaises(Exception) as caught: func_query_runner_client_read(**clients, name="events", user={"id": 7, "role": 2})
+        self.assertEqual(caught.exception.status_code, 403)
 
     async def test_clickhouse_read_and_export_request_readonly_timeout(self):
         client = MagicMock()

@@ -49,8 +49,8 @@ Put imports needed only by core logic in `function_extend/custom_business.py`, n
 
 ### 3. Add the route and follow existing naming conventions
 
-- Route path: `/<tier>/<action-kebab-case>`
-- Function name: `func_api_<tier>_<action_snake_case>`
+- Route path: `/<group>/<thing>-<verb>` (kebab case)
+- Function name: `func_api_<group>_<path words>`, the path in snake case (`/order/invoice-read` → `func_api_order_invoice_read`)
 - Function signature: `async def func_api_...(*, request: Request)`
 - Use `GET` for reads and `POST` for operations that create or change data.
 
@@ -711,7 +711,7 @@ res = await app_state.func_postgres_read(client_postgres=request.state.client_po
 - Routes without the flag reject `?connection=` with `400 connection not allowed on this route`; they always use master.
 - User, role and OTP checks and the user routes (`/my/profile`, `/private/user-read` included) always use master and take no `connection`.
 - The table routes check that database's own `control`, never master's: a replica needs `config_postgres_schema_<name>` with the lists each group reads there (`{"control": {"public_read": ["product"], "admin_read": ["*"]}}`); without one, every table route answers 403. Mark-as-read is written to the database it read from ([database.md](database.md#read-replicas-and-other-databases-closed-until-their-schema-opens-them)).
-- `/my/api-usage` always reads the log database (the one whose schema has `log_api`).
+- `/my/api-usage` always reads the log database (`config_postgres_db_log_api`, master by default).
 
 Example API calls:
 ```bash
@@ -780,7 +780,7 @@ Also review automatic schema controls and remove or protect example data/routes 
 <details>
 <summary><strong>How can a user see their API usage?</strong></summary>
 
-Call `GET /my/api-usage?days=30` with the user's bearer token. It always reads the log database (the one whose schema has `log_api`). The required `days` parameter defines the reporting window, and the response groups the authenticated user's `log_api` records by API (`api_id` and its path, `api`) with a request count for each. This can support an account dashboard or basic usage troubleshooting.
+Call `GET /my/api-usage?days=30` with the user's bearer token. It always reads the log database (`config_postgres_db_log_api`, master by default). The required `days` parameter defines the reporting window, and the response groups the authenticated user's `log_api` records by API (`api_id` and its path, `api`) with a request count for each. This can support an account dashboard or basic usage troubleshooting.
 
 Because request logs are buffered, the newest calls may not appear until the buffer is flushed. Treat this as operational usage information rather than a billing-grade meter: define explicit retention, aggregation, timezone, and idempotency rules before using it for quotas or invoices. For platform-wide reporting, query `log_api` through an authorized admin workflow or export it to your observability system.
 

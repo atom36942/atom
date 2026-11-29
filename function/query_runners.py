@@ -4,7 +4,9 @@ import json
 import re
 from typing import Any
 import asyncpg
-from .ai import func_anthropic_json
+from .ai import func_ai_client_check
+from .ai import func_ai_sql_generate
+from .ai import func_ai_sql_limit
 from .clients import func_postgres_acquire_clean
 from .middleware import func_api_error
 from .postgres_metadata import func_postgres_schema_ai_view
@@ -14,11 +16,8 @@ from .postgres_metadata import func_postgres_schema_read
 async def func_postgres_query_ai(*, client_postgres: asyncpg.Pool | None, client_gemini: Any, client_openai: Any, client_anthropic: Any, cache_postgres_schema: dict, config_query_runner_read_limit: int, ai: str, question: str, execute: bool = False) -> dict:
     """Generates and validates a safe PostgreSQL SELECT query using LLM (Gemini/OpenAI/Claude) based on the database schema.
     With execute, also runs it through func_postgres_query_runner_read (read-only transaction, 30 s timeout, row limit) and returns its rows."""
-    from google.genai import types
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
-    if ai == "gemini" and not client_gemini: raise func_api_error(message="Gemini client not initialized", status_code=500)
-    if ai == "openai" and not client_openai: raise func_api_error(message="OpenAI client not initialized", status_code=500)
-    if ai == "claude" and not client_anthropic: raise func_api_error(message="Claude client not initialized", status_code=500)
+    func_ai_client_check(ai=ai, client_gemini=client_gemini, client_openai=client_openai, client_anthropic=client_anthropic)
     question = str(question or "").strip()
     default_limit = 10
     max_limit = config_query_runner_read_limit
@@ -84,33 +83,9 @@ async def func_postgres_query_ai(*, client_postgres: asyncpg.Pool | None, client
                 column_matches = [cache_postgres_schema_ai[table_key]["columns"][column_name] for table_key, column_name in column_names if column_name]
                 if not column_matches: raise Exception(f"AI generated filter on unknown column: {column}")
                 if column_matches and not any(col.get("is_indexed") for col in column_matches): raise Exception(f"AI generated filter on non-indexed column: {column}")
-        limit_match = re.search(r'\blimit\s+(\d+)\s*$', sql, flags=re.IGNORECASE)
-        if limit_match:
-            limit = max(1, min(int(limit_match.group(1)), max_limit))
-            sql = re.sub(r'\blimit\s+\d+\s*$', f"LIMIT {limit}", sql, flags=re.IGNORECASE)
-        else:
-            sql = f"{sql}\nLIMIT {default_limit}"
-        return f"{sql.rstrip(';')};"
+        return f"{func_ai_sql_limit(sql=sql, default_limit=default_limit, max_limit=max_limit).rstrip(';')};"
     cache_postgres_schema_ai = func_postgres_schema_ai_view(cache_postgres_schema=cache_postgres_schema or await func_postgres_schema_read(client_postgres=client_postgres))
     prompt_schema = func_postgres_query_ai_schema_prompt(cache_postgres_schema_ai)
-    response_schema = {
-        "type": "OBJECT",
-        "properties": {
-            "sql": {"type": "STRING", "nullable": True},
-            "message": {"type": "STRING"},
-            "warnings": {"type": "ARRAY", "items": {"type": "STRING"}},
-        },
-    }
-    response_json_schema = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "sql": {"type": ["string", "null"]},
-            "message": {"type": "string"},
-            "warnings": {"type": "array", "items": {"type": "string"}},
-        },
-        "required": ["sql", "message", "warnings"],
-    }
     prompt = "\n".join([
         "You generate safe PostgreSQL SELECT SQL for an internal read-only query runner.",
         "",
@@ -133,23 +108,7 @@ async def func_postgres_query_ai(*, client_postgres: asyncpg.Pool | None, client
         "Schema:",
         json.dumps(prompt_schema, separators=(",", ":")),
     ])
-    if ai == "gemini":
-        response = await client_gemini.aio.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-            config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=response_schema, temperature=0.1),
-        )
-        data = json.loads(response.text or "{}")
-    elif ai == "claude":
-        data = await func_anthropic_json(client_anthropic=client_anthropic, content=prompt, schema=response_json_schema)
-    else:
-        response = await client_openai.responses.create(
-            model="gpt-4.1-mini",
-            input=prompt,
-            text={"format": {"type": "json_schema", "name": "postgres_query_generator", "schema": response_json_schema, "strict": True}},
-            temperature=0.1,
-        )
-        data = json.loads(response.output_text or "{}")
+    data = await func_ai_sql_generate(ai=ai, client_gemini=client_gemini, client_openai=client_openai, client_anthropic=client_anthropic, prompt=prompt, name="postgres_query_generator")
     if not data.get("sql"):
         return {"sql": None, "message": func_postgres_query_ai_blocked_message(data.get("message")), "warnings": data.get("warnings") or []}
     sql = func_postgres_query_ai_validate_sql(sql=data.get("sql"), default_limit=default_limit, max_limit=max_limit, cache_postgres_schema_ai=cache_postgres_schema_ai)
@@ -157,75 +116,78 @@ async def func_postgres_query_ai(*, client_postgres: asyncpg.Pool | None, client
     rows = await func_postgres_query_runner_read(client_postgres=client_postgres, config_query_runner_read_limit=config_query_runner_read_limit, sql=sql)
     return {"sql": sql, "message": f"SQL generated and run read-only: {len(rows)} rows.", "warnings": data.get("warnings") or [], "rows": rows}
 
-def func_mssql_client_read(*, client_mssql_dict: dict, name: str, user: dict | None = None) -> Any:
-    """Return the named MSSQL pool; 404 for a name not in config_mssql_url_dict, None when none are configured.
+def func_query_runner_client_read(*, client_dict: dict, name: str, user: dict | None = None) -> Any:
+    """Return the named MSSQL pool or ClickHouse client from its client_<db>_dict; 404 for a name not in it, None when none are configured.
     With user (the caller), only role 1 may pick a connection other than master: a project that opens this admin route to other roles never hands them its other logins."""
     if user is not None and name != "master" and user.get("role") != 1: raise func_api_error(message="only an admin can choose the connection", status_code=403)
-    if client_mssql_dict and name not in client_mssql_dict: raise func_api_error(message=f"connection '{name}' not found", status_code=404)
-    return client_mssql_dict.get(name)
+    if client_dict and name not in client_dict: raise func_api_error(message=f"connection '{name}' not found", status_code=404)
+    return client_dict.get(name)
 
-def _mssql_read_sql(sql):
-    """Reject write/batch commands before sending SQL to a read runner.
-
-    This is defense in depth; the database login must also have read-only grants.
-    """
+def func_query_runner_read_sql_check(*, sql: str) -> str:
+    """The read runners' and exports' rule (PostgreSQL, MSSQL, ClickHouse): one SELECT or WITH statement; returns it without a trailing ;."""
     sql = str(sql or "").strip().rstrip(";").strip()
-    if not sql or ";" in sql:
-        raise Exception("Only one read SQL statement is allowed")
-    if not re.match(r"^\(*\s*(select|with)\b", sql, re.IGNORECASE):
-        raise Exception("read mode restricted")
+    if not sql: raise Exception("SQL is required")
+    if ";" in sql: raise Exception("Only one SQL statement is allowed")
+    if not re.match(r"^\(*\s*(select|with)\b", sql, re.IGNORECASE): raise Exception("Only SELECT/WITH queries are supported")
+    return sql
+
+def func_mssql_read_sql_check(*, sql: str) -> str:
+    """func_query_runner_read_sql_check, and no write or batch keyword anywhere: defense in depth, since the database login must also have read-only grants."""
+    sql = func_query_runner_read_sql_check(sql=sql)
     if re.search(r"\b(insert|update|delete|merge|drop|alter|create|truncate|exec|execute|into|grant|revoke|deny|backup|restore|dbcc|set|use|waitfor|shutdown|kill|reconfigure|openrowset|opendatasource|openquery)\b", sql, re.IGNORECASE):
         raise Exception("read mode restricted")
     return sql
 
 
+MSSQL_ATTEMPTS = 3    # a dropped connection (08S01) is tried this many times in all
+
+async def func_mssql_retry_wait(*, error: Exception, attempt: int) -> bool:
+    """Whether an MSSQL call that failed on attempt (0-based) is tried again: only a dropped connection (08S01) with attempts left, after 0.5 s."""
+    if "08S01" not in str(error) or attempt >= MSSQL_ATTEMPTS - 1: return False
+    await asyncio.sleep(0.5)
+    return True
+
+async def func_mssql_run(*, client_mssql: Any, run: Any) -> Any:
+    """Run await run(conn) on a pooled MSSQL connection, again on a fresh one after a dropped connection (func_mssql_retry_wait)."""
+    for attempt in range(MSSQL_ATTEMPTS):
+        try:
+            async with client_mssql.acquire() as conn: return await run(conn)
+        except Exception as e:
+            if await func_mssql_retry_wait(error=e, attempt=attempt): continue
+            raise
+
 async def func_mssql_query_runner_read(*, client_mssql: Any, config_query_runner_read_limit: int, sql: str) -> list:
     """Runs a read-only MSSQL query and returns matching records up to the configured limit."""
     if not client_mssql: raise func_api_error(message="MSSQL client not initialized", status_code=500)
-    sql = _mssql_read_sql(sql)
+    sql = func_mssql_read_sql_check(sql=sql)
     limit = config_query_runner_read_limit
-    for attempt in range(3):
-        try:
-            async with client_mssql.acquire() as conn:
-                cursor = await conn.cursor()
-                await cursor.execute(sql)
-                columns = [column[0] for column in cursor.description]
-                result = []
-                while len(result) < limit:
-                    rows = await cursor.fetchmany(min(500, limit - len(result)))
-                    if not rows: break
-                    result.extend(dict(zip(columns, row, strict=True)) for row in rows)
-                return result
-        except Exception as e:
-            if "08S01" in str(e) and attempt < 2:
-                await asyncio.sleep(0.5)
-                continue
-            raise e
+    async def run(conn):
+        cursor = await conn.cursor()
+        await cursor.execute(sql)
+        columns = [column[0] for column in cursor.description]
+        result = []
+        while len(result) < limit:
+            rows = await cursor.fetchmany(min(500, limit - len(result)))
+            if not rows: break
+            result.extend(dict(zip(columns, row, strict=True)) for row in rows)
+        return result
+    return await func_mssql_run(client_mssql=client_mssql, run=run)
 
 async def func_mssql_query_runner_write(*, client_mssql: Any, sql: str) -> str:
     """Runs a write SQL query against the MSSQL instance and commits the transaction."""
     if not client_mssql: raise func_api_error(message="MSSQL client not initialized", status_code=500)
     ql = sql.lower().strip().lstrip("(").strip()
     if ql.startswith(("select", "with")): raise Exception("read SQL must use /admin/mssql-query-runner-read")
-    for attempt in range(3):
-        try:
-            async with client_mssql.acquire() as conn:
-                cursor = await conn.cursor()
-                await cursor.execute(sql)
-                await conn.commit()
-                return "done"
-        except Exception as e:
-            if "08S01" in str(e) and attempt < 2:
-                await asyncio.sleep(0.5)
-                continue
-            raise e
+    async def run(conn):
+        cursor = await conn.cursor()
+        await cursor.execute(sql)
+        await conn.commit()
+        return "done"
+    return await func_mssql_run(client_mssql=client_mssql, run=run)
 
 async def func_postgres_query_runner_read(*, client_postgres: asyncpg.Pool | None, config_query_runner_read_limit: int, sql: str) -> list:
     """Runs a read-only PostgreSQL SELECT/WITH query and returns row mappings up to the configured limit."""
-    sql = str(sql or "").strip().rstrip(";").strip()
-    if not sql: raise Exception("SQL is required")
-    if ";" in sql: raise Exception("Only one SQL statement is allowed")
-    if not sql.lower().lstrip("(").strip().startswith(("select", "with")): raise Exception("Only SELECT/WITH queries are supported")
+    sql = func_query_runner_read_sql_check(sql=sql)
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
     timeout_sec = 30
     async with func_postgres_acquire_clean(client_postgres=client_postgres) as conn:
@@ -256,22 +218,12 @@ async def func_postgres_query_runner_write(*, client_postgres: asyncpg.Pool | No
         result = await conn.execute(sql, timeout=15)
     return result
 
-def func_clickhouse_client_read(*, client_clickhouse_dict: dict, name: str, user: dict | None = None) -> Any:
-    """Return the named ClickHouse client; 404 for a name not in config_clickhouse_url_dict, None when none are configured.
-    With user (the caller), only role 1 may pick a connection other than master: a project that opens this admin route to other roles never hands them its other logins."""
-    if user is not None and name != "master" and user.get("role") != 1: raise func_api_error(message="only an admin can choose the connection", status_code=403)
-    if client_clickhouse_dict and name not in client_clickhouse_dict: raise func_api_error(message=f"connection '{name}' not found", status_code=404)
-    return client_clickhouse_dict.get(name)
-
 def func_clickhouse_query_runner_read_sql(*, sql: str, limit: int) -> str:
     """Validate a ClickHouse read query and wrap it with a server-side row limit."""
-    sql = str(sql or "").strip().rstrip(";").strip()
-    if not sql: raise Exception("SQL is required")
-    if ";" in sql: raise Exception("Only one SQL statement is allowed")
-    if not sql.lower().lstrip("(").strip().startswith(("select", "with")): raise Exception("Only SELECT/WITH queries are supported")
+    sql = func_query_runner_read_sql_check(sql=sql)
     return f"SELECT * FROM ({sql}) AS clickhouse_query LIMIT {int(limit)}"  # noqa: S608 - admin SQL runner by design, limit is an integer
 
-def _clickhouse_read_settings(client_clickhouse: Any) -> dict:
+def func_clickhouse_read_settings(*, client_clickhouse: Any) -> dict:
     """Keep server-enforced read-only profiles without trying to change them."""
     settings = {"readonly": 1, "max_execution_time": 30}
     readonly = client_clickhouse.server_settings.get("readonly")
@@ -284,7 +236,7 @@ async def func_clickhouse_query_runner_read(*, client_clickhouse: Any, config_qu
     """Run a read-only ClickHouse query and return row mappings up to the configured limit."""
     if not client_clickhouse: raise func_api_error(message="clickhouse client not initialized", status_code=500)
     sql = func_clickhouse_query_runner_read_sql(sql=sql, limit=config_query_runner_read_limit)
-    result = await client_clickhouse.query(sql, settings=_clickhouse_read_settings(client_clickhouse))
+    result = await client_clickhouse.query(sql, settings=func_clickhouse_read_settings(client_clickhouse=client_clickhouse))
     return [dict(zip(result.column_names, row, strict=True)) for row in result.result_rows]
 
 async def func_clickhouse_query_runner_write(*, client_clickhouse: Any, sql: str) -> str:
@@ -314,17 +266,12 @@ async def func_clickhouse_schema_read(*, client_clickhouse: Any) -> dict:
 
 async def func_clickhouse_query_ai(*, client_clickhouse: Any, client_gemini: Any, client_openai: Any, client_anthropic: Any, cache_clickhouse_schema: dict, config_query_runner_read_limit: int, ai: str, question: str, execute: bool = False) -> dict:
     """Generate schema-aware, read-only ClickHouse SQL with Gemini, OpenAI or Claude."""
-    from google.genai import types
     if not client_clickhouse: raise func_api_error(message="clickhouse client not initialized", status_code=500)
-    if ai == "gemini" and not client_gemini: raise func_api_error(message="Gemini client not initialized", status_code=500)
-    if ai == "openai" and not client_openai: raise func_api_error(message="OpenAI client not initialized", status_code=500)
-    if ai == "claude" and not client_anthropic: raise func_api_error(message="Claude client not initialized", status_code=500)
+    func_ai_client_check(ai=ai, client_gemini=client_gemini, client_openai=client_openai, client_anthropic=client_anthropic)
     question = str(question or "").strip()
     default_limit, max_limit = 10, int(config_query_runner_read_limit)
     schema = cache_clickhouse_schema or await func_clickhouse_schema_read(client_clickhouse=client_clickhouse)
     if not schema: raise Exception("clickhouse schema is empty")
-    response_schema = {"type": "OBJECT", "properties": {"sql": {"type": "STRING", "nullable": True}, "message": {"type": "STRING"}, "warnings": {"type": "ARRAY", "items": {"type": "STRING"}}}}
-    response_json_schema = {"type": "object", "additionalProperties": False, "properties": {"sql": {"type": ["string", "null"]}, "message": {"type": "string"}, "warnings": {"type": "array", "items": {"type": "string"}}}, "required": ["sql", "message", "warnings"]}
     prompt = "\n".join([
         "You generate safe ClickHouse SQL for an internal read-only query runner.",
         "Return JSON only in the requested schema.",
@@ -336,14 +283,7 @@ async def func_clickhouse_query_ai(*, client_clickhouse: Any, client_gemini: Any
         f"User question: {question}",
         f"Schema: {json.dumps(schema, separators=(',', ':'))}",
     ])
-    if ai == "gemini":
-        response = await client_gemini.aio.models.generate_content(model="gemini-2.5-flash", contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=response_schema, temperature=0.1))
-        data = json.loads(response.text or "{}")
-    elif ai == "claude":
-        data = await func_anthropic_json(client_anthropic=client_anthropic, content=prompt, schema=response_json_schema)
-    else:
-        response = await client_openai.responses.create(model="gpt-4.1-mini", input=prompt, text={"format": {"type": "json_schema", "name": "clickhouse_query_generator", "schema": response_json_schema, "strict": True}}, temperature=0.1)
-        data = json.loads(response.output_text or "{}")
+    data = await func_ai_sql_generate(ai=ai, client_gemini=client_gemini, client_openai=client_openai, client_anthropic=client_anthropic, prompt=prompt, name="clickhouse_query_generator")
     if not data.get("sql"):
         message = str(data.get("message") or "").strip() or "Could not generate a safe ClickHouse query for the supplied schema."
         return {"sql": None, "message": message, "warnings": data.get("warnings") or []}
@@ -356,12 +296,7 @@ async def func_clickhouse_query_ai(*, client_clickhouse: Any, client_gemini: Any
     for raw_table in re.findall(r"\b(?:from|join)\s+(`[^`]+`|[A-Za-z_]\w*(?:\s*\.\s*(?:`[^`]+`|[A-Za-z_]\w*))?)", sql, flags=re.IGNORECASE):
         table_name = re.sub(r"\s*\.\s*", ".", raw_table.replace("`", ""))
         if table_name.lower() not in known: raise Exception(f"AI generated SQL for unknown object: {table_name}")
-    limit_match = re.search(r"\blimit\s+(\d+)\s*$", sql, flags=re.IGNORECASE)
-    if limit_match:
-        limit = max(1, min(int(limit_match.group(1)), max_limit))
-        sql = re.sub(r"\blimit\s+\d+\s*$", f"LIMIT {limit}", sql, flags=re.IGNORECASE)
-    else:
-        sql = f"{sql}\nLIMIT {default_limit}"
+    sql = func_ai_sql_limit(sql=sql, default_limit=default_limit, max_limit=max_limit)
     if not execute: return {"sql": f"{sql};", "message": "SQL generated in the editor. Review before Run or Export.", "warnings": data.get("warnings") or []}
     rows = await func_clickhouse_query_runner_read(client_clickhouse=client_clickhouse, config_query_runner_read_limit=config_query_runner_read_limit, sql=sql)
     return {"sql": f"{sql};", "message": f"SQL generated and run read-only: {len(rows)} rows.", "warnings": data.get("warnings") or [], "rows": rows}

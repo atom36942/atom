@@ -209,15 +209,17 @@ dialog.dlg .choices button{display:inline-flex;align-items:center;justify-conten
 dialog.dlg .choices button:hover:not(:disabled){background:transparent;color:var(--text);border-color:transparent}
 dialog.dlg .choices button[aria-checked="true"]{background:var(--card);border-color:var(--line-strong);color:var(--brand-ink)}
 .choices svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* scrollbars: slim and always there, so a list that scrolls says so; faint at rest, clearer under the pointer, darkest while dragged (WebKit/Blink styles only: scrollbar-width / scrollbar-color would bring back the hidden overlay bar) */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(var(--hl),.1);border-radius:3px}
+:hover::-webkit-scrollbar-thumb{background:rgba(var(--hl),.28)}
+::-webkit-scrollbar-thumb:active{background:rgba(var(--hl),.4)}
 /* ==== end atom page: look ==== */
 :root{--delete:#dc3545;--card-pad:22px}
 body{height:100vh;overflow:hidden;display:flex;flex-direction:column}
 /* this page's own buttons size themselves */
 .icon-btn,.view-btn,.copy-endpoint-btn,.endpoint-curl-btn,.clear-input-btn,.remove-btn,.toggle-mode-btn,.link-btn,.tag-filter{height:auto;font-weight:inherit}
-::-webkit-scrollbar{width:6px;height:6px}
-::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:rgba(var(--hl),.15);border-radius:3px}
-::-webkit-scrollbar-thumb:hover{background:rgba(var(--hl),.25)}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes slideIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 @keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -629,7 +631,7 @@ select.row-val{padding-right:64px}
     <div class="modal-body app-body">
       <div class="search-row">
         <div class="header-search">
-          <input type="text" id="apiInfoSearch" placeholder="Search APIs" autocomplete="off" spellcheck="false" />
+          <input type="text" id="apiInfoSearch" placeholder="Search" autocomplete="off" spellcheck="false" />
         </div>
         <span id="apiInfoCount" class="search-count" aria-live="polite"></span>
       </div>
@@ -1343,7 +1345,7 @@ let SPEC = null;
 let curr = null;                    // the command loaded in the runner
 let activeMasterRunIndex = null;    // its row in COMMANDS, or null (login shortcut, ad-hoc cURL)
 const splitPreview = new URLSearchParams(location.search).get("layout") === "split";
-const he = v => v == null ? "" : String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const esc = v => Page.esc(v);
 const debounce = (fn, ms) => {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms) };
@@ -1380,7 +1382,7 @@ const ICON = {
 };
 const renderIcons = (root = d) => root.querySelectorAll("[data-icon]").forEach(el => { el.innerHTML = ICON[el.dataset.icon](Number(el.dataset.size) || 16) });
 // an icon-only button's label: the hover tooltip and the screen-reader name
-const tipAttrs = label => `data-tip="${he(label)}" aria-label="${he(label)}"`;
+const tipAttrs = label => `data-tip="${esc(label)}" aria-label="${esc(label)}"`;
 
 // Subtle tooltip for anything with data-tip, disabled buttons too (they ignore the pointer, so they are found by position)
 function setupHoverTips() {
@@ -1653,19 +1655,19 @@ const highlight = s => escapeText(s).replace(/"([^"]+)"\s*:/g, '<span class="jk"
 const compactArrays = s => s.replace(/\[\n((\s+("(?:[^"\\]|\\.)*"|[\d.eE+-]+|true|false|null),?\n)+\s*)\]/g, m => m.replace(/\n\s*/g, " ").replace(/,\s*/g, ", "));
 const gvVal = v => {
   if (v === null) return '<span class="jl">null</span>';
-  if (typeof v === "string") return `<span class="js">"${he(v)}"</span>`;
+  if (typeof v === "string") return `<span class="js">"${esc(v)}"</span>`;
   if (typeof v === "number") return `<span class="jn">${v}</span>`;
   if (typeof v === "boolean") return `<span class="jb">${v}</span>`;
-  return he(v);
+  return esc(v);
 };
 const renderTree = (val, key = null) => {
-  const leaf = html => key === null ? html : `<div class="tree-row"><span class="tree-spacer"></span><span class="tree-key">${he(key)}</span><span class="tree-colon">:</span><span class="tree-val">${html}</span></div>`;
+  const leaf = html => key === null ? html : `<div class="tree-row"><span class="tree-spacer"></span><span class="tree-key">${esc(key)}</span><span class="tree-colon">:</span><span class="tree-val">${html}</span></div>`;
   if (val === null || typeof val !== "object") return leaf(gvVal(val));
   const isArr = Array.isArray(val);
   const entries = Object.entries(val);
   if (!entries.length) return leaf(isArr ? "[]" : "{}");
   const root = key === null;
-  return `<div class="tree-node"><div class="tree-toggle"><span class="tree-arrow${root ? " open" : ""}">▶</span><span class="tree-key">${he(key ?? "")}</span>${key ? '<span class="tree-colon">:</span>' : ""}<span class="tree-bracket open">${isArr ? "[" : "{"}</span><span class="tree-summary">${isArr ? "Array" : "Object"}(${entries.length})</span></div><div class="tree-content${root ? " show" : ""}">${entries.map(([k, v]) => renderTree(v, k)).join("")}<div class="tree-row"><span class="tree-spacer"></span><span class="tree-bracket">${isArr ? "]" : "}"}</span></div></div></div>`;
+  return `<div class="tree-node"><div class="tree-toggle"><span class="tree-arrow${root ? " open" : ""}">▶</span><span class="tree-key">${esc(key ?? "")}</span>${key ? '<span class="tree-colon">:</span>' : ""}<span class="tree-bracket open">${isArr ? "[" : "{"}</span><span class="tree-summary">${isArr ? "Array" : "Object"}(${entries.length})</span></div><div class="tree-content${root ? " show" : ""}">${entries.map(([k, v]) => renderTree(v, k)).join("")}<div class="tree-row"><span class="tree-spacer"></span><span class="tree-bracket">${isArr ? "]" : "}"}</span></div></div></div>`;
 };
 const getResponseTableData = data => {
   const message = data?.message;
@@ -1685,16 +1687,16 @@ const fmtGrid = (v, depth = 0) => {
       const inner = fmtGrid(obj, depth + 1);
       if (inner) {
         const label = (fromString ? "(JSON String) " : "") + (Array.isArray(obj) ? `[Array] (${obj.length})` : `{Object} (${Object.keys(obj).length})`);
-        return `<div class="nested-grid-wrapper"><div class="nested-toggle" data-label="${he(label)}">▶ ${he(label)}</div><div class="nested-content" hidden>${inner}</div></div>`;
+        return `<div class="nested-grid-wrapper"><div class="nested-toggle" data-label="${esc(label)}">▶ ${esc(label)}</div><div class="nested-content" hidden>${inner}</div></div>`;
       }
     }
     if (cv === undefined) return "";
     if (cv === null) return '<span class="jl dim">null</span>';
     const val = typeof cv === "object" ? JSON.stringify(cv) : String(cv);
-    const display = val.length > 500 ? he(val.substring(0, 497)) + "..." : he(val);
+    const display = val.length > 500 ? esc(val.substring(0, 497)) + "..." : esc(val);
     const typeClass = typeof cv === "number" ? " jn" : typeof cv === "boolean" ? " jb" : "";
     const expand = val.length > 36 ? `<button type="button" class="icon-btn cell-expand-btn" data-raw="${encodeURIComponent(val)}" ${tipAttrs("Expand")}>${ICON.expand(14)}</button>` : "";
-    return `<div class="grid-cell" title="${he(val)}"><span class="grid-cell-text${typeClass}">${display}</span>${expand}</div>`;
+    return `<div class="grid-cell" title="${esc(val)}"><span class="grid-cell-text${typeClass}">${display}</span>${expand}</div>`;
   };
   const td = html => `<td${html.startsWith('<div class="nested-grid-wrapper">') ? ' class="grid-nest"' : ""}>${html}</td>`;
   const table = (head, rows, kv) => {
@@ -1704,13 +1706,13 @@ const fmtGrid = (v, depth = 0) => {
   if (!Array.isArray(v)) {
     const entries = Object.entries(v);
     if (!entries.length) return '<span class="muted">{}</span>';
-    return table('<th class="grid-key">Key</th><th>Value</th>', entries.map(([k, cv]) => `<tr><td class="grid-key">${he(k)}</td>${td(renderCell(cv))}</tr>`).join(""), depth === 0);
+    return table('<th class="grid-key">Key</th><th>Value</th>', entries.map(([k, cv]) => `<tr><td class="grid-key">${esc(k)}</td>${td(renderCell(cv))}</tr>`).join(""), depth === 0);
   }
   if (!v.length) return '<span class="muted">[]</span>';
   if (typeof v[0] !== "object" || v[0] === null) return table("<th>Value</th>", v.map(val => `<tr>${td(renderCell(val))}</tr>`).join(""));
   const keys = [...new Set(v.flatMap(x => x && typeof x === "object" ? Object.keys(x) : []))];
   if (!keys.length) return '<span class="muted">[Empty Objects]</span>';
-  return table(keys.map(k => `<th>${he(k)}</th>`).join(""), v.map(row => `<tr>${keys.map(k => td(renderCell(row && typeof row === "object" ? row[k] : undefined))).join("")}</tr>`).join(""));
+  return table(keys.map(k => `<th>${esc(k)}</th>`).join(""), v.map(row => `<tr>${keys.map(k => td(renderCell(row && typeof row === "object" ? row[k] : undefined))).join("")}</tr>`).join(""));
 };
 // drag a header's right edge to resize the column
 const addColumnResizers = table => table.querySelectorAll("th").forEach(th => {
@@ -1770,7 +1772,7 @@ const ResponseView = {
       const rows = data?.message;
       if (!Array.isArray(rows)) { UI("viewChart").innerHTML = '<div class="view-empty">No chart view for this response</div>'; return }
       const maxVal = Math.max(...rows.map(x => Number(x.value) || 0)) || 1;
-      UI("viewChart").innerHTML = `<div class="chart">${rows.map(x => `<div class="chart-row"><div class="chart-head"><span class="muted">${he(x.item)}</span><b>${he(x.value)}</b></div><div class="chart-bar"><div class="chart-fill" style="width:${(Number(x.value) || 0) / maxVal * 100}%"></div></div></div>`).join("")}</div>`;
+      UI("viewChart").innerHTML = `<div class="chart">${rows.map(x => `<div class="chart-row"><div class="chart-head"><span class="muted">${esc(x.item)}</span><b>${esc(x.value)}</b></div><div class="chart-bar"><div class="chart-fill" style="width:${(Number(x.value) || 0) / maxVal * 100}%"></div></div></div>`).join("")}</div>`;
     }
   }
 };
@@ -1832,7 +1834,7 @@ const openJsonResponseModal = (title, data) => {
 const openApiCurlModal = command => {
   if (!command) return;
   const cards = { curl: formatCurlPretty(generateCurl(command)), placeholderCurl: formatCurlPretty(generateCurl(command, { placeholders: true })) };
-  const card = (title, key) => `<div class="modal-card"><div class="modal-card-header"><h4>${title}</h4><div class="card-actions"><button type="button" class="icon-btn curl-action" data-curl-dl="${key}" ${tipAttrs("Download cURL (.txt)")}>${ICON.download(14)}</button><button type="button" class="icon-btn curl-action" data-curl-copy="${key}" ${tipAttrs("Copy")}>${ICON.copy(14)}</button></div></div><div class="modal-card-body"><pre class="curl-pre">${he(cards[key])}</pre></div></div>`;
+  const card = (title, key) => `<div class="modal-card"><div class="modal-card-header"><h4>${title}</h4><div class="card-actions"><button type="button" class="icon-btn curl-action" data-curl-dl="${key}" ${tipAttrs("Download cURL (.txt)")}>${ICON.download(14)}</button><button type="button" class="icon-btn curl-action" data-curl-copy="${key}" ${tipAttrs("Copy")}>${ICON.copy(14)}</button></div></div><div class="modal-card-body"><pre class="curl-pre">${esc(cards[key])}</pre></div></div>`;
   setDetailMode("API cURL", false);
   UI("apiDetailTreeBtn").hidden = UI("apiDetailTableBtn").hidden = true;
   const box = UI("apiDetailContent");
@@ -1843,9 +1845,9 @@ const openApiCurlModal = command => {
   showModal("apiDetailModal");
 };
 const showInfoModal = (k, pattern, desc) => {
-  UI("paramInfoTitle").innerHTML = `Parameter <span class="param-key">${he(k)}</span>`;
+  UI("paramInfoTitle").innerHTML = `Parameter <span class="param-key">${esc(k)}</span>`;
   const card = (title, html) => `<div class="modal-card"><div class="modal-card-header"><h4>${title}</h4></div><div class="modal-card-body">${html}</div></div>`;
-  UI("paramInfoBody").innerHTML = `<div class="param-info">${pattern ? card("Regex Pattern", `<div class="param-regex">${he(pattern)}</div>`) : ""}${desc ? card("Description", `<div class="param-desc">${he(desc)}</div>`) : ""}${!pattern && !desc ? '<div class="param-empty">No data</div>' : ""}</div>`;
+  UI("paramInfoBody").innerHTML = `<div class="param-info">${pattern ? card("Regex Pattern", `<div class="param-regex">${esc(pattern)}</div>`) : ""}${desc ? card("Description", `<div class="param-desc">${esc(desc)}</div>`) : ""}${!pattern && !desc ? '<div class="param-empty">No data</div>' : ""}</div>`;
   showModal("paramInfoModal");
 };
 
@@ -1876,7 +1878,7 @@ const renderApiInfoTags = () => {
   COMMANDS.forEach(c => getPathTags(c.p).forEach(t => { counts[t] = (counts[t] || 0) + 1 }));
   const tags = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const searchVal = UI("apiInfoSearch").value;
-  UI("apiInfoTags").innerHTML = `<div class="tag-group">${tags.map(([t, count]) => `<span class="tag-filter${searchVal === t ? " active" : ""}" data-tag="${he(t)}">${he(t)}<span class="tag-filter-count">(${count})</span></span>`).join("")}</div>`;
+  UI("apiInfoTags").innerHTML = `<div class="tag-group">${tags.map(([t, count]) => `<span class="tag-filter${searchVal === t ? " active" : ""}" data-tag="${esc(t)}">${esc(t)}<span class="tag-filter-count">(${count})</span></span>`).join("")}</div>`;
 };
 // size the catalog to its longest path; CSS reads these variables
 // the card is as wide as the table's content (the longest path and each column's widest value), measured once on the full list so it does not change while searching;
@@ -1917,7 +1919,7 @@ const renderApiInfoTable = () => {
   UI("apiInfoCount").textContent = UI("apiInfoSearch").value.trim() ? `${indexes.length} of ${COMMANDS.length} APIs` : `${COMMANDS.length} APIs`;
   const rows = orderedIndexes(indexes).map(i => {
     const c = COMMANDS[i];
-    return `<tr data-i="${i}"><td class="col-id">${c.id ?? "—"}</td><td class="col-method"><span class="method-badge ${c.m.toLowerCase()}">${c.m}</span></td><td class="col-path" title="${he(c.p)}">${he(c.p)}</td><td class="col-access"><span class="access access-${c.kind}">${he(c.access)}</span></td><td class="col-rate"${c.rateTip ? ` ${tipAttrs(c.rateTip)}` : ""}>${he(c.rate)}</td><td class="col-cache"${c.cacheTip ? ` ${tipAttrs(c.cacheTip)}` : ""}>${he(c.cache)}</td><td class="col-run" ${tipAttrs("Run")}>${ICON.play(16)}</td></tr>`;
+    return `<tr data-i="${i}"><td class="col-id">${c.id ?? "—"}</td><td class="col-method"><span class="method-badge ${c.m.toLowerCase()}">${c.m}</span></td><td class="col-path" title="${esc(c.p)}">${esc(c.p)}</td><td class="col-access"><span class="access access-${c.kind}">${esc(c.access)}</span></td><td class="col-rate"${c.rateTip ? ` ${tipAttrs(c.rateTip)}` : ""}>${esc(c.rate)}</td><td class="col-cache"${c.cacheTip ? ` ${tipAttrs(c.cacheTip)}` : ""}>${esc(c.cache)}</td><td class="col-run" ${tipAttrs("Run")}>${ICON.play(16)}</td></tr>`;
   }).join("");
   UI("apiInfoTbl").innerHTML = `<thead><tr><th class="col-id" ${tipAttrs("Route id in config_api (also the permission id)")}>ID</th><th class="col-method">Method</th><th class="col-path">Path</th><th class="col-access" ${tipAttrs("What config_api checks before the route runs")}>Access</th><th class="col-rate" ${tipAttrs("Requests allowed per time window, per caller")}>Rate limit</th><th class="col-cache" ${tipAttrs("How long a response is reused")}>Cache</th><th class="col-run">Run</th></tr></thead><tbody>${rows}</tbody>`;
   applyMasterTableLayout();
@@ -2025,7 +2027,7 @@ function preparePreviewApi(index) {
 /* ==== runner form rows ==== */
 const SECTIONS = [["addH", "hSec", "hCont"], ["addQ", "qSec", "qCont"], ["addF", "fSec", "fCont"], ["addJ", "jSec", "jCont"], ["addU", "uSec", "uCont"]];
 const JSON_TYPES = ["str", "int", "float", "bool", "list", "object", "null"];
-const enumSelect = (enumData, value) => `<select class="row-val" data-enum="${enumData}"><option value="">-- select --</option>${JSON.parse(decodeURIComponent(enumData)).map(opt => `<option value="${he(opt)}"${String(value) === String(opt) ? " selected" : ""}>${he(opt)}</option>`).join("")}</select>`;
+const enumSelect = (enumData, value) => `<select class="row-val" data-enum="${enumData}"><option value="">-- select --</option>${JSON.parse(decodeURIComponent(enumData)).map(opt => `<option value="${esc(opt)}"${String(value) === String(opt) ? " selected" : ""}>${esc(opt)}</option>`).join("")}</select>`;
 const bindClear = r => {
   const inp = r.querySelector(".row-val"), btn = r.querySelector(".clear-input-btn");
   if (!btn || !inp) return;
@@ -2047,9 +2049,9 @@ const valHtml = (ct, v, t, e) => {
   let input;
   if (hasEnum) {
     const enumData = encodeURIComponent(JSON.stringify(e));
-    input = v && !e.map(String).includes(String(v)) ? `<input type="text" class="row-val" value="${he(v)}" data-enum="${enumData}">` : enumSelect(enumData, v);
+    input = v && !e.map(String).includes(String(v)) ? `<input type="text" class="row-val" value="${esc(v)}" data-enum="${enumData}">` : enumSelect(enumData, v);
   } else if (t === "file") input = '<input type="file" class="row-val" multiple>';
-  else input = `<input type="text" class="row-val" value="${he(v)}">`;
+  else input = `<input type="text" class="row-val" value="${esc(v)}">`;
   const wrapper = `<div class="input-wrapper">${input}${hasEnum ? `<button type="button" class="toggle-mode-btn" ${tipAttrs("Switch between the list and a custom value")}>${ICON.edit(12)}</button>` : ""}<button type="button" class="clear-input-btn" ${tipAttrs("Clear value")}>×</button></div>`;
   if (ct.id === "jCont") return wrapper + `<select class="json-type-selector" aria-label="Value type">${JSON_TYPES.map(x => `<option value="${x}"${t === x ? " selected" : ""}>${x}</option>`).join("")}</select>`;
   if (ct.id === "fCont") return wrapper + `<select class="form-type-selector json-type-selector" aria-label="Field type"><option value="string"${t !== "file" ? " selected" : ""}>Text</option><option value="file"${t === "file" ? " selected" : ""}>File</option></select>`;
@@ -2058,10 +2060,10 @@ const valHtml = (ct, v, t, e) => {
 const mkRow = (ct, k = "", v = "", t = "string", e = null, pattern = null, isFixed = false, isReq = false, desc = null) => {
   const r = d.createElement("div");
   r.className = "input-row";
-  const info = (pattern || desc) ? `<span class="info-icon-btn" data-key="${he(k)}" data-regex="${he(pattern || "")}" data-desc="${he(desc || "")}" ${tipAttrs("Parameter details")}>${ICON.info(13)}</span>` : "";
+  const info = (pattern || desc) ? `<span class="info-icon-btn" data-key="${esc(k)}" data-regex="${esc(pattern || "")}" data-desc="${esc(desc || "")}" ${tipAttrs("Parameter details")}>${ICON.info(13)}</span>` : "";
   const key = isReq
-    ? `<div class="row-key-fixed"><span class="req-star">*</span>${he(k)}${info}</div><input type="hidden" class="row-key" value="${he(k)}">`
-    : `<div class="row-key-box"><input type="text" class="row-key" value="${he(k)}"${isFixed ? ' readonly tabindex="-1"' : ""}>${info ? `<div class="row-info">${info}</div>` : ""}</div>`;
+    ? `<div class="row-key-fixed"><span class="req-star">*</span>${esc(k)}${info}</div><input type="hidden" class="row-key" value="${esc(k)}">`
+    : `<div class="row-key-box"><input type="text" class="row-key" value="${esc(k)}"${isFixed ? ' readonly tabindex="-1"' : ""}>${info ? `<div class="row-info">${info}</div>` : ""}</div>`;
   r.innerHTML = `${key}${valHtml(ct, v, t, e)}<button type="button" class="remove-btn" ${tipAttrs(isReq ? "Required parameter" : "Delete row")}${isReq ? " disabled" : ""}>${ICON.trash(16)}</button>`;
   if (!isReq) r.querySelector(".remove-btn").onclick = () => r.remove();
   bindClear(r);
@@ -2097,7 +2099,7 @@ const resetRunner = command => {
   UI("runnerAdhocBanner").hidden = !command?._adhoc;
   UI("runnerResetBtn").disabled = true;
 };
-const renderRunnerEndpoint = command => `<div class="endpoint"><span class="method-badge ${command.m.toLowerCase()}">${command.m}</span><span class="endpoint-path">${he(command.p)}</span>${command.m === "WS" || command._adhoc ? "" : `<button type="button" class="endpoint-curl-btn" ${tipAttrs("View cURL")}>${ICON.curl(14)}</button>`}<button type="button" class="copy-endpoint-btn" data-copy="${he(command.p)}" ${tipAttrs("Copy path")}>${ICON.copy(14)}</button></div>`;
+const renderRunnerEndpoint = command => `<div class="endpoint"><span class="method-badge ${command.m.toLowerCase()}">${command.m}</span><span class="endpoint-path">${esc(command.p)}</span>${command.m === "WS" || command._adhoc ? "" : `<button type="button" class="endpoint-curl-btn" ${tipAttrs("View cURL")}>${ICON.curl(14)}</button>`}<button type="button" class="copy-endpoint-btn" data-copy="${esc(command.p)}" ${tipAttrs("Copy path")}>${ICON.copy(14)}</button></div>`;
 const load = i => {
   preparePreviewApi(i);
   resetRunner(i === null ? null : COMMANDS[i]);
@@ -2221,7 +2223,7 @@ const executeCurrentApi = async () => {
 let ws = null;
 const wsLog = (msg, type = "info") => {
   const box = UI("wsLogs");
-  box.insertAdjacentHTML("beforeend", `<div class="ws-line"><span class="ws-time">[${new Date().toLocaleTimeString()}]</span> <span class="ws-${type}">${he(msg)}</span></div>`);
+  box.insertAdjacentHTML("beforeend", `<div class="ws-line"><span class="ws-time">[${new Date().toLocaleTimeString()}]</span> <span class="ws-${type}">${esc(msg)}</span></div>`);
   box.scrollTop = box.scrollHeight;
 };
 const setWsButton = connected => {
@@ -2543,7 +2545,7 @@ const setupEventListeners = () => {
     if (typeSel) {    // a JSON row set to bool gets the true/false list, and back to text otherwise
       const row = typeSel.closest(".input-row"), input = row.querySelector(".row-val"), isBool = typeSel.value === "bool", boolData = encodeURIComponent(JSON.stringify(BOOL_ENUM));
       if (isBool && input.tagName !== "SELECT") input.outerHTML = enumSelect(boolData, String(input.value).toLowerCase());
-      else if (!isBool && input.tagName === "SELECT" && input.dataset.enum === boolData) input.outerHTML = `<input type="text" class="row-val" value="${he(input.value)}">`;
+      else if (!isBool && input.tagName === "SELECT" && input.dataset.enum === boolData) input.outerHTML = `<input type="text" class="row-val" value="${esc(input.value)}">`;
       else return;
       bindClear(row);
       syncParams();
@@ -2632,7 +2634,7 @@ async function init() {
   } catch (err) {
     updateAppLoader(100, "Error");
     console.error("Failed to load API info", err);
-    UI("apiInfoTbl").innerHTML = `<tbody><tr><td colspan="7" class="table-message error">Failed to load API info: ${he(err.message)}. Reload the page to try again.</td></tr></tbody>`;
+    UI("apiInfoTbl").innerHTML = `<tbody><tr><td colspan="7" class="table-message error">Failed to load API info: ${esc(err.message)}. Reload the page to try again.</td></tr></tbody>`;
     UI("apiInfoTbl").closest(".master-table-wrap").classList.add("ready");
     load(null);
   }

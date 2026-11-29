@@ -5,7 +5,7 @@ import orjson
 from fastapi import Request
 
 # function
-def func_query_bool_parse(value: Any, default: bool = False) -> bool:
+def func_query_bool_parse(*, value: Any, default: bool = False) -> bool:
     """Parse a query-string boolean, retaining legacy 1/0 compatibility."""
     if value is None: return default
     if isinstance(value, bool): return value
@@ -32,7 +32,7 @@ async def func_request_param_read(*, request: Request, mode: str, param_specs: l
         if not isinstance(value, bool): raise Exception(f"{name} must be bool")
     params_dict = {}
     if mode == "query":
-        params_dict = {k: v for k, v in request.query_params.items() if k not in ("is_disable_cache", "is_background")}    # middleware flags, never route params
+        params_dict = {k: v for k, v in request.query_params.items() if k not in ("is_disable_cache", "is_background", "connection")}    # the middleware's params (connection: the database, checked against is_connection_param), never route params
     elif mode == "form":
         form_data = await request.form()
         request.state.form_list = [*getattr(request.state, "form_list", []), form_data]    # upload temp files, closed by func_request_form_close
@@ -74,7 +74,7 @@ async def func_request_param_read(*, request: Request, mode: str, param_specs: l
         if isinstance(v, str):
             v = v.strip()
             if not v: return []
-            if v.startswith("[") or v.startswith("{"):
+            if v.startswith(("[", "{")):
                 parsed = orjson.loads(v)
                 return parsed if isinstance(parsed, list) else [parsed]
             return [x.strip() for x in v.split(",") if x.strip()]

@@ -30,7 +30,7 @@ async def func_lifespan(app: FastAPI):
         start_journey = time.perf_counter()
         app.state.runtime_background_tasks = set()
         app.state.runtime_message_socket = {}
-        app.state.runtime_error_count = {"log_api_write": 0, "buffer_flush": 0, "buffer_dropped": 0, "background_task": 0, "cleanup": 0, "schedule": 0}
+        app.state.runtime_error_count = {"log_api_write": 0, "buffer_flush": 0, "buffer_dropped": 0, "background_task": 0, "cleanup": 0, "schedule": 0, "mark_read": 0, "webhook_deliver": 0}
         cache_api_response = {}
         cache_api_response_bytes = {"total": 0}    # stored size of cache_api_response, kept as entries come and go
         cache_ratelimiter = {}
@@ -133,6 +133,7 @@ def middleware(asgi_app):
             if detail is not None: app_state.func_middleware_log_detail_send(message=message, detail=detail)
             if message["type"] == "http.response.start":
                 sent["status"], sent["is_started"] = message["status"], True
+                if capture is not None: sent["media_type"] = next((v.decode("latin-1") for k, v in message.get("headers", []) if k.lower() == b"content-type"), None)    # cached with the body
                 message["headers"] = [*app_state.func_middleware_security_headers(headers=message.get("headers", [])), (b"x-request-id", request.state.request_id.encode())]
                 if api_cfg.get("cache"): message["headers"].append((b"vary", b"accept-encoding"))    # a cache hit may be sent gzipped, so shared caches must key on it
             elif message["type"] == "http.response.body" and capture is not None: capture.append(message.get("body", b""))
@@ -164,8 +165,8 @@ def middleware(asgi_app):
             user_row_read = app_state.func_middleware_user_row_reader(client_postgres=app_state.client_postgres_dict.get("master"), user_dict=request.state.user)    # one users query per request, whichever checks need it
             await app_state.func_middleware_check_role(user_dict=request.state.user, user_check_role=user_check_role, client_postgres=app_state.client_postgres_dict.get("master"), client_redis=app_state.client_redis_dict.get("user_state"), cache_users_role=app_state.cache_users_role, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
             await app_state.func_middleware_check_permission(user_dict=request.state.user, user_check_permission=user_check_permission, api_id=api_cfg.get("id"), user_row_read=user_row_read)
-            await app_state.func_middleware_check_user_deleted(user_dict=request.state.user, user_check_deleted=user_check_deleted, client_postgres=app_state.client_postgres_dict.get("master"), client_redis=app_state.client_redis_dict.get("user_state"), cache_users_deleted=app_state.cache_users_deleted, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
-            await app_state.func_middleware_check_user_deactivated(user_dict=request.state.user, user_check_deactivated=user_check_deactivated, client_postgres=app_state.client_postgres_dict.get("master"), client_redis=app_state.client_redis_dict.get("user_state"), cache_users_deactivated=app_state.cache_users_deactivated, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
+            await app_state.func_middleware_check_user_status(user_dict=request.state.user, user_check=user_check_deleted, column="deleted_at", client_postgres=app_state.client_postgres_dict.get("master"), client_redis=app_state.client_redis_dict.get("user_state"), cache_users=app_state.cache_users_deleted, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
+            await app_state.func_middleware_check_user_status(user_dict=request.state.user, user_check=user_check_deactivated, column="deactivated_at", client_postgres=app_state.client_postgres_dict.get("master"), client_redis=app_state.client_redis_dict.get("user_state"), cache_users=app_state.cache_users_deactivated, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
             await app_state.func_middleware_check_ratelimiter(client_redis=app_state.client_redis_dict.get("ratelimiter"), rate_limit=rate_limit, url_path=path, identifier=request.state.user.get("id") if request.state.user else app_state.func_middleware_client_ip(request=request), cache_ratelimiter=app_state.cache_ratelimiter)
             # postgres select
             request.state.client_postgres, request.state.cache_postgres_schema = app_state.func_middleware_postgres_select(client_postgres_dict=app_state.client_postgres_dict, cache_postgres_schema_dict=app_state.cache_postgres_schema_dict, is_connection_param=is_connection_param, connection=request.query_params.get("connection"))
@@ -177,16 +178,16 @@ def middleware(asgi_app):
             if response:
                 response_type = "cache_hit"
                 await response(scope, receive, send_wrapped)
-            elif app_state.func_query_bool_parse(query_params.get("is_background"), default=False):
+            elif app_state.func_query_bool_parse(value=query_params.get("is_background"), default=False):
                 response_type = "background"
                 response = await app_state.func_middleware_api_background(scope=scope, body_bytes=await request.body())
                 await response(scope, receive, send_wrapped)
             else:
                 # copy the body only for routes with cache on; others (CSV exports) stream straight through
-                capture = [] if cache and not app_state.func_query_bool_parse(query_params.get("is_disable_cache"), default=False) else None
+                capture = [] if cache and not app_state.func_query_bool_parse(value=query_params.get("is_disable_cache"), default=False) else None
                 await asgi_app(scope, receive, send_wrapped)
                 if capture is not None and sent["status"] == 200:
-                    await app_state.func_middleware_api_cache(mode="set", path=path, query_params=query_params, response=Response(content=b"".join(capture), status_code=200), cache=cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, cache_api_response_bytes=app_state.cache_api_response_bytes, config_api_cache_inmemory_max_kb=app_state.config_api_cache_inmemory_max_kb)
+                    await app_state.func_middleware_api_cache(mode="set", path=path, query_params=query_params, response=Response(content=b"".join(capture), status_code=200, media_type=sent.get("media_type")), cache=cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, cache_api_response_bytes=app_state.cache_api_response_bytes, config_api_cache_inmemory_max_kb=app_state.config_api_cache_inmemory_max_kb)
                     response_type = "cache_set"
         # error
         except Exception as e:
@@ -205,15 +206,15 @@ app.add_middleware(middleware)
 app.state.func_app_gzip_add(app=app)
 
 # cors
-app.state.func_app_cors_add(app=app, allow_origins=app.state.config_cors_allow_origins, allow_origin_regex=app.state.config_cors_allow_origin_regex, allow_methods=app.state.config_cors_allow_methods, allow_headers=app.state.config_cors_allow_headers, expose_headers=app.state.config_cors_expose_headers, allow_credentials=app.state.config_cors_allow_credentials)
+app.state.func_app_cors_add(app=app, allow_origins=app.state.config_cors_allow_origins, allow_origin_regex=app.state.config_cors_allow_origin_regex, allow_methods=app.state.config_cors_allow_methods, allow_headers=app.state.config_cors_allow_headers, expose_headers=app.state.config_cors_expose_headers, allow_credentials=app.state.config_is_cors_allow_credentials)
 
 # main
 if __name__ == "__main__":
     workers = app.state.config_uvicorn_workers
     host = "0.0.0.0"  # noqa: S104 - a server (and its container) must accept connections on every interface
-    if workers == 1: uvicorn.run(app, host=host, port=int(os.environ.get("PORT", 8000)), access_log=app.state.config_is_uvicorn_access_log, timeout_keep_alive=app.state.config_uvicorn_timeout_keep_alive_sec)
+    if workers == 1: uvicorn.run(app, host=host, port=int(os.environ.get("PORT", "8000")), access_log=app.state.config_is_uvicorn_access_log, timeout_keep_alive=app.state.config_uvicorn_timeout_keep_alive_sec)
     else:
         # check config once here: uvicorn restarts workers that fail startup, so a bad config would loop instead of exiting
         app.state.func_check(app=app)
         function.func_structure_init(is_tmp_reset=app.state.config_is_tmp_reset)
-        uvicorn.run("main:app", host=host, port=int(os.environ.get("PORT", 8000)), workers=workers, app_dir=os.path.dirname(os.path.abspath(__file__)), access_log=app.state.config_is_uvicorn_access_log, timeout_keep_alive=app.state.config_uvicorn_timeout_keep_alive_sec)
+        uvicorn.run("main:app", host=host, port=int(os.environ.get("PORT", "8000")), workers=workers, app_dir=os.path.dirname(os.path.abspath(__file__)), access_log=app.state.config_is_uvicorn_access_log, timeout_keep_alive=app.state.config_uvicorn_timeout_keep_alive_sec)

@@ -43,7 +43,7 @@ class PgwebEditTests(unittest.TestCase):
         """The row as the Rows view received it (same JSON encoding the page sees)."""
         import orjson
         from function.pgweb import func_pgweb_orjson_dumps
-        page = orjson.loads(func_pgweb_orjson_dumps(self.run_on_pool(lambda pool: func_pgweb_rows(pool=pool, table="item", limit=50))))
+        page = orjson.loads(func_pgweb_orjson_dumps(payload=self.run_on_pool(lambda pool: func_pgweb_rows(pool=pool, table="item", limit=50))))
         return dict(zip(page["cols"], next(row for row in page["rows"] if row[0] == row_id), strict=True))
 
     def edit(self, **kwargs):

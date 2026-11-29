@@ -57,7 +57,7 @@ class SchemaCheckTests(unittest.TestCase):
         self.assertEqual(func_postgres_log_database(schemas={"master": MASTER}), "master")
         with self.assertRaisesRegex(Exception, r"config_is_log_api is on but no config_postgres_schema_<name> has log_api"):
             self.check(config_postgres_schema_master=without)
-        with self.assertRaisesRegex(Exception, r"log_api is in config_postgres_schema_master and config_postgres_schema_telemetry: keep it in one"):
+        with self.assertRaisesRegex(Exception, r"log_api is in config_postgres_schema_master and config_postgres_schema_telemetry: keep Atom's log_api in master only"):
             self.check(config_postgres_schema_telemetry=telemetry)
         self.check(config_is_log_api=False, config_postgres_schema_master=without)    # logging off: no rule
 

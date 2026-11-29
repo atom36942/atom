@@ -209,6 +209,12 @@ dialog.dlg .choices button{display:inline-flex;align-items:center;justify-conten
 dialog.dlg .choices button:hover:not(:disabled){background:transparent;color:var(--text);border-color:transparent}
 dialog.dlg .choices button[aria-checked="true"]{background:var(--card);border-color:var(--line-strong);color:var(--brand-ink)}
 .choices svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* scrollbars: slim and always there, so a list that scrolls says so; faint at rest, clearer under the pointer, darkest while dragged (WebKit/Blink styles only: scrollbar-width / scrollbar-color would bring back the hidden overlay bar) */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(var(--hl),.1);border-radius:3px}
+:hover::-webkit-scrollbar-thumb{background:rgba(var(--hl),.28)}
+::-webkit-scrollbar-thumb:active{background:rgba(var(--hl),.4)}
 /* ==== end atom page: look ==== */
 .wrap{max-width:1100px;margin:0 auto;padding:32px 20px 48px}
 header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
@@ -230,6 +236,7 @@ h1{margin:0;font-size:22px;font-weight:700}
 .card-head h2{margin:0;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
 .card-head .side{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
 .card-scroll{overflow:auto;max-height:440px}
+.card-scroll th{position:sticky;top:0;z-index:1;background:var(--card)}    /* column heads stay while the rows scroll, in every table card */
 table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 th{position:sticky;top:0;z-index:1;padding:calc(var(--cell-y) + 1px) 16px;text-align:left;font-size:12px;font-weight:600;color:var(--text);background:var(--card);border-bottom:1px solid var(--line-strong);white-space:nowrap}
 td{padding:var(--cell-y) 16px;border-bottom:1px solid var(--line);white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
@@ -275,6 +282,10 @@ tr[data-go]:hover .link,.tile[data-go]:hover .link{text-decoration-thickness:2px
 .metrics-actions ol{margin:0 0 10px;padding-left:20px;line-height:1.6}
 /* ==== layout: two balanced columns (one on a phone); a stack is several cards in one column ==== */
 .two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px;align-items:start}
+.two.even>.card{height:260px;display:flex;flex-direction:column}    /* a pair kept one height (Users created beside Roles): the chart grows into it, a long table scrolls inside under its fixed title */
+.two.even>.card>.card-head{flex:none}
+.two.even>.card>.card-scroll{flex:1;min-height:0;overflow-y:auto}
+.two.even>.card>.chart{flex:1;height:auto}
 .two>*{min-width:0}
 .two>.card,.stack>.card{margin-bottom:0}
 .stack{display:flex;flex-direction:column;gap:18px}
@@ -291,7 +302,7 @@ tr[data-go]:hover .link,.tile[data-go]:hover .link{text-decoration-thickness:2px
 .seg button:first-child{border-left:0}
 .seg button[aria-pressed="true"]{background:rgba(var(--hl),.08);color:var(--text)}
 .seg button:hover:not(:disabled){background:rgba(var(--hl),.05);color:var(--text)}
-.chart{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}    /* more bars than fit: scroll sideways, the card keeps its width (opens at the latest) */
+.chart{overflow-x:auto;overflow-y:hidden}    /* more bars than fit: scroll sideways, the card keeps its width (opens at the latest) */
 .chart .col{flex:1 0 26px}
 .chart.dense .col{flex-basis:12px}
 .chart .v{flex:none;margin-bottom:2px;font-size:10px;line-height:12px;color:var(--muted);text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums;overflow:visible}
@@ -886,7 +897,7 @@ const Page = (() => {
 // localStorage "monitor" = {v, token, user, info, synced_at} (the account block) plus this page's choices: tab, hours
 const TABS = ["users", "log_api", "database", "memory", "app"];
 const $ = id => document.getElementById(id);
-const he = v => Page.esc(v);
+const esc = v => Page.esc(v);
 const readStore = () => Page.read();
 const writeStore = changes => Page.save(changes);
 const api = (path, options) => Page.api(path, options);
@@ -911,28 +922,29 @@ const formatDuration = sec => {
 const formatNumber = n => n == null ? "—" : Number(n).toLocaleString();
 const formatMs = n => n == null ? "—" : `${Number(n).toLocaleString()} ms`;
 const formatTime = value => value ? new Date(typeof value === "number" ? value * 1000 : value).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
+const formatClock = sec => new Date(sec * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });    // a Unix time as 14:05
 const formatPct = (part, total) => total ? `${(part / total * 100).toFixed(1)}%` : "—";
 
 /* ==== building blocks ==== */
 // a card: its title in the grey band, anything on the band's right (side), then its body
-const card = (title, body, side = "") => `<section class="card"><div class="card-head"><h2>${he(title)}</h2>${side ? `<div class="side">${side}</div>` : ""}</div>${body}</section>`;
+const card = (title, body, side = "") => `<section class="card"><div class="card-head"><h2>${esc(title)}</h2>${side ? `<div class="side">${side}</div>` : ""}</div>${body}</section>`;
 // a key metric: label, value, one line of detail; status (ok, watch, bad, info) colours its edge and names it top right (word, or scale: the three states with this one filled); go: the users it opens
 const STATUS_WORD = { ok: "OK", watch: "Watch", bad: "High", info: "Info" };
-const tile = ({ label, value, detail = "", status = "", word = "", scale = "", go = "" }) => `<div class="tile${status ? ` ${status}` : ""}"${go ? ` data-go="${he(go)}" role="button" tabindex="0"` : ""}>`
-  + `<div class="top"><span class="l">${he(label)}</span>${scale || (status ? `<span class="st ${status}">${he(word || STATUS_WORD[status])}</span>` : "")}</div>`
-  + `<span class="n" title="${he(value)}">${go ? `<span class="link">${he(value)}</span>` : he(value)}</span><span class="d" title="${he(detail)}">${he(detail)}</span></div>`;
+const tile = ({ label, value, detail = "", status = "", word = "", scale = "", go = "" }) => `<div class="tile${status ? ` ${status}` : ""}"${go ? ` data-go="${esc(go)}" role="button" tabindex="0"` : ""}>`
+  + `<div class="top"><span class="l">${esc(label)}</span>${scale || (status ? `<span class="st ${status}">${esc(word || STATUS_WORD[status])}</span>` : "")}</div>`
+  + `<span class="n" title="${esc(value)}">${go ? `<span class="link">${esc(value)}</span>` : esc(value)}</span><span class="d" title="${esc(detail)}">${esc(detail)}</span></div>`;
 const metrics = (list, after = "", title = "Key metrics") => card(title, `<div class="tiles" style="--cols:${list.length <= 6 ? list.length : Math.ceil(list.length / 2)}">${list.join("")}</div>${after}`);
-// the one table: cols [label, cell(row) → html (the cell escapes server values with he()), class]; go(row): what a click on the row opens (its first value underlined);
+// the one table: cols [label, cell(row) → html (the cell escapes server values with esc()), class]; go(row): what a click on the row opens (its first value underlined);
 // row(row): extra attributes; an empty table keeps its heads and one dim row
-const table = (title, cols, list, { empty = "None", go = null, row = null, side = "" } = {}) => card(title, `<div class="card-scroll"><table><thead><tr>${cols.map(([label, , cls]) => `<th${cls ? ` class="${cls}"` : ""}>${he(label)}</th>`).join("")}</tr></thead><tbody>`
-  + (list.length ? list.map(x => { const target = go?.(x); return `<tr${target ? ` data-go="${he(target)}"` : ""}${row ? ` ${row(x)}` : ""}>${cols.map(([, cell, cls], i) => `<td${cls ? ` class="${cls}"` : ""}>${target && i === 0 ? `<span class="link">${cell(x)}</span>` : cell(x)}</td>`).join("")}</tr>` }).join("") : `<tr><td colspan="${cols.length}" class="none">${he(empty)}</td></tr>`)
+const table = (title, cols, list, { empty = "None", go = null, row = null, side = "" } = {}) => card(title, `<div class="card-scroll"><table><thead><tr>${cols.map(([label, , cls]) => `<th${cls ? ` class="${cls}"` : ""}>${esc(label)}</th>`).join("")}</tr></thead><tbody>`
+  + (list.length ? list.map(x => { const target = go?.(x); return `<tr${target ? ` data-go="${esc(target)}"` : ""}${row ? ` ${row(x)}` : ""}>${cols.map(([, cell, cls], i) => `<td${cls ? ` class="${cls}"` : ""}>${target && i === 0 ? `<span class="link">${cell(x)}</span>` : cell(x)}</td>`).join("")}</tr>` }).join("") : `<tr><td colspan="${cols.length}" class="none">${esc(empty)}</td></tr>`)
   + `</tbody></table></div>`, side);
 const shareBar = (part, total) => `<div class="bar"><span style="width:${total ? Math.min(100, part / total * 100) : 0}%"></span></div>`;
-const statusPill = code => `<span class="pill ${code >= 500 ? "bad" : code >= 400 ? "warn" : "ok"}">${he(code)}</span>`;
-const apiPath = (method, path) => `${method ? `<span class="muted">${he(method)}</span> ` : ""}<span class="mono">${he(path)}</span>`;    // an API by its path (its config_api id named), with the method when the row has one
+const statusPill = code => `<span class="pill ${code >= 500 ? "bad" : code >= 400 ? "warn" : "ok"}">${esc(code)}</span>`;
+const apiPath = (method, path) => `${method ? `<span class="muted">${esc(method)}</span> ` : ""}<span class="mono">${esc(path)}</span>`;    // an API by its path (its config_api id named), with the method when the row has one
 const LOG_OFF = "API logging is off (config_is_log_api)";
 // a user id shown with its username, filled after the table is drawn (one read for the page's ids)
-const userCell = id => id == null ? "—" : `<span data-user-name="${he(id)}" title="ID ${he(id)}">${he(id)}</span>`;
+const userCell = id => id == null ? "—" : `<span data-user-name="${esc(id)}" title="ID ${esc(id)}">${esc(id)}</span>`;
 const namesFill = async () => {
   const cells = [...$("view").querySelectorAll("[data-user-name]")], ids = [...new Set(cells.map(c => Number(c.dataset.userName)).filter(Number.isInteger))];
   if (!ids.length) return;
@@ -962,14 +974,14 @@ const namesFill = async () => {
 })();
 const shortNumber = n => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n);    // a bar's own label: 1.2k, 3M
 const BAR = 0.8;    // the tallest bar takes 80% of the chart, leaving room for its number on top
-const chartCol = (label, value) => `class="col" data-label="${he(label)}" data-value="${he(value)}" aria-label="${he(`${label}: ${value}`)}"`;
-const chartCard = (title, bars, axis, side = "") => card(title, bars ? `<div class="chart${(bars.match(/class="col"/g) || []).length > 40 ? " dense" : ""}">${bars}</div><div class="axis">${axis.map(a => `<span>${he(a)}</span>`).join("")}</div>` : `<div class="chart-empty">No data yet</div>`, side);
+const chartCol = (label, value) => `class="col" data-label="${esc(label)}" data-value="${esc(value)}" aria-label="${esc(`${label}: ${value}`)}"`;
+const chartCard = (title, bars, axis, side = "") => card(title, bars ? `<div class="chart${(bars.match(/class="col"/g) || []).length > 40 ? " dense" : ""}">${bars}</div><div class="axis">${axis.map(a => `<span>${esc(a)}</span>`).join("")}</div>` : `<div class="chart-empty">No data yet</div>`, side);
 
 /* ==== view: users ==== */
 // users of master by role and by API permission; every figure opens its users
 const roleLabels = () => readStore().info?.int_mapping?.master?.users?.role || {};
 const renderUsers = r => {
-  const roleCols = [["Role", x => he(x.role), "key"], ["Name", x => he(x.label || "—")], ["Users", x => formatNumber(x.users), "num"], ["Active", x => formatNumber(x.active), "num"]];
+  const roleCols = [["Role", x => esc(x.role), "key"], ["Name", x => esc(x.label || "—")], ["Users", x => formatNumber(x.users), "num"], ["Active", x => formatNumber(x.active), "num"]];
   if (!r.is_enabled) return table("Roles", roleCols, [], { empty: "No master database" });
   const t = r.totals;
   return metrics([
@@ -980,8 +992,8 @@ const renderUsers = r => {
     tile({ label: "New", value: formatNumber(t.new), detail: "last 30 days", go: "users:new" }),
     tile({ label: "Last active", value: formatNumber(t.seen), detail: "within 24 hours", go: "users:seen" }),
   ])
-  + `<div class="two">${createdChart(r)}${table("Roles", roleCols, r.roles, { go: x => `role:${x.role}` })}</div>`
-  + `${table("API permissions", [["ID", x => he(x.id), "key"], ["API", x => x.path ? `<span class="mono">${he(x.path)}</span>` : "—"], ["Users", x => formatNumber(x.users), "num"]], r.permissions, { go: x => x.users ? `permission:${x.id}` : "" })}`;
+  + `<div class="two even">${createdChart(r)}${table("Roles", roleCols, r.roles, { go: x => `role:${x.role}` })}</div>`
+  + `${table("API permissions", [["ID", x => esc(x.id), "key"], ["API", x => x.path ? `<span class="mono">${esc(x.path)}</span>` : "—"], ["Users", x => formatNumber(x.users), "num"]], r.permissions, { go: x => x.users ? `permission:${x.id}` : "" })}`;
 };
 // users created per day, week or month: the same chart and Day / Week / Month tabs as Log API
 const createdChart = r => {
@@ -1020,8 +1032,8 @@ const filterText = filter => {
 };
 const usersTable = rows => {
   const labels = roleLabels();
-  const permissions = u => { const ids = Array.isArray(u.permissions) ? u.permissions : []; return ids.length ? `<button type="button" class="permissions-open" data-user="${he(u.id)}" data-permissions="${he(ids.join(","))}" aria-label="Show permissions" data-tip="Show permissions">✓</button>` : '<span class="permissions-none" data-tip="No permissions">✗</span>' };
-  const cols = [["ID", u => he(u.id), "key"], ["Username", u => he(u.username || "—")], ["Role", u => he(labels[u.role] ? `${u.role} (${labels[u.role]})` : u.role)], ["Permissions", permissions], ["Created", u => he(formatTime(u.created_at))], ["Last active", u => he(formatTime(u.last_active_at))]];
+  const permissions = u => { const ids = Array.isArray(u.permissions) ? u.permissions : []; return ids.length ? `<button type="button" class="permissions-open" data-user="${esc(u.id)}" data-permissions="${esc(ids.join(","))}" aria-label="Show permissions" data-tip="Show permissions">✓</button>` : '<span class="permissions-none" data-tip="No permissions">✗</span>' };
+  const cols = [["ID", u => esc(u.id), "key"], ["Username", u => esc(u.username || "—")], ["Role", u => esc(labels[u.role] ? `${u.role} (${labels[u.role]})` : u.role)], ["Permissions", permissions], ["Created", u => esc(formatTime(u.created_at))], ["Last active", u => esc(formatTime(u.last_active_at))]];
   return `<table><thead><tr>${cols.map(([label, , cls]) => `<th${cls ? ` class="${cls}"` : ""}>${label}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map(u => `<tr>${cols.map(([, cell, cls]) => `<td${cls ? ` class="${cls}"` : ""}>${cell(u)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${cols.length}" class="none">None</td></tr>`}</tbody></table>`;
 };
 let listToken = 0;
@@ -1060,23 +1072,23 @@ const renderLogApi = r => {
   const t = r.totals, e = r.errors, failed = t.errors_4xx + t.errors_5xx, peak = Math.max(1, ...r.timeline.map(b => b.requests)), statusTotal = r.statuses.reduce((sum, s) => sum + s.requests, 0);
   const label = b => bucketLabel(r.unit, b.bucket);
   const bars = r.timeline.map(b => `<div ${chartCol(bucketName(r.unit, b.bucket), `${formatNumber(b.requests)} requests, ${formatNumber(b.errors)} failed${b.avg_ms == null ? "" : `, avg ${formatMs(b.avg_ms)}`}`)}><span class="v">${shortNumber(b.requests)}</span><div class="err" style="height:${b.errors / peak * 100 * BAR}%"></div><div class="ok" style="height:${(b.requests - b.errors) / peak * 100 * BAR}%"></div></div>`).join("");
-  const errorCols = [["API", g => apiPath(g.method, g.path)], ["Status", g => statusPill(g.status_code)], ["Count", g => formatNumber(g.requests), "num"], ["Last seen", g => he(formatTime(g.last_at))]];
+  const errorCols = [["API", g => apiPath(g.method, g.path)], ["Status", g => statusPill(g.status_code)], ["Count", g => formatNumber(g.requests), "num"], ["Last seen", g => esc(formatTime(g.last_at))]];
   return metrics([
     tile({ label: "Requests", value: formatNumber(t.requests), detail: `${(t.requests / 24).toFixed(1)} per hour` }),
     tile({ label: "Error rate", value: formatPct(failed, t.requests), detail: `${formatNumber(t.errors_5xx)} server · ${formatNumber(t.errors_4xx)} client`, status: t.errors_5xx ? "bad" : "", word: "5xx" }),
     tile({ label: "Avg response", value: formatMs(t.avg_ms) }),
     tile({ label: "p95 response", value: formatMs(t.p95_ms) }),
     tile({ label: "Users", value: formatNumber(t.users), detail: "signed in" }),
-  ], "", "Key metrics · last 24 hours")
+  ], "", `Key metrics · last 24 hours · ${r.database || "master"} database`)    // the log's database said once: config_postgres_db_log_api, master by default
   // every card is the last 24 hours, the timeline the last 7 days by day (what the log keeps); two cards per row: the timeline beside the status codes, methods beside the most active users, busiest beside slowest; failing APIs and the latest failures need the full width
   + `<div class="two">${chartCard("Requests over time", r.timeline.length ? bars : "", [r.timeline.length ? label(r.timeline[0]) : "", "", r.timeline.length ? label(r.timeline[r.timeline.length - 1]) : ""])}`
   + `${table("Status codes", [["Status", s => statusPill(s.status_code)], ["Requests", s => formatNumber(s.requests), "num"], ["Share", s => shareBar(s.requests, statusTotal), "share"]], r.statuses)}</div>`
-  + `<div class="two">${table("Methods", [["Method", m => he(m.method || "—")], ["Requests", m => formatNumber(m.requests), "num"], ["Share", m => shareBar(m.requests, statusTotal), "share"]], r.methods)}`
-  + `${table("Most active users", [["User", u => userCell(u.user_id)], ["Requests", u => formatNumber(u.requests), "num"], ["Failed", u => formatNumber(u.errors), "num"], ["Last seen", u => he(formatTime(u.last_at))]], r.users)}</div>`
+  + `<div class="two">${table("Methods", [["Method", m => esc(m.method || "—")], ["Requests", m => formatNumber(m.requests), "num"], ["Share", m => shareBar(m.requests, statusTotal), "share"]], r.methods)}`
+  + `${table("Most active users", [["User", u => userCell(u.user_id)], ["Requests", u => formatNumber(u.requests), "num"], ["Failed", u => formatNumber(u.errors), "num"], ["Last seen", u => esc(formatTime(u.last_at))]], r.users)}</div>`
   + `<div class="two">${table("Busiest APIs", [...API_COLS, ["Failed", x => formatNumber(x.errors), "num"], ["Avg", x => formatMs(x.avg_ms), "num"], ["p95", x => formatMs(x.p95_ms), "num"]], r.paths)}`
   + `${table("Slowest APIs", [...API_COLS, ["Avg", x => formatMs(x.avg_ms), "num"], ["p95", x => formatMs(x.p95_ms), "num"], ["Max", x => formatMs(x.max_ms), "num"]], r.slowest)}</div>`
   + table("Failing APIs", errorCols, e.groups)
-  + table("Latest failed requests", [["Time", x => he(formatTime(x.created_at))], ["API", x => apiPath(x.method, x.path)], ["Status", x => statusPill(x.status_code)], ["User", x => userCell(x.user_id)], ["Time taken", x => formatMs(x.response_time_ms), "num"], ["Error", x => he(x.error || "—"), "wrap-text muted"]], e.latest);
+  + table("Latest failed requests", [["Time", x => esc(formatTime(x.created_at))], ["API", x => apiPath(x.method, x.path)], ["Status", x => statusPill(x.status_code)], ["User", x => userCell(x.user_id)], ["Time taken", x => formatMs(x.response_time_ms), "num"], ["Error", x => esc(x.error || "—"), "wrap-text muted"]], e.latest);
 };
 
 /* ==== view: database ==== */
@@ -1084,28 +1096,27 @@ const renderLogApi = r => {
 const UPGRADE_STATUS = { ok: "ok", watch: "watch", upgrade: "bad", unknown: "info" }, UPGRADE_WORD = { ok: "OK", watch: "Watch", upgrade: "Upgrade", unknown: "Info" };
 let upgradeRequest = "";
 const renderDatabase = r => {
-  const pools = table("Connection pools", [["Connection", p => `${he(p.name)}${p.is_log_api ? ' <span class="pill">log_api</span>' : ""}`], ["Open", p => formatNumber(p.size), "num"], ["In use", p => formatNumber(p.size - p.idle), "num"], ["Idle", p => formatNumber(p.idle), "num"], ["Max", p => formatNumber(p.max), "num"], ["Use", p => shareBar(p.size - p.idle, p.max), "share"]], r.pools);
-  if (!r.is_enabled) return pools;
+  const pool = r.pools[0];    // this app's one pool to this database: a card, not a one-row table
+  if (!r.is_enabled) return table("Key metrics", [["Database", () => esc(r.connection)]], [], { empty: "No database" });
   const i = r.info, u = r.upgrade, slow = r.slow_queries;
   upgradeRequest = u.request || "";
   const signals = u.signals.map(g => {
     if (g.name === "Data size") return { ...g, value: formatGB(i.size_bytes) };    // this database, in GB
+    if (g.name === "Connections") return { ...g, detail: pool ? `app pool ${formatNumber(pool.size - pool.idle)} of ${formatNumber(pool.max)}` : "" };    // one card: the server's connections of its limit, this app's pool in use of its own max under it
     if (g.name === "Memory" && g.value !== "—") return { ...g, detail: "from RAM, aim 99%" };
     const wal = /^(.+?) of (max_wal_size)$/.exec(g.value || "");
     return wal ? { ...g, value: wal[1], detail: `of ${wal[2]}${g.detail ? ` · ${g.detail}` : ""}` } : g;    // the number alone on the value line
   });
   const main = signals.find(g => g.name === "Memory"), order = main ? [main, ...signals.filter(g => g !== main)] : signals;
   const scale = g => `<span class="scale">${["ok", "watch", "upgrade"].map(k => `<span class="${UPGRADE_STATUS[k]}${k === g.status ? " on" : ""}">${UPGRADE_WORD[k]}</span>`).join("")}</span>`;
-  const actions = u.actions.length ? `<div class="metrics-actions"><ol>${u.actions.map(a => `<li>${he(a)}</li>`).join("")}</ol><button type="button" class="primary" data-copy-request>Copy request for DevOps</button></div>` : "";
+  const actions = u.actions.length ? `<div class="metrics-actions"><ol>${u.actions.map(a => `<li>${esc(a)}</li>`).join("")}</ol><button type="button" class="primary" data-copy-request>Copy request for DevOps</button></div>` : "";
   return metrics([
     ...order.map(g => tile({ label: g.name, value: g.value, detail: g.detail, status: UPGRADE_STATUS[g.status] || "info", word: UPGRADE_WORD[g.status], scale: g === main ? scale(g) : "" })),
     tile({ label: "Waiting locks", value: formatNumber(i.locks_waiting), status: i.locks_waiting ? "watch" : "ok" }),
-    tile({ label: "PostgreSQL", value: String(i.version).split(" ")[0] }),
   ], actions)
-  + `<div class="two">${pools}${table("Connections", [["State", s => he(s.state)], ["Connections", s => formatNumber(s.connections), "num"]], r.states)}</div>`
-  + table("Queries over 5 s", [["User", q => he(q.user_name)], ["PID", q => he(q.pid), "num"], ["State", q => he(q.state)], ["Waiting on", q => he(q.wait_event_type || "—")], ["Running", q => formatDuration(q.running_sec), "num"], ["Query", q => he(q.query), "mono wrap-text"]], r.long_queries)
-  + table("Biggest tables", [["Table", t => he(t.name)], ["Rows", t => formatNumber(t.rows), "num"], ["Dead rows", t => `<span${t.dead_rows > t.rows * 0.2 && t.dead_rows > 1000 ? ' class="bad"' : ""}>${formatNumber(t.dead_rows)}</span>`, "num"], ["Size", t => formatMB(t.size_bytes), "num"], ["Seq scans", t => formatNumber(t.seq_scan), "num"], ["Index scans", t => formatNumber(t.idx_scan), "num"], ["Vacuumed", t => he(formatTime(t.vacuumed_at))]], r.tables)
-  + table("Most expensive statements", [["Calls", q => formatNumber(q.calls), "num"], ["Total", q => formatMs(Math.round(q.total_ms)), "num"], ["Mean", q => formatMs(q.mean_ms), "num"], ["Share", q => `${he(q.share_pct)}%`, "num"], ["Query", q => he(q.query), "mono wrap-text"]], slow.is_enabled ? slow.query_list : [], { empty: slow.is_enabled ? "None" : slow.help || "pg_stat_statements is not enabled" });
+  + table("Queries over 5 s", [["User", q => esc(q.user_name)], ["PID", q => esc(q.pid), "num"], ["State", q => esc(q.state)], ["Waiting on", q => esc(q.wait_event_type || "—")], ["Running", q => formatDuration(q.running_sec), "num"], ["Query", q => esc(q.query), "mono wrap-text"]], r.long_queries)
+  + table("Biggest tables", [["Table", t => esc(t.name)], ["Rows", t => formatNumber(t.rows), "num"], ["Dead rows", t => `<span${t.dead_rows > t.rows * 0.2 && t.dead_rows > 1000 ? ' class="bad"' : ""}>${formatNumber(t.dead_rows)}</span>`, "num"], ["Size", t => formatMB(t.size_bytes), "num"], ["Seq scans", t => formatNumber(t.seq_scan), "num"], ["Index scans", t => formatNumber(t.idx_scan), "num"], ["Vacuumed", t => esc(formatTime(t.vacuumed_at))]], r.tables)
+  + table("Most expensive statements", [["Calls", q => formatNumber(q.calls), "num"], ["Total", q => formatMs(Math.round(q.total_ms)), "num"], ["Mean", q => formatMs(q.mean_ms), "num"], ["Share", q => `${esc(q.share_pct)}%`, "num"], ["Query", q => esc(q.query), "mono wrap-text"]], slow.is_enabled ? slow.query_list : [], { empty: slow.is_enabled ? "None" : slow.help || "pg_stat_statements is not enabled" });
 };
 
 /* ==== view: memory ==== */
@@ -1118,13 +1129,12 @@ const ramChart = history => {
   for (let i = 0; i < history.length; i += size) { const slot = history.slice(i, i + size); bars.push([slot[0][0], Math.max(...slot.map(p => p[1]))]) }
   const peak = Math.max(...bars.map(b => b[1])), low = Math.min(...bars.map(b => b[1]));
   const base = Math.max(0, low - (peak - low) * 0.25 - 1), height = rss => (rss - base) / (peak - base) * 100;    // the lowest bar stays visible
-  const time = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return chartCard("RAM over time", bars.map(([t, rss]) => `<div ${chartCol(time(t), formatBytes(rss))}><span class="v">${formatBytes(rss)}</span><div class="ok" style="height:${height(rss) * BAR}%"></div></div>`).join(""), [time(history[0][0]), "", time(history[history.length - 1][0])]);
+  return chartCard("RAM over time", bars.map(([t, rss]) => `<div ${chartCol(formatClock(t), formatBytes(rss))}><span class="v">${formatBytes(rss)}</span><div class="ok" style="height:${height(rss) * BAR}%"></div></div>`).join(""), [formatClock(history[0][0]), "", formatClock(history[history.length - 1][0])]);
 };
 const codePill = source => `<span class="pill${source === "package" ? "" : " ok"}">${source === "project" ? "Project" : source === "atom" ? "Atom" : "Package"}</span>`;    // whose code: Atom's, the project's, or an installed package / Python
 const renderMemory = r => {
   const p = r.process, sys = r.system, trace = r.trace, stateTotal = r.app_state.reduce((sum, item) => sum + item.bytes, 0), uncollectable = r.objects.gc.reduce((sum, g) => sum + g.uncollectable, 0);
-  const traceSide = trace.is_tracing ? `<span>${he(formatBytes(trace.traced_bytes))} · until ${he(new Date(trace.stops_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span><button type="button" class="small danger" data-trace="stop">Stop</button>` : `<button type="button" class="small primary" data-trace="start">Start (5 min)</button>`;
+  const traceSide = trace.is_tracing ? `<span>${esc(formatBytes(trace.traced_bytes))} · until ${esc(formatClock(trace.stops_at))}</span><button type="button" class="small danger" data-trace="stop">Stop</button>` : `<button type="button" class="small primary" data-trace="start">Start (5 min)</button>`;
   return metrics([
     tile({ label: "Process RAM", value: formatBytes(p.rss_bytes), detail: `peak ${formatBytes(p.peak_rss_bytes)}` }),
     tile({ label: "Machine memory", value: `${sys.used_percent}%`, detail: `${formatBytes(sys.available_bytes)} free of ${formatBytes(sys.total_bytes)}`, status: sys.used_percent >= 90 ? "bad" : sys.used_percent >= 75 ? "watch" : "ok" }),
@@ -1132,19 +1142,18 @@ const renderMemory = r => {
     tile({ label: "CPU time", value: `${(p.cpu_user_sec + p.cpu_system_sec).toFixed(1)} s`, detail: `user ${p.cpu_user_sec} s · system ${p.cpu_system_sec} s` }),
     tile({ label: "Python objects", value: formatNumber(r.objects.tracked), detail: uncollectable ? `${formatNumber(uncollectable)} never freed` : "", status: uncollectable ? "bad" : "" }),
   ])
-  + ramChart(r.history || [])
-  + table("App in-memory data", [["Name", x => `<span class="mono">${he(x.name)}</span>`], ["Kind", x => `<span class="pill ${KIND_CLASS[x.kind] ?? ""}">${he(x.kind)}</span>`], ["Type", x => he(x.type), "muted"], ["Entries", x => formatNumber(x.entries), "num"], ["Size", x => `${x.is_partial ? "≥ " : ""}${formatBytes(x.bytes)}`, "num"], ["Share", x => shareBar(x.bytes, stateTotal), "share"]], r.app_state)
-  + `<div class="two">${table("Object types", [["Type", o => `<span class="mono">${he(o.type)}</span>`], ["Count", o => formatNumber(o.count), "num"], ["Size", o => formatBytes(o.bytes), "num"]], r.objects.top)}`
-  + `${table("Allocation tracing", [["File", t => `<span class="mono" title="${he(t.file)}">${he(t.file)}</span>`, "file"], ["Code", t => codePill(t.source)], ["Line", t => he(t.line), "num"], ["Size", t => formatBytes(t.bytes), "num"]], trace.is_tracing ? trace.top : [], { empty: trace.is_tracing ? "None" : "Off", side: traceSide })}</div>`;
+  + `<div class="two even">${ramChart(r.history || [])}${table("Object types", [["Type", o => `<span class="mono">${esc(o.type)}</span>`], ["Count", o => formatNumber(o.count), "num"], ["Size", o => formatBytes(o.bytes), "num"]], r.objects.top)}</div>`    // RAM over time beside the object types, one height; the wider tables below
+  + table("App in-memory data", [["Name", x => `<span class="mono">${esc(x.name)}</span>`], ["Kind", x => `<span class="pill ${KIND_CLASS[x.kind] ?? ""}">${esc(x.kind)}</span>`], ["Type", x => esc(x.type), "muted"], ["Entries", x => formatNumber(x.entries), "num"], ["Size", x => `${x.is_partial ? "≥ " : ""}${formatBytes(x.bytes)}`, "num"], ["Share", x => shareBar(x.bytes, stateTotal), "share"]], r.app_state)
+  + table("Allocation tracing", [["File", t => `<span class="mono" title="${esc(t.file)}">${esc(t.file)}</span>`, "file"], ["Code", t => codePill(t.source)], ["Line", t => esc(t.line), "num"], ["Size", t => formatBytes(t.bytes), "num"]], trace.is_tracing ? trace.top : [], { empty: trace.is_tracing ? "None" : "Off", side: traceSide });
 };
 
 /* ==== view: app ==== */
 // what this server runs, the work this worker does outside requests (tasks, buffers, queues) and every Redis
 const renderApp = r => {
   const s = r.server, b = r.background, queues = b.queues, statusClass = { running: "ok", off: "", cancelled: "warn", finished: "warn", failed: "bad" };
-  const showValue = v => v === null ? `<span class="muted">null</span>` : typeof v === "boolean" ? `<span class="pill ${v ? "ok" : ""}">${v}</span>` : v === "set" ? `<span class="pill ok">set</span>` : v === "not set" ? `<span class="pill">not set</span>` : `<span class="mono">${he(typeof v === "object" ? JSON.stringify(v) : v)}</span>`;
+  const showValue = v => v === null ? `<span class="muted">null</span>` : typeof v === "boolean" ? `<span class="pill ${v ? "ok" : ""}">${v}</span>` : v === "set" ? `<span class="pill ok">set</span>` : v === "not set" ? `<span class="pill">not set</span>` : `<span class="mono">${esc(typeof v === "object" ? JSON.stringify(v) : v)}</span>`;
   const where = x => `${x.is_tls ? "rediss" : "redis"}://${x.host}${x.port ? `:${x.port}` : ""}/${x.db}`;
-  const redis = (get, ok = true) => x => x.status !== "ok" ? (ok ? `<span class="bad" title="${he(x.error)}">${he(x.error)}</span>` : "—") : get(x);    // one that cannot be reached shows its error once
+  const redis = (get, ok = true) => x => x.status !== "ok" ? (ok ? `<span class="bad" title="${esc(x.error)}">${esc(x.error)}</span>` : "—") : get(x);    // one that cannot be reached shows its error once
   return metrics([
     tile({ label: "Atom", value: s.atom_version || "—", detail: `Python ${s.python}` }),
     tile({ label: "Mode", value: s.is_prod ? "Production" : "Development", detail: s.is_read_only ? "read only" : "" }),
@@ -1153,15 +1162,15 @@ const renderApp = r => {
     tile({ label: "Background tasks", value: formatNumber(b.background_tasks_running), detail: "running" }),
     tile({ label: "Websockets", value: formatNumber(b.websockets), detail: "open" }),
   ])
-  + `<div class="two"><div class="stack">${table("Periodic tasks", [["Task", t => he(t.name)], ["Status", t => `<span class="pill ${statusClass[t.status] ?? ""}">${he(t.status)}</span>`]], b.tasks)}`
-  + `${table("Error counters", [["Counter", e => `<span class="mono">${he(e.name)}</span>`], ["Count", e => `<span${e.count ? ' class="bad"' : ""}>${formatNumber(e.count)}</span>`, "num"]], b.errors)}</div>`
-  + `${table("Clients", [["Client", c => `<span class="mono">${he(c.name)}</span>${c.detail ? ` <span class="muted">(${he(c.detail)})</span>` : ""}`], ["Status", c => `<span class="pill ${c.is_on ? "ok" : ""}">${c.is_on ? "on" : "off"}</span>`]], r.clients)}</div>`
-  + table("Write buffers", [["Buffer", x => he(x.buffer)], ["Database", x => `<span class="mono">${he(x.connection)}</span>`], ["Table", x => `<span class="mono">${he(x.table)}</span>`], ["Rows", x => formatNumber(x.rows), "num"], [b.buffer_rows_max ? `Of ${formatNumber(b.buffer_rows_max)}` : "Of limit", x => shareBar(x.rows, b.buffer_rows_max), "share"]], b.buffers)
-  + table("Queues", [["Task", q => `<span class="mono">${he(q.task)}</span>`], ["Consumer", q => q.is_consumer ? '<span class="pill ok">running</span>' : `<span class="pill${q.waiting ? " bad" : ""}">none</span>`], ["Waiting", q => formatNumber(q.waiting), "num"], ["Running", q => formatNumber(q.running), "num"], ["Failed", q => `<span${q.failed ? ' class="bad"' : ""}>${formatNumber(q.failed)}</span>`, "num"]], queues.tasks, { empty: queues.is_enabled ? "None" : "No queue Redis" })
-  + table("Redis", [["Redis", x => he(x.name)], ["Status", x => `<span class="pill ${x.status === "ok" ? "ok" : "bad"}">${he(x.status)}</span>`], ["Address", x => `<span class="mono" title="${he(where(x))}">${he(where(x))}</span>`], ["Ping", redis(x => formatMs(x.ping_ms)), "num"],
+  + `<div class="two"><div class="stack">${table("Periodic tasks", [["Task", t => esc(t.name)], ["Status", t => `<span class="pill ${statusClass[t.status] ?? ""}">${esc(t.status)}</span>`]], b.tasks)}`
+  + `${table("Error counters", [["Counter", e => `<span class="mono">${esc(e.name)}</span>`], ["Count", e => `<span${e.count ? ' class="bad"' : ""}>${formatNumber(e.count)}</span>`, "num"]], b.errors)}</div>`
+  + `${table("Clients", [["Client", c => `<span class="mono">${esc(c.name)}</span>${c.detail ? ` <span class="muted">(${esc(c.detail)})</span>` : ""}`], ["Status", c => `<span class="pill ${c.is_on ? "ok" : ""}">${c.is_on ? "on" : "off"}</span>`]], r.clients)}</div>`
+  + table("Write buffers", [["Buffer", x => esc(x.buffer)], ["Database", x => `<span class="mono">${esc(x.connection)}</span>`], ["Table", x => `<span class="mono">${esc(x.table)}</span>`], ["Rows", x => formatNumber(x.rows), "num"], [b.buffer_rows_max ? `Of ${formatNumber(b.buffer_rows_max)}` : "Of limit", x => shareBar(x.rows, b.buffer_rows_max), "share"]], b.buffers)
+  + table("Queues", [["Task", q => `<span class="mono">${esc(q.task)}</span>`], ["Consumer", q => q.is_consumer ? '<span class="pill ok">running</span>' : `<span class="pill${q.waiting ? " bad" : ""}">none</span>`], ["Waiting", q => formatNumber(q.waiting), "num"], ["Running", q => formatNumber(q.running), "num"], ["Failed", q => `<span${q.failed ? ' class="bad"' : ""}>${formatNumber(q.failed)}</span>`, "num"]], queues.tasks, { empty: queues.is_enabled ? "None" : "No queue Redis" })
+  + table("Redis", [["Redis", x => esc(x.name)], ["Status", x => `<span class="pill ${x.status === "ok" ? "ok" : "bad"}">${esc(x.status)}</span>`], ["Address", x => `<span class="mono" title="${esc(where(x))}">${esc(where(x))}</span>`], ["Ping", redis(x => formatMs(x.ping_ms)), "num"],
     ["Memory", redis(x => `${formatBytes(x.used_memory_bytes)}${x.max_memory_bytes ? ` / ${formatBytes(x.max_memory_bytes)}` : ""}`, false), "num"], ["Keys", redis(x => formatNumber(x.keys), false), "num"], ["Hit ratio", redis(x => x.hit_ratio_pct == null ? "—" : `${x.hit_ratio_pct}%`, false), "num"],
-    ["Ops/s", redis(x => formatNumber(x.ops_per_sec), false), "num"], ["Clients", redis(x => formatNumber(x.clients), false), "num"], ["Evicted", redis(x => formatNumber(x.evicted_keys), false), "num"], ["Version", redis(x => he(x.version || "—"), false)]], r.redis.connections)
-  + table("Settings", [["Name", c => `<span class="mono">${he(c.name)}</span>`], ["Value", c => showValue(c.value), "wrap-text"]], r.config, { row: c => `data-name="${he(c.name)}"`, side: `<input class="search" type="search" placeholder="Filter settings" aria-label="Filter settings" data-filter>` });
+    ["Ops/s", redis(x => formatNumber(x.ops_per_sec), false), "num"], ["Clients", redis(x => formatNumber(x.clients), false), "num"], ["Evicted", redis(x => formatNumber(x.evicted_keys), false), "num"], ["Version", redis(x => esc(x.version || "—"), false)]], r.redis.connections)
+  + table("Settings", [["Name", c => `<span class="mono">${esc(c.name)}</span>`], ["Value", c => showValue(c.value), "wrap-text"]], r.config, { row: c => `data-name="${esc(c.name)}"`, side: `<input class="search" type="search" placeholder="Search" aria-label="Filter settings" data-filter>` });
 };
 
 /* ==== loading and boot ==== */

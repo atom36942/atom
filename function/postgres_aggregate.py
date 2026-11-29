@@ -7,6 +7,7 @@ from .middleware import func_api_error
 from .postgres_page import func_page_after_next
 from .postgres_page import func_page_after_where
 from .postgres_page import func_page_keys
+from .postgres_page import func_page_limit
 from .postgres_page import func_page_offset
 from .postgres_page import func_page_order_sql
 
@@ -14,8 +15,7 @@ from .postgres_page import func_page_order_sql
 async def func_postgres_table_column_groupby_read(*, app_state: State, client_postgres: asyncpg.Pool | None, cache_postgres_schema: dict, table: str, col: Any, limit: int, after: Any = None, page: int | None = None, agg: str = "count", agg_col: str = "*", order: str = "count desc", filter: list = None, read_blocked: list | None = None) -> dict:
     """Rows per value of one or more columns with an aggregate (count, sum, avg, min, max): {"obj_list", "after"}, one page after the cursor (func_page_keys over the result columns, the group columns as tie-breakers), never OFFSET."""
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
-    if limit < 1: raise Exception("query limit must be greater than 0")
-    if app_state.config_sql_read_limit_max and limit > app_state.config_sql_read_limit_max: raise Exception(f"query limit {limit} exceeds maximum allowed: {app_state.config_sql_read_limit_max}")
+    func_page_limit(limit=limit, max_limit=app_state.config_sql_read_limit_max)
     if table not in cache_postgres_schema: raise Exception(f"table '{table}' not found")
     cols = [col] if isinstance(col, str) else list(col or [])
     if not cols: raise Exception("at least one column must be specified")
@@ -71,8 +71,7 @@ async def func_postgres_table_column_groupby_read(*, app_state: State, client_po
 async def func_postgres_table_column_distinct_read(*, app_state: State, client_postgres: asyncpg.Pool | None, cache_postgres_schema: dict, table: str, col: str, limit: int, after: Any = None, page: int | None = None, order: str = "item asc", filter: list = None, read_blocked: list | None = None) -> dict:
     """The distinct values of one column (each element of an array column): {"item_list", "after"}, one page after the cursor, never OFFSET."""
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
-    if limit < 1: raise Exception("query limit must be greater than 0")
-    if app_state.config_sql_read_limit_max and limit > app_state.config_sql_read_limit_max: raise Exception(f"query limit {limit} exceeds maximum allowed: {app_state.config_sql_read_limit_max}")
+    func_page_limit(limit=limit, max_limit=app_state.config_sql_read_limit_max)
     if table not in cache_postgres_schema: raise Exception(f"table '{table}' not found")
     blocked = ["password"] if read_blocked is None else read_blocked    # Atom's routes pass the table's read_blocked for their group (func_object_access)
     blocked_cols = set(blocked or []) | {"password"}

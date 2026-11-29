@@ -1,5 +1,6 @@
 """The inmemory API response cache stays under config_api_cache_inmemory_max_kb per worker: over it, the oldest entries are dropped."""
 import asyncio
+import gzip
 import os
 import unittest
 
@@ -61,6 +62,22 @@ class ApiCacheCapTests(unittest.TestCase):
         self.set(cache, "/small", 500)
         self.set(cache, "/huge", 5000)
         self.assertEqual(cache, {})
+
+    def test_a_hit_keeps_the_routes_media_type_inmemory_and_in_redis(self):
+        class FakeRedis:
+            def __init__(self): self.store = {}
+            async def setex(self, key, ttl, value): self.store[key] = value
+            async def get(self, key): return self.store.get(key)
+        for mode in ("inmemory", "redis"):
+            cache, redis, cfg = {}, FakeRedis(), {**CACHE, "mode": mode}
+            for path, media_type, expected in (("/csv", "text/csv", "text/csv; charset=utf-8"), ("/json", "application/json", "application/json"), ("/plain", None, "application/json")):
+                with self.subTest(mode=mode, path=path):
+                    run = lambda path=path, cfg=cfg, redis=redis, cache=cache, **kw: asyncio.run(func_middleware_api_cache(path=path, query_params={}, cache=cfg, client_redis=redis, cache_api_response=cache, **kw))
+                    run(mode="set", response=Response(content=b"a,b\n1,2\n", media_type=media_type))
+                    for is_gzip in (False, True):
+                        hit = run(mode="get", is_gzip_accepted=is_gzip)
+                        self.assertEqual((hit.headers["content-type"], hit.headers["x-cache"]), (expected, "hit"))
+                        self.assertEqual(gzip.decompress(hit.body) if is_gzip else hit.body, b"a,b\n1,2\n")
 
 
 if __name__ == "__main__":

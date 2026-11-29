@@ -409,3 +409,23 @@ class StartupCheckTableIdTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LogDatabaseTests(unittest.TestCase):
+    def test_config_postgres_db_log_api_moves_log_api_and_its_control_entries(self):
+        from function import func_postgres_schema_dict
+        log_table = {"column": [{"name": "id", "datatype": "bigint"}]}
+        master = {"table": {"users": {}, "log_api": log_table}, "control": {"my_read": ["test", "log_api"], "admin_read": ["*"], "row_update_disabled": ["log_api"], "retention_day": {"otp": 1, "log_api": 7}}}
+        same = func_postgres_schema_dict(values={"config_postgres_schema_master": master})    # default "master": nothing moves
+        self.assertIn("log_api", same["master"]["table"])
+        schemas = func_postgres_schema_dict(values={"config_postgres_schema_master": master, "config_postgres_db_log_api": "xyz", "config_postgres_schema_xyz": {"table": {"report": {}}}})
+        self.assertEqual(list(schemas), ["master", "xyz"])
+        self.assertNotIn("log_api", schemas["master"]["table"])
+        self.assertEqual(schemas["master"]["control"], {"my_read": ["test"], "admin_read": ["*"], "row_update_disabled": [], "retention_day": {"otp": 1}})
+        self.assertEqual(schemas["xyz"]["table"], {"report": {}, "log_api": log_table})
+        self.assertEqual(schemas["xyz"]["control"], {"my_read": ["log_api"], "admin_read": ["log_api"], "row_update_disabled": ["log_api"], "retention_day": {"log_api": 7}})
+
+    def test_a_log_database_without_its_url_stops_startup(self):
+        with self.assertRaisesRegex(Exception, "config_postgres_db_log_api is xyz: no database named xyz"):
+            from function import func_check_postgres_schema
+            func_check_postgres_schema(app_state=SimpleNamespace(config_postgres_schema_master=config.config_postgres_schema_master, config_postgres_url_dict={"master": "postgresql://x"}, config_postgres_db_log_api="xyz"))

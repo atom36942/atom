@@ -17,12 +17,12 @@ POST /my/object-create?table=message
 The sender ID is automatically stamped from the authenticated session token.
 
 ### Inbox View (`GET /my/message-inbox`):
-Returns the **latest message per conversation** (one row per conversation partner), ordered by newest activity:
+Returns the **latest message per conversation** (one row per pair of users), ordered by newest activity. Both reads skip soft-deleted messages (`deleted_at` set) and are refused (403) when `message` is not in `control.my_read`:
 - Query parameters: `mode` (`"all"`, `"unread"`, `"read"`), `order` (default `id desc`), `limit`, `after` (or `page` to jump). Returns `{"obj_list", "after"}`; send `after` for the next page ([Paging](crud.md#paging)).
 
 ### Conversation Thread (`GET /my/message-thread?user_id=42`):
 Fetches the back-and-forth conversation with another participant, newest first (`order`, `limit`, `after` as in [Paging](crud.md#paging): each `after` gives the messages before the oldest one shown):
-- Automatically marks incoming unread messages as read (`read_at = now()`).
+- Automatically marks incoming unread messages as read (`read_at = now()`), in the database the request reads (`?connection=`).
 
 ### Deleting Messages:
 A delete removes the row, so the message is gone for both users.

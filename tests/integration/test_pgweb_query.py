@@ -16,10 +16,10 @@ from tests.integration.support import requires_postgres
 
 class PgwebSelectBodyTests(unittest.TestCase):
     def test_reads_rows_or_not(self):
-        self.assertEqual(func_pgweb_select_body(" select 1 ;; "), "select 1")
-        self.assertEqual(func_pgweb_select_body("-- note\n/* x */ (SELECT 1) UNION (SELECT 2)"), "-- note\n/* x */ (SELECT 1) UNION (SELECT 2)")
-        for sql in ("WITH a AS (SELECT 1) SELECT * FROM a", "VALUES (1)", "TABLE item", "select\n1"): self.assertIsNotNone(func_pgweb_select_body(sql), sql)
-        for sql in ("UPDATE item SET n = 1", "EXPLAIN SELECT 1", "SHOW search_path", "tablex", "selected", ""): self.assertIsNone(func_pgweb_select_body(sql), sql)
+        self.assertEqual(func_pgweb_select_body(sql=" select 1 ;; "), "select 1")
+        self.assertEqual(func_pgweb_select_body(sql="-- note\n/* x */ (SELECT 1) UNION (SELECT 2)"), "-- note\n/* x */ (SELECT 1) UNION (SELECT 2)")
+        for sql in ("WITH a AS (SELECT 1) SELECT * FROM a", "VALUES (1)", "TABLE item", "select\n1"): self.assertIsNotNone(func_pgweb_select_body(sql=sql), sql)
+        for sql in ("UPDATE item SET n = 1", "EXPLAIN SELECT 1", "SHOW search_path", "tablex", "selected", ""): self.assertIsNone(func_pgweb_select_body(sql=sql), sql)
 
 
 @requires_postgres

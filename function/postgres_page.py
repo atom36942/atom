@@ -4,6 +4,12 @@ from typing import Any
 from .middleware import func_api_error
 
 # function
+def func_page_limit(*, limit: int, max_limit: int) -> int:
+    """The page size of a list, checked: more than 0, at most max_limit (config_sql_read_limit_max; 0 or None is no maximum)."""
+    if limit < 1: raise Exception("query limit must be greater than 0")
+    if max_limit and limit > max_limit: raise Exception(f"query limit {limit} exceeds maximum allowed: {max_limit}")
+    return limit
+
 def func_page_keys(*, order: str, columns: dict, default: str = "id desc", alias: str = "") -> list:
     """The page keys of a list: order ("col [asc|desc] [nulls first|last], ...", checked against columns {name: {"datatype", "is_nullable"}}) as
     [{"name", "sql", "desc", "nulls", "type", "nullable"}], with id added last (in the direction of the last key) when the order omits it,

@@ -37,59 +37,6 @@ config_users_role_label = {1: "Admin"}
 config_is_user_delete = False
 config_api_global_user_check_deleted = "token"
 config_api_global_user_check_deactivated = "token"
-
-# cors
-config_cors_allow_origins = []
-config_cors_allow_origin_regex = None
-config_cors_allow_methods = ["*"]
-config_cors_allow_headers = ["*"]
-config_cors_expose_headers = ["*"]
-config_cors_allow_credentials = True
-
-# postgres
-config_is_postgres_schema_init = True
-config_postgres_lock_timeout_sec = 10
-config_postgres_pool_min_size = 1
-config_postgres_pool_max_size = 10
-config_postgres_query_timeout_sec = 0
-config_buffer_rows_max = 100000
-config_postgres_buffer_flush_auto_sec = 60
-
-# mssql
-config_mssql_pool_min_size = 1
-config_mssql_pool_max_size = 10
-config_mssql_pool_recycle_sec = 1800
-
-# query
-config_sql_read_limit_default = 100
-config_sql_read_limit_max = 10000
-config_page_offset_max = 10000
-config_sql_read_relation_fetch_limit_max = 100
-config_batch_item_limit = 1000
-config_query_runner_read_limit = 5000
-config_export_limit = 1000000
-
-# cache
-config_redis_cache_ttl_sec = 3600
-config_api_cache_inmemory_max_kb = 102400
-config_token_cache_max = 10000
-config_cache_row_limit_config = 1000
-config_cache_row_limit_users_role = 10000
-config_cache_row_limit_users_deactivated = 10000
-config_cache_row_limit_users_deleted = 10000
-
-# log_api
-config_is_log_api = True
-config_is_log_api_detail = False
-config_log_api_detail_max_kb = 64
-config_is_log_api_detail_mask = False
-
-# schedule
-config_schedule_timezone = "UTC"
-config_schedule_script_postgres_cleanup = "every 1h"
-config_schedule_script_postgres_backup = "off"
-
-# retention
 config_retention_day_user_soft_deleted = 30
 
 # api_key
@@ -115,6 +62,58 @@ config_oidc_provider = {}
 config_is_profile_update_last_active_at = True
 config_profile_metadata_sql = {}
 
+# cors
+config_cors_allow_origins = []
+config_cors_allow_origin_regex = None
+config_cors_allow_methods = ["*"]
+config_cors_allow_headers = ["*"]
+config_cors_expose_headers = ["*"]
+config_is_cors_allow_credentials = True
+
+# postgres
+config_is_postgres_schema_init = True
+config_postgres_lock_timeout_sec = 10
+config_postgres_pool_min_size = 1
+config_postgres_pool_max_size = 10
+config_postgres_query_timeout_sec = 0
+config_buffer_rows_max = 100000
+config_postgres_buffer_flush_auto_sec = 60
+
+# log_api
+config_is_log_api = True
+config_postgres_db_log_api = "master"
+config_is_log_api_detail = False
+config_log_api_detail_max_kb = 64
+config_is_log_api_detail_mask = False
+
+# schedule
+config_schedule_timezone = "UTC"
+config_schedule_script_postgres_cleanup = "every 1h"
+config_schedule_script_postgres_backup = "off"
+
+# query
+config_sql_read_limit_default = 100
+config_sql_read_limit_max = 10000
+config_page_offset_max = 10000
+config_sql_read_relation_fetch_limit_max = 100
+config_batch_item_limit = 1000
+config_query_runner_read_limit = 5000
+config_export_limit = 1000000
+
+# cache
+config_redis_cache_ttl_sec = 3600
+config_api_cache_inmemory_max_kb = 102400
+config_token_cache_max = 10000
+config_cache_row_limit_config = 1000
+config_cache_row_limit_users_role = 10000
+config_cache_row_limit_users_deactivated = 10000
+config_cache_row_limit_users_deleted = 10000
+
+# mssql
+config_mssql_pool_min_size = 1
+config_mssql_pool_max_size = 10
+config_mssql_pool_recycle_sec = 1800
+
 # queue
 config_queue_brokers = ["redis", "rabbitmq", "kafka", "celery"]
 config_queue_concurrency = 10
@@ -127,7 +126,7 @@ config_kafka_password = None
 config_celery_url = None
 
 # webhook
-config_webhook_is_active = False
+config_is_webhook_active = False
 config_webhook_verify_scheme = {
 "standard": {"header": "webhook-signature", "prefix": "v1,", "encoding": "base64", "signed": "{id}.{timestamp}.{body}", "id": {"header": "webhook-id"}, "timestamp": {"header": "webhook-timestamp"}, "secret_encoding": "base64"},
 "stripe": {"header": "Stripe-Signature", "key": "v1", "encoding": "hex", "signed": "{timestamp}.{body}", "timestamp": {"key": "t"}},
@@ -179,7 +178,7 @@ config_sftp_port = None
 config_sftp_username = None
 config_sftp_password = None
 config_sftp_known_hosts_path = None
-config_sftp_is_host_verify = True
+config_is_sftp_host_verify = True
 
 # monitoring
 config_sentry_dsn = None
