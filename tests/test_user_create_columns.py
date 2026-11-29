@@ -12,7 +12,8 @@ READ_ONLY = set(AUDIT_COLUMNS) | set(WRITE_BLOCKED["admin"])
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = (ROOT / "config.py").read_text()
 REFUSED_ALWAYS = {"id", "role", "username", "password", "deactivated_at"}    # role, username and password are the create params; the rest never at creation
-ALLOWED = {"name", "country", "state", "city", "email_secondary", "mobile_secondary", "address", "job_title", "about", "gender", "date_of_birth", "dashboard"}
+ALLOWED = {"name", "country", "state", "city", "email_secondary", "mobile_secondary", "address", "job_title", "about", "gender", "date_of_birth", "dashboard", "postal_code", "language", "timezone", "currency", "avatar_url", "website",
+           "x_url", "linkedin_url", "facebook_url", "instagram_url", "github_url", "youtube_url", "behance_url"}
 
 
 class UserCreateColumnsTests(unittest.TestCase):

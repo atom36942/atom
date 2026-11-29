@@ -202,9 +202,8 @@ Disabled (`None`) by default; activated automatically when connection credential
 | `config_is_uvicorn_access_log` | uvicorn's per-request console line (default `False`). Atom already records every request in `log_api`, and printing each line cost 12–31% throughput in a load test (see [performance.md](performance.md#8-uvicorn-access-log)). Set `True` to see requests in the console while debugging. Applies to `python main.py`; with `uvicorn main:app` pass `--no-access-log` yourself. |
 | `config_uvicorn_timeout_keep_alive_sec` | Seconds uvicorn keeps an idle client connection open (default `250`; uvicorn's own default is 5). Behind a load balancer or proxy it must be longer than the proxy's idle timeout (Azure App Service 240 s, nginx 75 s, AWS ALB 60 s), so the proxy never reuses a connection uvicorn has just closed, which shows up as occasional 502 errors. Lower it only when clients connect to uvicorn directly with no proxy. Applies to `python main.py`. |
 | `config_is_prod` | Boolean production-mode toggle (`True` disables debug and protects endpoints) |
-| `config_is_log_api` | API logging to `log_api` (default `True`). `False` (`config_is_log_api=false` in `.env`) turns it off: no rows are written, cleanup skips it, the Monitor's Requests and Errors tabs say logging is off and `/my/api-usage` returns 503. Only routes in `config_api` are logged; to skip some of them, set `"is_log_api": False` on them (Atom does for the pages `/` and `/page/{name}`, the health checks and `/pgweb`). |
-| `config_is_log_api_all` | Also log requests that are not a `config_api` route: static files, `/favicon.ico`, unknown paths and their 404s (default `False`, which keeps them out of `log_api`). Set `True` to see all traffic while debugging. |
-| `config_is_log_api_detail` | Also store each logged request's headers, the response headers and both bodies in `log_api` (`request_header`, `response_header`, `request_body`, `response_body`; default `False`). Only text bodies are kept, by their `Content-Type`: JSON (`application/json`, `+json`), XML (`application/xml`, `+xml`), `text/*` and `multipart/mixed`; CSV exports, event streams, forms, uploads, files and compressed bodies are only named (`[skipped: text/csv, 52311 bytes]`), never copied. `query_param` keeps every value. Secret header and query names are always masked (`Authorization`, `Cookie`, `Set-Cookie`, keys, tokens); bodies are stored as sent unless `config_is_log_api_detail_mask` is on. For debugging: rows get much larger, and bodies hold users' data; lower `log_api`'s `retention_day` while it is on (it deletes them with the rest). |
+| `config_is_log_api` | API logging to `log_api` (default `True`). `False` (`config_is_log_api=false` in `.env`) turns it off: no rows are written, cleanup skips it, the Monitor's Log API and Errors tabs say logging is off and `/my/api-usage` returns 503. Only routes in `config_api` are logged; to skip some of them, set `"is_log_api": False` on them (Atom does for the pages `/` and `/page/{name}`, the health checks and `/pgweb`). |
+| `config_is_log_api_detail` | For debugging: also store each logged request's query string, headers, the response headers and both bodies in `log_api` (`query_param`, `request_header`, `response_header`, `request_body`, `response_body`; default `False`, so a row is only codes, times and the IP). Only text bodies are kept, by their `Content-Type`: JSON (`application/json`, `+json`), XML (`application/xml`, `+xml`), `text/*` and `multipart/mixed`; CSV exports, event streams, forms, uploads, files and compressed bodies are only named (`[skipped: text/csv, 52311 bytes]`), never copied. Secret header and query names are always masked (`Authorization`, `Cookie`, `Set-Cookie`, keys, tokens); bodies are stored as sent unless `config_is_log_api_detail_mask` is on. For debugging: rows get much larger, and bodies hold users' data; lower `log_api`'s `retention_day` while it is on (it deletes them with the rest). |
 | `config_log_api_detail_max_kb` | The most kept per body with `config_is_log_api_detail` (`64`); a longer body is cut and marked with its full size. |
 | `config_is_log_api_detail_mask` | With `config_is_log_api_detail`, also mask secrets inside the bodies: JSON fields and XML elements named password, token, OTP, secret or key become `[REDACTED]` (`False`, for speed: about 2-5 ms per 64 KB body, after the reply is sent). Turn it on when the bodies carry credentials. |
 | `config_uvicorn_workers` | Server processes started by `python main.py` (default: `1`). Above `1`, every `inmemory` cache, rate limit and user check in `config_api` must switch to `redis` (user checks may also use `realtime` or `token`), and startup warns if workers x pools x `config_postgres_pool_max_size` can exceed Postgres `max_connections` |
@@ -243,7 +242,7 @@ Disabled (`None`) by default; activated automatically when connection credential
 | `config_blob_limit_upload` | Maximum files allowed per upload request (default: `100`) |
 | `config_blob_expire_sec_upload` | Presigned upload URL lifetime in seconds (`3600`) |
 | `config_blob_expire_sec_preview` | Presigned preview URL lifetime in seconds (`360000`) |
-| `config_buffer_rows_max` | Max rows pending in each in-memory buffer during an outage (`100000`, at least `1000`). When full, `mode=buffer` creates return `503 buffer full, retry later` and API-log rows drop the oldest (counted as `buffer_dropped` on the Monitor page's Background tab) |
+| `config_buffer_rows_max` | Max rows pending in each in-memory buffer during an outage (`100000`, at least `1000`). When full, `mode=buffer` creates return `503 buffer full, retry later` and API-log rows drop the oldest (counted as `buffer_dropped` on the Monitor page's App tab) |
 | `config_postgres_buffer_flush_auto_sec` | Timer interval in seconds to auto-flush write buffers (`60`) |
 | `config_postgres_buffer_flush_auto_sec_<name>` | The same for one database's buffered rows (`config_postgres_url_<name>` must exist), e.g. `2` for device data while master keeps `60` ([database.md](database.md#periodic-background-flush-loop)) |
 | `config_api_cache_inmemory_max_kb` | Largest total size, in KB, of the `inmemory` API response cache per worker, counting the stored (gzipped) bodies (`102400`, 100 MB); over it, the oldest entries are dropped and read from the route again on their next request |
@@ -280,7 +279,7 @@ Which routes may use a table is in its schema's `control` access lists ([control
 
 | Key | Usage |
 |---|---|
-| `config_queue_services` | Brokers `?queue=` accepts on `/my/object-create` and `-update` (`redis`, `rabbitmq`, `kafka`, `celery`); the Postgres queue is used from a project's own route, never by `?queue=` |
+| `config_queue_brokers` | Brokers `?broker=` accepts on `/my/object-create` and `-update` (`redis`, `rabbitmq`, `kafka`, `celery`); the Postgres queue is used from a project's own route, never by `?broker=` |
 | `config_queue_concurrency` | Jobs a consumer runs at once (default 10) |
 | `config_queue_retry_max` | Retries of a failed job before it is kept (Postgres: `status` 2 in `queue_job`; brokers: `<channel>_failed`) (default 3) |
 | `config_queue_retry_wait_sec` | Wait before the first retry, doubled each time: 2, 4, 8 s (default 2) |
@@ -301,7 +300,7 @@ Detailed breakdown of all dictionary settings in `config.py`.
 
 Per-endpoint security and execution policy table.
 
-Keys are route paths as declared. A route with path parameters (`/page/{name}`) gets its entry for every path it matches (`/page/analytics`); an exact path is looked up first. A request whose path is no route gets no entry: no checks, and it is not logged (see `config_is_log_api_all`).
+Keys are route paths as declared. A route with path parameters (`/page/{name}`) gets its entry for every path it matches (`/page/monitor`); an exact path is looked up first. A request whose path is no route gets no entry: no checks, and it is not logged (see `config_is_log_api_all`).
 
 #### Policy Fields (Nested Keys)
 
@@ -462,14 +461,15 @@ Startup refuses an unknown key, `"*"` outside the four admin lists or with other
 
 ### `config_options`
 
-Option lists set in code (gender, country, currency), exposed via `/info` for pages to show in selects and validate against.
+Option lists set in code (country, currency, language, time zone), exposed via `/info` for pages to show in selects and validate against.
 
 | Key | Values | Usage |
 |---|---|---|
-| `gender` | `["male", "female"]` | Gender options |
 | `country` | `"files/country.txt"` | 249 countries (ISO 3166), loaded from the file |
 | `country_dial_code` | `"files/country_dial_code.json"` | 244 countries with phone codes: `{"code": "IN", "name": "India", "dial_code": "+91"}` (uninhabited territories without a code are left out) |
 | `currency` | `"files/currency.json"` | 154 active ISO 4217 currencies: `{"code": "INR", "name": "Indian Rupee", "symbol": "₹"}` |
+| `language` | `"files/language.json"` | 183 ISO 639-1 languages: `{"code": "hi", "name": "Hindi"}` |
+| `timezone` | `"files/timezone.txt"` | 489 IANA time zones (`Asia/Kolkata`) and `UTC` |
 
 A value can be a list or a file path (relative to the project root, wherever the app is started from): `.txt` holds one item per line (blank lines skipped), `.json` holds a JSON list. Files load once at startup, after `config_extend.py` and `.env`, so `/info` always returns lists. A missing file, another extension, or invalid JSON stops startup. Keep project files in `files_extend/`:
 

@@ -96,11 +96,11 @@ input[type="search"]::-webkit-search-cancel-button{cursor:pointer;margin-left:6p
 #dbname>span{flex:none}
 #dbname>.db-line-host{flex:0 1 auto;min-width:0;max-width:20ch;overflow:hidden;text-overflow:ellipsis}    /* the host's first letters: the database name is the part that must show */
 #dbname:hover,#dbname:focus-visible{opacity:.95;outline:none}
-#dlg-b .db-kv{width:100%;border-collapse:separate;border-spacing:0;margin-bottom:14px;font-size:13px;border:1px solid var(--line);border-radius:6px}
+#dlg-b .db-kv{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;border:1px solid var(--line);border-radius:6px}
 #dlg-b .db-kv th{width:30%;padding:7px 10px;text-align:left;font-weight:500;color:var(--dim);border-bottom:1px solid var(--line)}
 #dlg-b .db-kv td{padding:7px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #dlg-b .db-kv tr:last-child th,#dlg-b .db-kv tr:last-child td{border-bottom:none}
-#dlg-b .db-url-row{display:flex;align-items:center;gap:8px}
+#dlg-b .db-url-row{display:flex;align-items:center;gap:8px;margin-bottom:14px}
 #dlg-b .db-url{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--dim);overflow-wrap:anywhere;user-select:all}
 
 #sidetabs{display:flex;gap:2px;margin:8px;padding:3px;background:var(--bg);border:1px solid var(--card-line);border-radius:7px;box-shadow:var(--card-shadow)}    /* a segmented control: the kinds in one track */
@@ -113,15 +113,18 @@ input[type="search"]::-webkit-search-cancel-button{cursor:pointer;margin-left:6p
 /* the sidebar as a card on the backdrop, like the grid and the row panel: the list, its count, then the search at the bottom */
 #sidecard{flex:1;min-height:0;display:flex;flex-direction:column;margin:0 8px 8px;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow);overflow:hidden}
 #sidecard:not(:has(> :not([hidden]))){display:none}    /* nothing to show before connecting */
-#side .search{flex:none;padding:6px 8px 8px;position:relative;background:var(--th-bg)}
-#side .search input{width:100%;height:30px;padding:0 28px 0 28px;border:1px solid var(--line);border-radius:5px;background:var(--bg);box-shadow:none;font-size:12px}
+#side .search{flex:none;margin:0 8px 8px;padding:0;position:relative;background:var(--bg);border:1px solid var(--card-line);border-radius:7px;box-shadow:var(--card-shadow)}    /* the search: its own card between the tabs and the list it filters */
+#side .search[hidden]{display:none}
+#side .search input{width:100%;height:34px;padding:0 30px 0 30px;border:0;border-radius:7px;background:transparent;box-shadow:none;font-size:12px}    /* the card is the box: one border, not two */
+input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;width:12px;height:12px;margin-left:6px;cursor:pointer;background:var(--err);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6 6 18' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6 6 18' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat}    /* a search box's ×: red in both themes, as on every page */
 #side .search input::-webkit-search-cancel-button{display:none}    /* our red × clears */
-#side .search input:focus{border-color:var(--sel);box-shadow:0 0 0 2px color-mix(in srgb,var(--sel) 18%,transparent)}
-.search-icon{position:absolute;left:17px;top:14px;width:14px;height:14px;color:var(--dim);pointer-events:none}
+#side .search input:focus{outline:none;box-shadow:none}
+#side .search:focus-within{border-color:var(--sel);box-shadow:0 0 0 2px color-mix(in srgb,var(--sel) 18%,transparent)}
+.search-icon{position:absolute;left:10px;top:10px;width:14px;height:14px;color:var(--dim);pointer-events:none}
 .search-icon svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#qclr{position:absolute;right:13px;top:11px;width:20px;height:20px;padding:0;line-height:17px;
-  text-align:center;border-radius:50%;font-size:16px;font-weight:700;color:var(--err);border-color:transparent;background:transparent}    /* red: plainly the way to clear the search */
-#qclr:hover:not(:disabled){background:var(--err);color:#fff;border-color:transparent}
+#qclr{position:absolute;right:7px;top:7px;display:grid;place-items:center;width:20px;height:20px;padding:0;border-radius:0;color:var(--err);border-color:transparent;background:transparent}    /* red: plainly the way to clear the search */
+#qclr svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}    /* a drawn × sits in the circle's exact centre, which a text × doesn't */
+#qclr:hover:not(:disabled){background:transparent;color:var(--err);border-color:transparent}    /* no fill on hover: just the red ×, like every page's search ×*/
 #qclr[hidden]{display:none}
 #tree{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-bottom:4px;font-size:12px;background:var(--bg);
   scrollbar-width:thin;scrollbar-color:transparent transparent;transition:scrollbar-color .2s ease}
@@ -144,14 +147,13 @@ input[type="search"]::-webkit-search-cancel-button{cursor:pointer;margin-left:6p
 .obj .obj-copy:hover{color:var(--fg);background:var(--bg)}
 .hist{height:auto;min-height:29px;padding:6px 12px;align-items:flex-start}    /* one saved query: its SQL on one line, when and how it went under it */
 .hist-main{flex:1;min-width:0;overflow:hidden}
-.hist-sql{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11.5px Menlo,Monaco,Consolas,"Courier New",monospace}
+.hist-sql{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:10.5px Menlo,Monaco,Consolas,"Courier New",monospace}    /* monospace reads larger: a size under the 12px names */
 .hist-meta{margin-top:2px;font-size:10.5px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}    /* one line with …, like the SQL above it */
 .hist-head{display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 6px 0 12px;font-size:11px;font-weight:700;color:var(--dim);border-bottom:1px solid var(--row-line)}
 .hist-head .hist-clear{width:22px;height:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:3px;background:transparent;color:var(--dim)}
 .hist-head .hist-clear:hover{color:var(--err);background:var(--bg)}
 .hist-head .hist-clear svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#sidefoot{flex:none;padding:7px 12px 0;font-size:11px;color:var(--dim);border-top:1px solid var(--card-line);background:var(--th-bg)}    /* the list's count, pinned under it, in the card's footer band with the search */
-#sidefoot[hidden] + .search{border-top:1px solid var(--card-line);padding-top:8px}
+#sidefoot{flex:none;padding:7px 12px 8px;font-size:11px;color:var(--dim);border-top:1px solid var(--card-line);background:var(--th-bg)}    /* the list's count, pinned under it as a quiet footer */
 #sidefoot[hidden]{display:none}
 .obj .obj-copy svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
@@ -181,12 +183,9 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 #moremenu button{display:block;width:100%;padding:7px 10px;border:0;text-align:left;background:transparent;white-space:nowrap}
 #moremenu button:hover,#moremenu button.on{background:var(--hl);color:var(--fg)}
 #tabs .sp{flex:1}
-#tabs > button,#tabs > #optionswrap > button{align-self:center;background:transparent;color:#fff;border-color:rgba(255,255,255,.6);
+#tabs > button{align-self:center;background:transparent;color:#fff;border-color:rgba(255,255,255,.6);
   margin-right:8px;font-size:12px;flex:none;white-space:nowrap}
-#tabs > button:hover:not(:disabled),#tabs > #optionswrap > button:hover:not(:disabled){background:#fff;color:var(--nav);border-color:#fff}
-#optionswrap{align-self:stretch;display:flex;align-items:center;gap:4px;flex:none;margin:0 6px 0 12px;
-  background:var(--nav);position:relative;z-index:2}
-#optionswrap[hidden],#optionswrap > [hidden]{display:none!important}
+#tabs > button:hover:not(:disabled){background:#fff;color:var(--nav);border-color:#fff}
 /* SQL Runner: the fixed first item of the sidebar, like Admin's Dashboard; .on while the runner is open */
 #tabs .headicon{width:30px;height:30px;padding:0;margin:0 2px;border:0;border-radius:3px;
   font-size:16px;line-height:28px;text-align:center;align-self:center;background:transparent;color:#fff}
@@ -194,13 +193,20 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 #tabs .headicon.on{background:rgba(255,255,255,.2);color:#fff}
 #tabs .headicon svg{display:block;width:17px;height:17px;margin:auto;fill:none;
   stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#tabs #readonly.off{color:#ffd0cc}
-#tabs #theme{align-self:center}
-#tabs #connbtn{align-self:center;height:26px;line-height:24px;padding:0 12px;margin:0 0 0 10px;
+#tabs #connbtn,#tabs #optmore{align-self:center;height:26px;line-height:24px;padding:0 12px;margin:0 0 0 10px;
   font-size:12px;font-weight:500;border-radius:3px;border:1px solid rgba(255,255,255,.5);
   background:transparent;color:#fff;cursor:pointer;white-space:nowrap;flex:none}
-#tabs #connbtn:hover:not(:disabled){background:#fff;color:var(--nav);border-color:#fff}    /* same look as SQL Runner */
-@media (max-width:1000px){.tab,#moretab{padding-left:10px;padding-right:10px}#optionswrap{margin-left:8px;padding-left:6px}}
+#tabs #connbtn:hover:not(:disabled),#tabs #optmore:hover:not(:disabled),#tabs #optmore[aria-expanded=true]{background:#fff;color:var(--nav);border-color:#fff}    /* same look as SQL Runner */
+#tabs #optmore::after{content:'';display:inline-block;margin-left:6px;vertical-align:2px;border:4px solid transparent;border-top-color:currentColor;border-bottom:0}
+#optmenu{position:fixed;z-index:50;min-width:150px;padding:6px;border-radius:12px;background:var(--bg);border:1px solid color-mix(in srgb,var(--fg) 14%,transparent);
+  box-shadow:0 12px 32px rgba(16,24,40,.18)}    /* the look of Atom's account menu, in PgWeb's tokens */
+:root[data-theme=dark] #optmenu{box-shadow:0 12px 32px rgba(0,0,0,.45)}
+#optmenu[hidden],#optmenu > [hidden]{display:none}
+#optmenu button{display:flex;align-items:center;gap:9px;width:100%;height:36px;padding:0 12px 0 11px;border:0;border-radius:8px;background:none;color:var(--fg);font-size:13px;text-align:left;white-space:nowrap}
+#optmenu button:hover:not(:disabled),#optmenu button:focus-visible{background:color-mix(in srgb,var(--fg) 6%,transparent);border:0;outline:none}
+#optmenu button svg{flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:1000px){.tab,#moretab{padding-left:10px;padding-right:10px}}
+@media (max-width:480px){#tabs{padding-right:6px}#tabs #connbtn,#tabs #optmore{padding:0 8px;margin-left:6px}}
 
 /* ==== the grid card: a header band like the row panel's (the table with its rows and size; pages, page size, refresh, download, filter, add), the slow-filter note, then the grid ==== */
 #gridcard,#qcard{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;margin:8px 10px 10px;background:var(--bg);
@@ -384,7 +390,6 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 .dl-choice label.dl-opt:has(input:checked){border-color:var(--sel);background:color-mix(in srgb,var(--sel) 7%,transparent)}
 .dl-opt input{margin-top:2px}
 .dl-opt-name{display:block;font-weight:600}
-.dl-opt-hint{display:block;margin-top:1px;font-size:11.5px;color:var(--dim)}
 .dl-choice.dl-sql[hidden]{display:none}
 .dl-choice label.dl-check{font-size:12.5px}
 #dlname{width:100%;height:32px;padding:4px 9px;box-sizing:border-box}
@@ -484,6 +489,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 dialog .hd{padding:13px 18px;border-bottom:1px solid var(--line);background:var(--rp-head);font-weight:600;font-size:14px;
   display:flex;align-items:center;gap:10px}
 dialog .hd .title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dialog .hd-t{flex:1;min-width:0;display:flex;align-items:center;gap:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}    /* the title (and its tools); the × closes, top right, as on every Atom page */
+dialog .dlg-x{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;margin:-4px -8px -4px 0;padding:0;border:none;background:none;color:inherit;opacity:.7;cursor:pointer}
+dialog .dlg-x:hover{opacity:1;background:var(--line);border-radius:6px}
+dialog .dlg-x svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+dialog .ft:empty{display:none}    /* a dialog with nothing to do has no footer: the × closes it */
 dialog .bd{padding:16px 18px;max-height:72vh;overflow:auto;font-size:13px;line-height:1.5}
 dialog .ft{padding:12px 18px;border-top:1px solid var(--line);background:var(--side);display:flex;gap:8px;justify-content:flex-end}
 dialog.structured{width:min(560px,calc(100vw - 32px))}
@@ -542,18 +552,25 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .dbi > section{padding:14px 16px;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* one card per section, as in the rows view */
 .dbi-msg{color:var(--dim);font-size:13px}
 .dbi-title{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
-.dbi-note{margin-left:6px;font-weight:400;letter-spacing:0;text-transform:none;opacity:.8}
-.dbi-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-.dbi-tile{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--card-line);border-radius:6px;background:var(--th-bg);cursor:pointer;transition:border-color .12s,background .12s}
-.dbi-tile:hover,.dbi-tile:focus-visible{border-color:var(--nav);background:var(--rp-head);outline:none}
-.dbi-tile.off{cursor:default;opacity:.5}
-.dbi-tile.off:hover{border-color:var(--card-line);background:var(--th-bg)}
-.dbi-tile .n{font-size:22px;font-weight:700;line-height:1.15;color:var(--fg)}
-.dbi-tile .l{font-size:12px;color:var(--dim)}
-.dbi-tile .sub{display:flex;flex-wrap:wrap;gap:2px 8px;margin-top:6px}
-.dbi-sub{height:auto;padding:0;border:0;background:transparent;font-size:11px;color:var(--dim);text-decoration:underline;text-underline-offset:2px}
-.dbi-sub:hover:not(:disabled){background:transparent;color:var(--nav)}
-.dbi-sub:disabled{text-decoration:none}
+.dbi-cards{container-type:inline-size;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;align-items:start}    /* two columns: Basic info, Constraints and Extensions on the left, Objects on the right; one column when narrow */
+.dbi-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dbi-card{background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow);overflow:hidden}
+.dbi-card .dbi-title,.dbi > section:has(> .hl-wrap) > .dbi-title{margin:0;padding:10px 14px;background:var(--th-bg);border-bottom:1px solid var(--card-line)}    /* every card's title in a grey band */
+.dbi-rows{width:100%;border-collapse:collapse;font-size:12px}
+.dbi-rows th{padding:8px 14px;text-align:left;font-weight:600;color:var(--fg);white-space:nowrap;border-bottom:1px solid var(--row-line)}
+.dbi-rows td{width:100%;max-width:0;padding:8px 14px;text-align:right;color:var(--fg);white-space:nowrap;border-bottom:1px solid var(--row-line)}    /* the value takes the rest of the row and never wraps */
+.dbi-rows td>span{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.dbi-rows td:has(>.iconbtn)>span{max-width:calc(100% - 30px)}
+.dbi-rows td .iconbtn{width:24px;height:24px;margin-left:6px;vertical-align:middle}
+.dbi-rows tr:last-child th,.dbi-rows tr:last-child td{border-bottom:0}
+@container (max-width:300px){ .dbi-rows,.dbi-rows tbody,.dbi-rows tr,.dbi-rows th,.dbi-rows td{display:block} .dbi-rows td{width:auto;max-width:none} .dbi-rows th{padding-bottom:0;border-bottom:0;white-space:normal} .dbi-rows td{text-align:left} }    /* a narrow card: each label over its value */
+/* a count that opens its list: the row lights on hover, the count underlined in the text colour (the padding keeps the underline from being clipped) */
+.dbi-rows tr.go,.dbi-obj tr.go{cursor:pointer}.dbi-rows tr.go:hover,.dbi-rows tr.go:focus-visible,.dbi-obj tr.go:focus-visible{background:var(--th-hover);outline:none}
+.dbi-rows tr.go td>span,.dbi-obj tr.go .cnt span{padding-bottom:6px;margin-bottom:-6px;color:var(--fg);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.dbi-rows tr.go:hover td>span,.dbi-obj tr.go:hover .cnt span{text-decoration-thickness:2px}
+/* a list opened from Database info: its name, then Back in red, so the way out is plain */
+#dbcat-back{border-color:var(--err);background:var(--err);color:#fff;font-weight:600}
+#dbcat-back:hover:not(:disabled){filter:brightness(1.08);background:var(--err);border-color:var(--err);color:#fff}
 .dbi-kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px;margin:0;font-size:12.5px}
 .dbi-kv dt{color:var(--dim)}
 .dlg-note{white-space:pre-line;margin:14px 0 0;font-size:12.5px;color:var(--dim);line-height:1.5}
@@ -561,42 +578,41 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .dbi-kv dd .iconbtn{width:24px;height:24px;flex:none}
 #dbinfo-catalog{height:100%;display:flex;flex-direction:column;min-height:0}
 #v-health{overflow:auto;padding:8px 10px 10px}
-.hl-head{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--card-line);border-radius:6px;background:var(--bg);box-shadow:var(--card-shadow)}
-.hl-head .sp{flex:1}.hl-head h2{margin:0 0 8px;font-size:17px;display:flex;align-items:center;gap:8px}.hl-head h2 svg{width:18px;height:18px;fill:none;stroke:var(--sel);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.hl-chips{display:flex;flex-wrap:wrap;gap:6px}
-.hl-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:12px;color:var(--fg);max-width:100%}
-.hl-chip b{font-weight:600;color:var(--dim)}.hl-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hl-chip.hl-ok{border-color:var(--green);color:var(--green)}.hl-chip.hl-watch{border-color:var(--warn);color:var(--warn)}
-.hl-say{margin:0 0 10px;font-size:13px;font-weight:500}.hl-say.hl-ok{color:var(--green)}.hl-say.hl-watch{color:var(--warn)}.hl-say.hl-upgrade{color:var(--err)}
-.hl-when{color:var(--dim);font-size:11.5px;text-align:right;margin-top:6px}
-.hl-scale{display:inline-flex;margin-left:8px;border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:11.5px;font-weight:600}
-.hl-scale span{padding:3px 10px;color:var(--dim);opacity:.55;border-left:1px solid var(--line)}.hl-scale span:first-child{border-left:0}
-.hl-scale span.on{opacity:1;color:#fff}.hl-scale span.on.hl-ok{background:var(--green)}.hl-scale span.on.hl-watch{background:var(--warn)}.hl-scale span.on.hl-upgrade{background:var(--err)}
-.hl-sechead{display:flex;align-items:center;gap:10px;margin:0 0 10px}.hl-sechead .dbi-title{margin:0}.hl-sechead .sp{flex:1}
+/* Health's KPI cards: label and state on top, the number, a one-line note (… past that, all of it on hover); the left edge in the state's colour */
+.hl-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px}
+.hl-tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid var(--card-line);border-left-width:3px;border-radius:6px;background:var(--bg);box-shadow:var(--card-shadow)}
 .hl-tile .top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.hl-tile .l,.hl-tile .n,.hl-tile .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hl-tile .l{font-size:12px;color:var(--dim)}.hl-tile .n{margin-top:2px;font-size:16px;font-weight:700;line-height:1.15;color:var(--fg)}.hl-tile .d{margin-top:2px;font-size:11px;color:var(--dim)}
 .hl-st{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .hl-ok{color:var(--green)}.hl-watch{color:var(--warn)}.hl-upgrade{color:var(--err)}.hl-unknown{color:var(--dim)}
-.hl-tile{cursor:default;border-left-width:3px}.hl-tile:hover{border-color:var(--card-line);background:var(--th-bg)}
 .hl-tile.hl-ok{border-left-color:var(--green)}.hl-tile.hl-watch{border-left-color:var(--warn)}.hl-tile.hl-upgrade{border-left-color:var(--err)}.hl-tile.hl-unknown{border-left-color:var(--line)}
-.hl-tile .n{font-size:17px;margin-top:2px}.hl-tile .d{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.4}
-.hl-bar{height:6px;border-radius:3px;background:var(--hl);overflow:hidden;margin-top:6px}.hl-bar i{display:block;height:100%;background:var(--sel)}
-.hl-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;max-height:420px}
+/* Memory's top right: OK / Watch / Upgrade, its state filled */
+.hl-scale{display:inline-flex;flex:none;border:1px solid var(--line);border-radius:9px;overflow:hidden;font-size:10px;font-weight:600;line-height:14px}
+.hl-scale span{padding:0 5px;color:var(--dim);border-left:1px solid var(--line)}.hl-scale span:first-child{border-left:0}
+.hl-scale span.on{color:#fff}.hl-scale span.on.hl-ok{background:var(--green)}.hl-scale span.on.hl-watch{background:var(--warn)}.hl-scale span.on.hl-upgrade{background:var(--err)}
+/* one table look on Database info and Database health, as on Monitor: a card, its title in a grey band, plain column heads, thin row lines, no stripes */
+.dbi > section:has(> .hl-wrap){padding:0;overflow:hidden}
+.hl-wrap{overflow:auto;max-height:420px}
 .hl-table{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
-.hl-table th,.hl-table td{height:30px;padding:0 10px;border-bottom:1px solid var(--row-line);text-align:left;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
-.hl-table th{position:sticky;top:0;z-index:1;background:var(--th-bg);color:var(--th-fg);font-weight:700;border-bottom-color:var(--th-line)}
+.hl-table th,.hl-table td{padding:8px 14px;border-bottom:1px solid var(--row-line);text-align:left;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.hl-table th{position:sticky;top:0;z-index:1;background:var(--bg);color:var(--th-fg);font-weight:600;border-bottom-color:var(--line)}
+.hl-table tbody tr:last-child td{border-bottom:0}
+.hl-table tbody td:first-child:not(.num){font-weight:600}    /* the first column a little bolder, as the row's name, in every table here */
 .hl-table td.num,.hl-table th.num{text-align:right;font-variant-numeric:tabular-nums}
-.hl-table tbody tr:nth-child(odd){background:var(--row-odd)}.hl-table tbody tr:hover{background:var(--row-hover)}
+.hl-table tbody tr:hover{background:var(--th-hover)}
 .hl-table td.bad{color:var(--err);font-weight:600}.hl-table td.warn{color:var(--warn);font-weight:600}.hl-table td.dim{color:var(--dim)}
-.hl-empty{color:var(--dim);font-size:12.5px;padding:10px 2px}
+.dbi-obj th{position:static}
+.hl-table tbody td.hl-none:first-child{color:var(--dim);font-weight:400}
 .hl-actions{margin:8px 0 0;padding-left:18px;font-size:12.5px}
 #dbinfo-catalog[hidden],#dbinfo-summary[hidden]{display:none}
 #dbcat-tools{height:50px;display:flex;align-items:center;gap:8px;padding:8px 10px;background:transparent}
 #dbcat-title{font-weight:700}.dbcat-sp{flex:1}#dbcat-count{color:var(--dim);white-space:nowrap}
 #dbcat-search{width:190px;height:32px;padding:4px 6px 4px 9px}#dbcat-download{width:32px;height:32px;padding:0}
 #dbcat-table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:auto;min-width:0;font-size:12px}
-#dbcat-table th,#dbcat-table td{height:30px;padding:0 9px;border-right:1px solid var(--th-line);border-bottom:1px solid var(--row-line);text-align:left;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#dbcat-table th{height:40px;line-height:39px;color:var(--th-fg);font-weight:700;background:var(--th-bg);position:sticky;top:0;z-index:2}
-#dbcat-table tbody tr:nth-child(odd){background:var(--row-odd)}#dbcat-table tbody tr:hover{background:var(--row-hover)}
+#dbcat-table th,#dbcat-table td{height:34px;padding:0 9px;border-bottom:1px solid var(--row-line);text-align:left;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dbcat-table th{height:38px;line-height:37px;color:var(--th-fg);font-weight:600;background:var(--bg);border-bottom-color:var(--line);position:sticky;top:0;z-index:2}
+#dbcat-table tbody tr:hover{background:var(--th-hover)}
 #dbcat-table td.dbcat-action-cell{text-overflow:clip}
 .cat-action-btn{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 8px;font-size:11px;font-weight:600;line-height:20px;cursor:pointer;border-radius:3px;vertical-align:middle}
 #toast{position:fixed;right:24px;bottom:24px;z-index:9999;padding:9px 16px;
@@ -695,14 +711,14 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
       <button type="button" class="side-tab" data-kind="materialized_view" title="Materialized views">Mat</button>
       <button type="button" class="side-tab" data-kind="sql" title="Query runner and your SQL history">SQL</button>
     </div>
+    <div class="search" id="tablesearch" hidden>
+      <span class="search-icon" id="qicon" aria-hidden="true"></span>
+      <input id="q" type="search" placeholder="Search" aria-label="Search the list" autocomplete="off" spellcheck="false"/>
+      <button id="qclr" title="Clear" aria-label="Clear the search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
     <div id="sidecard">
       <div id="tree" hidden></div>
       <div id="sidefoot" role="status" hidden></div>
-      <div class="search" id="tablesearch" hidden>
-        <span class="search-icon" id="qicon" aria-hidden="true"></span>
-        <input id="q" type="search" placeholder="Search" aria-label="Search the list" autocomplete="off" spellcheck="false"/>
-        <button id="qclr" title="Clear" hidden>×</button>
-      </div>
     </div>
   </aside>
 
@@ -727,15 +743,9 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
         <div class="tab secondary" data-v="dependencies" hidden>Dependencies</div>
         <div id="morewrap" hidden><button id="moretab" type="button">More</button></div>
         <div class="tab" data-v="info" hidden>Database info</div>
-        <div class="tab" data-v="health" hidden>Server health</div>
+        <div class="tab" data-v="health" hidden>Database health</div>
       </div>
-      <div id="optionswrap">
-        <button class="headicon" id="theme" title="Use dark theme" aria-label="Use dark theme"></button>
-        <button class="headicon on conn-only" id="readonly" title="Read only: On" aria-label="Read only: On" hidden></button>
-        <button class="headicon conn-only" id="dbinfo" title="Database info" aria-label="Database info" hidden></button>
-        <button class="headicon conn-only" id="health" title="Server health" aria-label="Server health" hidden></button>
-        <button class="headicon conn-only" id="reload" title="Refresh schema" aria-label="Refresh schema" hidden></button>
-      </div>
+      <button id="optmore" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="optmenu">More</button>
       <button id="connbtn" hidden>Connect</button>
     </div>
 
@@ -789,7 +799,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
       <div class="view" id="v-info">
         <div id="dbinfo-summary"></div>
         <div id="dbinfo-catalog" hidden>
-          <div id="dbcat-tools"><button id="dbcat-back" type="button">Back</button><strong id="dbcat-title"></strong><span class="dbcat-sp"></span><span id="dbcat-count"></span><button class="iconbtn" id="dbcat-download" type="button" title="Download CSV"></button><input id="dbcat-search" type="search" placeholder="Search"/></div>
+          <div id="dbcat-tools"><strong id="dbcat-title"></strong><button id="dbcat-back" type="button">Back</button><span class="dbcat-sp"></span><span id="dbcat-count"></span><button class="iconbtn" id="dbcat-download" type="button" title="Download CSV"></button><input id="dbcat-search" type="search" placeholder="Search"/></div>
           <div id="dbcat-wrap"><table id="dbcat-table"><thead></thead><tbody></tbody></table></div>
         </div>
       </div>
@@ -884,6 +894,14 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
   <button data-v="dependencies">Dependencies</button>
 </div>
 
+<div id="optmenu" role="menu" aria-label="More" hidden>
+  <button type="button" role="menuitem" tabindex="-1" id="theme">Dark theme</button>
+  <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="readonly" hidden>Allow writes</button>
+  <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="dbinfo" hidden>Database info</button>
+  <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="health" hidden>Database health</button>
+  <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="reload" hidden>Refresh</button>
+</div>
+
 <dialog id="fdlg" aria-label="Filter rows"><form method="dialog">
   <div class="hd"><span class="title">Filter rows</span></div>
   <div class="bd">
@@ -895,7 +913,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
   <div class="ft"><button type="button" id="fclr" hidden>Clear all</button><button value="cancel">Cancel</button><button type="button" class="primary" id="fgo">Apply</button></div>
 </form></dialog>
 <dialog id="dlg"><form method="dialog">
-  <div class="hd" id="dlg-t"></div><div class="bd" id="dlg-b"></div>
+  <div class="hd"><div class="hd-t" id="dlg-t"></div><button value="cancel" class="dlg-x" formnovalidate aria-label="Close" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="bd" id="dlg-b"></div>
   <div class="ft" id="dlg-f"></div>
 </form></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
@@ -913,19 +931,19 @@ const $ = s => document.getElementById(s);
 const el=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=String(text); return e; };
 // the connection URL (password hidden as ***) in parts, for the DB line and its dialog
 const dbParts = url => { try { const u = new URL(String(url).replace(/^postgres(ql)?:\/\//i, 'http://')); return { user: decodeURIComponent(u.username), password: !!u.password, host: u.hostname, port: u.port || '5432', db: decodeURIComponent(u.pathname.replace(/^\//, '')) }; } catch { return null; } };
-// the DB line's dialog, as Monitor and Analytics show theirs: the URL's parts in a table (user, password as dots, host, port, database), then the connection string with a copy icon
+// the DB line's dialog (only PgWeb, the database client, shows the connection): the connection string with a copy icon, then the URL's parts in a table (user, password as dots, host, port, database)
 // (copied without the password, so a client asks for it)
 function openDbUrl(){
   const url = S.connectionUrl, p = S.connected && url && dbParts(url);
   if (!p) return;
-  $('dlg-t').textContent = 'Database';
+  $('dlg-t').textContent = 'Database URL';
   const table = el('table', 'db-kv');
   for (const [label, value] of [['User', p.user || '—'], ['Password', p.password ? '••••••' : '—'], ['Host', p.host], ['Port', p.port], ['Database', p.db || '—']]) { const tr = el('tr'); tr.append(el('th', '', label), el('td', '', value)); table.append(tr); }
   const row = el('div', 'db-url-row'), copy = iconButton('copy', 'Copy the connection string, without the password');
   row.append(el('code', 'db-url', url), copy);
   copy.onclick = () => copyText(copyUrl(url), 'Connection string copied');
-  $('dlg-b').replaceChildren(table, row);
-  $('dlg-f').innerHTML = '<button value="cancel">Close</button>';
+  $('dlg-b').replaceChildren(row, table);
+  $('dlg-f').replaceChildren();
   $('dlg').showModal();
 }
 // the clipboard API first; where a browser or an embedded view refuses it (no HTTPS, no permission), a hidden text box and the copy command
@@ -961,7 +979,8 @@ const icon = name => ({
 const sqlEscape=value=>String(value??'').replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
 const vp=$('vp'), inner=$('inner'), headEl=$('head'), canvas=$('canvas'), rowsEl=$('rows');
 const RP={index:-1,row:null,table:''};    // the row shown in the row panel (index -1: closed)
-$('dbinfo').innerHTML=icon('info'); $('health').innerHTML=icon('pulse'); $('reload').innerHTML=icon('refresh');
+const menuItem=(b,name,label)=>{ b.innerHTML=icon(name); b.append(label); };    // a More menu item: its icon, then its label
+menuItem($('dbinfo'),'info','Database info'); menuItem($('health'),'pulse','Database health'); menuItem($('reload'),'refresh','Refresh');
 $('rowrefresh').innerHTML=icon('refresh');
 $('rowcsv').innerHTML=icon('download');
 $('rowadd').innerHTML=icon('plus');
@@ -1074,8 +1093,7 @@ async function api(body){
   document.documentElement.dataset.theme = getStored('theme') === 'dark' ? 'dark' : 'light';
   const draw = () => {
     const dark = document.documentElement.dataset.theme === 'dark';
-    $('theme').innerHTML = icon(dark ? 'sun' : 'moon');
-    $('theme').title = $('theme').ariaLabel = dark ? 'Use light theme' : 'Use dark theme';
+    menuItem($('theme'), dark ? 'sun' : 'moon', dark ? 'Light theme' : 'Dark theme');    // what it switches to
   };
   draw();
   $('theme').onclick = () => {
@@ -1090,11 +1108,7 @@ async function api(body){
 /* ==== query safety ==== */
 function drawReadOnly(){
   const b=$('readonly');
-  b.innerHTML = icon(S.readOnly ? 'lock' : 'unlock');
-  b.classList.toggle('on', !!S.readOnly); b.classList.toggle('off', !S.readOnly);    // toggle, not replace: other classes (conn-only) stay
-  b.title = b.ariaLabel = S.readOnly
-    ? 'Queries run inside a PostgreSQL read-only transaction'
-    : 'Write queries are allowed';
+  menuItem(b, S.readOnly ? 'unlock' : 'lock', S.readOnly ? 'Allow writes' : 'Switch to read-only');    // what it does
 }
 $('readonly').onclick = () => {
   const next=!S.readOnly;
@@ -1132,12 +1146,12 @@ function setConnected(on){
   S.connected = on;
   updateSidebarVisibility();
   $('connbtn').hidden = !on;
-  // the database it is connected to (any database, not only master) as Analytics names its own: host (shrinks with "…") / database; a click opens the URL, password hidden. No Server line: the address bar shows it
+  // the database it is connected to (any database, not only master): host (shrinks with "…") / database; a click opens the URL, password hidden. No Server line: the address bar shows it
   const parts = on && dbParts(S.connectionUrl);
   $('dbname').hidden = !on; $('dbname').replaceChildren(...(!on ? [] : parts ? [el('span', '', 'DB: '), el('span', 'db-line-host', parts.host), el('span', '', ` / ${parts.db}`)] : [el('span', '', `DB: ${S.db}`)]));    // only the host shrinks, so the database shows
   $('connbtn').textContent = 'Disconnect';
   $('connbtn').title = 'Disconnect from this database';
-  for(const el of $('optionswrap').querySelectorAll('.conn-only')) el.hidden = !on;    // the theme button stays, connected or not
+  for(const el of $('optmenu').querySelectorAll('.conn-only')) el.hidden = !on;    // the theme item stays, connected or not
   $('pane').hidden = false;
   $('status').hidden = true;
   $('sidetabs').hidden = !on;
@@ -1447,7 +1461,7 @@ function drawHistory(){
     row.onclick=()=>loadHistorySql(item.sql);    // loads only: an old UPDATE or DELETE never runs again by a click
     box.appendChild(row);
   }
-  if(!items.length){ const empty=el('div','obj'); empty.style.cssText='color:var(--dim);cursor:default;white-space:normal;height:auto;padding:8px 12px'; empty.textContent=term?'No matching queries':'No queries yet: run one with Execute and it shows here'; box.appendChild(empty); }
+  if(!items.length){ const empty=el('div','obj'); empty.style.cssText='color:var(--dim);cursor:default;white-space:normal;height:auto;padding:8px 12px'; empty.textContent=term?'No matching queries':'No queries yet'; box.appendChild(empty); }
   drawSideFoot(items.length,all.length,getKindMeta('sql'));
 }
 function loadHistorySql(sql){
@@ -1964,7 +1978,7 @@ function openCellValue(column,rawValue,copiedMessage='Cell value copied',type=''
   const value=prettyCellValue(rawValue);
   if(structured){ $('cellbox').className='json'; $('cellbox').innerHTML=highlightJson(typeof rawValue==='string'?rawValue:structured); }
   else $('cellbox').textContent=value;
-  $('dlg-f').innerHTML='<button value="cancel">Close</button>';
+  $('dlg-f').replaceChildren();
   copy.onclick=()=>copyText(value,copiedMessage);
   $('dlg').showModal();
 }
@@ -2308,7 +2322,6 @@ function openRowAdd(){
   const more=el('details','cf-more'), moreSum=el('summary'), moreList=el('div','cf-chips'); more.append(moreSum,moreList);
   const drawMore=()=>{ const n=moreList.children.length; more.hidden=!n; moreSum.textContent=`${n} more ${n===1?'column':'columns'} set later`; };
   for(const p of plan.filter(p=>p.on)) fillSec.appendChild(field(p));
-  if(!fill) fillSec.appendChild(el('p','cf-note','Every column is filled by the database: Create adds a row with its defaults.'));
   for(const p of plan.filter(p=>!p.on)) moreList.appendChild(chip(p));
   drawMore();
   const triggers=S.meta.insert_triggers||[];
@@ -2400,8 +2413,8 @@ function openField(column,colIndex,row){
     }
     copy.onclick=()=>copyText(copyText_,`${column} copied`);
     edit.onclick=editor;
-    $('dlg-f').innerHTML='<button value="cancel" autofocus>Close</button>';
-    if($('dlg').open) $('dlg-f').firstChild.focus();    // back from editing: Close has the focus again
+    $('dlg-f').replaceChildren();
+    if($('dlg').open) $('dlg').querySelector('.dlg-x').focus();    // back from editing: the × has the focus
   };
   const editor=()=>{
     const value=row[colIndex], body=$('dlg-b');
@@ -2467,12 +2480,12 @@ $('rp-delete').onclick=()=>{
       toast(deleted);    // after the refresh, whose own message would replace it
     }catch(e){
       if(!sameDialog(seq)){ toast(`Delete failed: ${e.message}`,true); return; }
-      $('dlg-b').textContent=e.message; $('dlg-f').innerHTML='<button value="cancel">Close</button>';
+      $('dlg-b').textContent=e.message; $('dlg-f').replaceChildren();
     }
   };
 };
 document.addEventListener('keydown', e=>{
-  if(RP.index<0||$('dlg').open||!$('moremenu').hidden||!rpHost().closest('.view')?.classList.contains('on')) return;    // Esc closes an open More menu first
+  if(RP.index<0||$('dlg').open||!$('moremenu').hidden||!$('optmenu').hidden||!rpHost().closest('.view')?.classList.contains('on')) return;    // Esc closes an open More menu first
   if(e.target.closest('input,textarea,select,[contenteditable]')) return;
   if(e.key==='ArrowDown'){ rowPanelOpen(RP.index+1); e.preventDefault(); }
   else if(e.key==='ArrowUp'){ rowPanelOpen(RP.index-1); e.preventDefault(); }
@@ -2740,7 +2753,7 @@ for(const button of document.querySelectorAll('.detail-download')) button.onclic
   confirmDownload(`Download ${tab.toLowerCase()}`,
     [['Rows',data.length===total?`${data.length.toLocaleString()} (all)`:`${data.length.toLocaleString()} of ${total.toLocaleString()}`],
      ['Columns',`${headers.length} (all)`],['Filter',filters.join(', ')||'None'],['File',filename]],
-    data.length<total?'Only the rows the search and filters show.':'',
+    '',
     ()=>{ downloadCsv(headers,data,filename); toast(`Downloaded ${countOf(data.length,'row','rows')}`); });
 };
 // the query runner downloads two ways: Download (before Execute) streams every row the query returns straight to a file (CSV, SQL dump, SQL INSERTs or JSON Lines, optionally gzipped), never shown, without a row limit;
@@ -2766,10 +2779,10 @@ function downloadDialog(title,subtitle,note,choices,defaultName,run){
 }
 // Download's formats: CSV, two SQL files another PostgreSQL loads (COPY as pg_dump writes it, or INSERT statements for any client), JSON Lines; any of them gzipped
 const STREAM_FORMATS=[
-  {id:'csv',ext:'csv',name:'CSV',hint:'Spreadsheets and import tools; \\copy t from file.csv csv header'},
-  {id:'copy',ext:'sql',name:'SQL dump (COPY)',hint:'For another PostgreSQL: psql -d db -f file.sql; the fastest to load, as pg_dump writes it'},
-  {id:'insert',ext:'sql',name:'SQL INSERTs',hint:'For another PostgreSQL through any SQL client (psql, pgAdmin, DBeaver, this page)'},
-  {id:'jsonl',ext:'jsonl',name:'JSON Lines',hint:'One JSON object a line, for scripts and other tools'}];
+  {id:'csv',ext:'csv',name:'CSV'},
+  {id:'copy',ext:'sql',name:'SQL dump (COPY)'},
+  {id:'insert',ext:'sql',name:'SQL INSERTs'},
+  {id:'jsonl',ext:'jsonl',name:'JSON Lines'}];
 // the table a SQL file loads into: the query's first FROM (or TABLE) name, without quotes, else query_result
 function sqlTableGuess(sql){
   const m=/\b(?:from|table)\s+((?:"[^"]+"|[\w$]+)(?:\s*\.\s*(?:"[^"]+"|[\w$]+))?)/i.exec(sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g,' '));
@@ -2782,11 +2795,10 @@ function openStreamDialog(){
   $('dlg-t').textContent='';
   const head=el('span','title','Download'); head.appendChild(el('span','dlg-type','Every row · no row limit')); $('dlg-t').appendChild(head);
   const body=$('dlg-b'); body.textContent='';
-  const lead=el('p','dlg-note dl-lead'); lead.append(el('b',null,'No row limit.'),document.createTextNode(' The query runs on the server and every row it returns streams straight to the file, millions of rows included; nothing is shown in the table.')); body.appendChild(lead);
   const fmtBox=el('div','dl-choice'); fmtBox.appendChild(el('b',null,'Format'));
   for(const f of STREAM_FORMATS){
     const l=el('label','dl-opt'), radio=el('input'); radio.type='radio'; radio.name='dlfmt'; radio.value=f.id; radio.checked=f.id==='csv';
-    const text=el('span'); text.append(el('span','dl-opt-name',f.name),el('span','dl-opt-hint',f.hint)); l.append(radio,text); fmtBox.appendChild(l);
+    const text=el('span'); text.append(el('span','dl-opt-name',f.name)); l.append(radio,text); fmtBox.appendChild(l);
   }
   body.appendChild(fmtBox);
   const sqlBox=el('div','dl-choice dl-sql'); sqlBox.appendChild(el('b',null,'Load into table'));
@@ -2813,7 +2825,7 @@ function openStreamDialog(){
 }
 function openResultDialog(){
   if(!S.local) return;
-  downloadDialog('Download result',`${countOf(S.local.length,'row','rows')} shown`,S.localTruncated?'Only the rows in the table; the query returns more. Download (before Execute) streams every row.':'',
+  downloadDialog('Download result',`${countOf(S.local.length,'row','rows')} shown`,S.localTruncated?'':'',
     ['csv','json','xml'],`query-result-${safeFilePart(S.db||'export')}`,(format,filename)=>{ saveResult(format,S.local,S.cols,filename); toast(`Downloaded ${countOf(S.local.length,'row','rows')}`); });
 }
 function saveResult(format,rows,cols,filename){
@@ -3085,8 +3097,6 @@ function show(v){
   for(const item of $('moremenu').querySelectorAll('button')) item.classList.toggle('on',item.dataset.v===v);
   $('moremenu').hidden=true;
   $('status').hidden = true;
-  $('dbinfo')?.classList.toggle('on', v==='info');
-  $('health')?.classList.toggle('on', v==='health');
   if(v==='query'){
     seedQuery();
     updateSqlHighlight();
@@ -3118,7 +3128,7 @@ function show(v){
 }
 for(const t of document.querySelectorAll('.tab')) t.onclick = ()=>show(t.dataset.v);
 $('moretab').onclick=e=>{
-  e.stopPropagation(); const open=$('moremenu').hidden;
+  e.stopPropagation(); optMenu(false); const open=$('moremenu').hidden;
   if(open){
     const rect=$('moretab').getBoundingClientRect();
     $('moremenu').style.top=rect.bottom+'px'; $('moremenu').style.left=Math.max(8,rect.right-170)+'px';
@@ -3134,13 +3144,38 @@ new MutationObserver(()=>{
 }).observe($('moremenu'),{attributes:true,attributeFilter:['hidden']});
 addEventListener('resize',()=>$('moremenu').hidden=true);
 addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('moremenu').hidden){ $('moremenu').hidden=true; $('moretab').focus(); } });
+// the header's More menu (theme, mode, database info and health, refresh): a menu button, arrow keys move, Enter runs, Escape or a click outside closes
+const optItems=()=>[...$('optmenu').querySelectorAll('button')].filter(b=>!b.hidden&&!b.disabled);
+function optMenu(open, focus){
+  $('optmenu').hidden=!open; $('optmore').ariaExpanded=String(open);
+  if(open){
+    const rect=$('optmore').getBoundingClientRect(), menu=$('optmenu');
+    menu.style.top=rect.bottom+8+'px'; menu.style.left=Math.max(8,Math.min(rect.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+'px';
+    if(focus) optItems()[focus==='last'?optItems().length-1:0]?.focus();
+  }
+}
+$('optmore').onclick=e=>{ e.stopPropagation(); $('moremenu').hidden=true; optMenu($('optmenu').hidden, e.detail===0); };    // detail 0: Enter or Space, so the first item takes the focus
+$('optmore').onkeydown=e=>{ if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); optMenu(true, e.key==='ArrowUp'?'last':'first'); } };
+$('optmenu').onkeydown=e=>{
+  const items=optItems(), i=items.indexOf(document.activeElement);
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); items[(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus(); }
+  else if(e.key==='Home'||e.key==='End'){ e.preventDefault(); items[e.key==='Home'?0:items.length-1]?.focus(); }
+  else if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); optMenu(false); $('optmore').focus(); }
+  else if(e.key==='Tab') optMenu(false);
+};
+$('optmenu').addEventListener('click',e=>{ if(e.target.closest('button')){ optMenu(false); $('optmore').focus(); } }, true);    // an item closes the menu, then runs its action
+addEventListener('click',e=>{ if(!$('optmenu').hidden&&!e.target.closest('#optmore,#optmenu')) optMenu(false); });
+addEventListener('resize',()=>{ if(!$('optmenu').hidden) optMenu(false); });
+addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('optmenu').hidden){ optMenu(false); $('optmore').focus(); } });
 // re-reads the object list too, so DDL run in the query runner shows up without a page reload
 $('reload').onclick = async () => {
   try{
     const m = await api({action:'schema'});
     S.tree = m.tree; S.dbInfo=null; S.dbCatalog={}; S.dbCatalogKind=''; drawTree();
     const currentTab = document.querySelector('.tab.on')?.dataset.v || 'rows';
-    if(S.table && (S.tree.public||{})[S.kind]?.some(o=>o.name===S.table)) await openObject(S.table, S.kind, currentTab);
+    if(currentTab==='health') await openHealth();          // Database health and info load again in place
+    else if(currentTab==='info') await openDbInfo();
+    else if(S.table && (S.tree.public||{})[S.kind]?.some(o=>o.name===S.table)) await openObject(S.table, S.kind, currentTab);
     else if(S.table) openRunner();      // the table went away
     toast('Schema refreshed');
   }catch(e){ alertBox('Refresh failed', e.message); }
@@ -3149,50 +3184,42 @@ $('reload').onclick = async () => {
 // database info: a summary line, clickable object tiles, connection settings, extensions; PostgreSQL-managed counts stay folded away
 function drawDatabaseInfo(m){
   const root=$('dbinfo-summary'); root.textContent='';
-  const section=title=>{ const s=el('section'); s.appendChild(el('h3','dbi-title',title)); return s; };
-  const count=key=>Number(m[key])||0;
-  const wrap=el('div','dbi');
-
-  const info=section('Database info'), kv=el('dl','dbi-kv');
-  const row=(label,value,copyable)=>{
-    kv.appendChild(el('dt',null,label)); const dd=el('dd'); dd.appendChild(el('span',null,value??'—'));
-    if(copyable&&value){
-      dd.appendChild(iconButton('copy',`Copy ${label.toLowerCase()}`)).onclick=()=>copyText(value,`${label} copied`);
-    }
-    kv.appendChild(dd);
+  const count=key=>Number(m[key])||0, wrap=el('div','dbi dbi-db');
+  // a click on a count with something in it opens that catalog (Enter or Space from the keyboard)
+  const opens=(node,n,kind,label)=>{
+    if(!n) return;
+    node.tabIndex=0; node.setAttribute('role','button'); node.title=`View ${label.toLowerCase()}`; node.classList.add('go');
+    node.onclick=()=>openDatabaseCatalog(kind,label);
+    node.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); node.click(); } };
   };
-  row('Database',m.database); row('PostgreSQL',m.version); row('Size',m.database_size); row('User',m.user_name); row('Time zone',m.time_zone);
-  row('Connection URL',m.connection_url,true); row('Schema',m.schema_scope); row('Encoding',m.encoding); row('Collation',m.collation);
-  info.appendChild(kv); wrap.appendChild(info);
-
-  const objects=section(`Objects in ${m.schema_scope||'public'}`), tiles=el('div','dbi-tiles');
-  objects.firstChild.appendChild(el('span','dbi-note','· extensions count the whole database'));
-  const tile=(key,label,kind,parts=[])=>{
-    const n=count(key), t=el('div','dbi-tile'+(n?'':' off'));
-    t.append(el('span','n',n.toLocaleString()), el('span','l',label));
-    if(n){
-      t.tabIndex=0; t.setAttribute('role','button'); t.title=`View ${label.toLowerCase()}`;
-      t.onclick=()=>openDatabaseCatalog(kind,label);
-      t.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); t.click(); } };
-    }
-    if(parts.length){
-      const sub=el('span','sub');
-      for(const [partKey,partLabel,partKind,partTitle] of parts){
-        const b=el('button','dbi-sub',`${count(partKey).toLocaleString()} ${partLabel}`); b.type='button'; b.disabled=!count(partKey);
-        b.title=`View ${partTitle.toLowerCase()}`; b.onclick=e=>{ e.stopPropagation(); openDatabaseCatalog(partKind,partTitle); };
-        sub.appendChild(b);
-      }
-      t.appendChild(sub);
-    }
-    tiles.appendChild(t);
+  // no KPI row: each number lives in one card only (size under Basic info, counts under Objects)
+  // then the rest in titled cards: label left, value right
+  const cards=el('div','dbi-cards'), left=el('div','dbi-col'), right=el('div','dbi-col'); cards.append(left,right);
+  const card=title=>{ const c=el('section','dbi-card'), t=el('table','dbi-rows'); c.append(el('h3','dbi-title',title),t); left.appendChild(c); return t; };
+  const row=(t,label,value,copyable)=>{
+    const tr=el('tr'), td=el('td'), text=el('span',null,value??'—'); if(value!=null) text.title=String(value); td.appendChild(text);    // one line: a long value ends in …, all of it on hover
+    if(copyable&&value) td.appendChild(iconButton('copy',`Copy ${label.toLowerCase()}`)).onclick=e=>{ e.stopPropagation(); copyText(value,`${label} copied`); };
+    tr.append(el('th',null,label),td); t.appendChild(tr); return tr;
   };
-  tile('tables','Tables','tables'); tile('views','Views','views'); tile('materialized_views','Materialized views','materialized_views');
-  tile('columns','Columns','columns'); tile('indexes','Indexes','indexes');
-  tile('constraints','Constraints','constraints',[['primary_keys','primary','primary_keys','Primary keys'],['foreign_keys','foreign','foreign_keys','Foreign keys'],['unique_constraints','unique','unique_constraints','Unique constraints']]);
-  tile('sequences','Sequences','sequences'); tile('functions','Functions','functions'); tile('procedures','Procedures','procedures');
-  tile('triggers','Triggers','triggers',[['internal_triggers','internal','internal_triggers','Internal triggers']]); tile('policies','Policies','policies');
-  tile('extension_count','Extensions','extensions',[['extension_relations','relations','extension_relations','Extension-owned relations'],['extension_routines','routines','extension_routines','Extension-owned routines']]);
-  objects.appendChild(tiles); wrap.appendChild(objects);
+  const countRow=(t,key,label,kind=key)=>{ const n=count(key); opens(row(t,label,n.toLocaleString()),n,kind,label); };
+  const db=card('Basic info');
+  row(db,'Database',m.database); row(db,'Size',hlGB(m.database_size_bytes)); row(db,'PostgreSQL version',String(m.version??'').split(' ')[0]||'—'); row(db,'User',m.user_name); row(db,'Schema',m.schema_scope);
+  row(db,'Time zone',m.time_zone); row(db,'Encoding',m.encoding); row(db,'Collation',m.collation); row(db,'Connection URL',m.connection_url,true);
+  // the objects as a table: count and size side by side ("—" where an object has no size of its own), so the index total sits next to the index count
+  const oc=el('section','dbi-card'), ot=el('table','hl-table dbi-obj'), ohead=el('tr'), obody=el('tbody');
+  for(const [label,cls] of [['Object'],['Count','num'],['Size','num']]) ohead.appendChild(el('th',cls||null,label));
+  const mb=n=>(Number(n)/1048576).toFixed(Number(n)<10485760?2:1)+' MB';    // tables and indexes in MB, as everywhere
+  for(const [key,label] of [['tables','Tables'],['views','Views'],['materialized_views','Materialized views'],['columns','Columns'],['indexes','Indexes'],['sequences','Sequences'],['functions','Functions'],['procedures','Procedures'],['triggers','Triggers'],['internal_triggers','Internal triggers'],['policies','Policies']]){
+    const n=count(key), size=m[key+'_size_bytes'], tr=el('tr'), cnt=el('td','num cnt'); cnt.appendChild(el('span',null,n.toLocaleString()));
+    tr.append(el('td',null,label),cnt,el('td','num'+(size==null?' dim':''),size==null?'—':mb(size))); opens(tr,n,key,label); obody.appendChild(tr);
+  }
+  const othead=el('thead'); othead.appendChild(ohead); ot.append(othead,obody);
+  oc.append(el('h3','dbi-title',`Objects in ${m.schema_scope||'public'}`),ot); right.appendChild(oc);
+  const co=card('Constraints');
+  countRow(co,'constraints','Constraints'); countRow(co,'primary_keys','Primary keys'); countRow(co,'foreign_keys','Foreign keys'); countRow(co,'unique_constraints','Unique constraints');
+  const ex=card('Extensions');
+  countRow(ex,'extension_count','Extensions','extensions'); countRow(ex,'extension_relations','Extension-owned relations'); countRow(ex,'extension_routines','Extension-owned routines');
+  wrap.appendChild(cards);
   root.appendChild(wrap);
 }
 const RUNNABLE_CATALOG_KINDS=new Set(['views','materialized_views','tables','extension_relations']);
@@ -3287,10 +3314,11 @@ function alertBox(title, msg){
 
 /* ==== server health ==== */
 // server health: the whole server this connection is on, as far as its login may see (POST /pgweb {action:'health'}, read-only); loaded fresh on each open and Refresh
+// one rule for PostgreSQL sizes on every page: a database in GB (tables and indexes come from the server in MB)
+const hlGB=n=>n==null?'—':(Number(n)/1024**3).toFixed(2)+' GB';
 const hlBytes=n=>{ if(n==null) return '—'; let v=Number(n); for(const u of ['B','KB','MB','GB','TB']){ if(Math.abs(v)<1024||u==='TB') return (u==='B'||u==='KB'||Math.abs(v)>=10?v.toFixed(0):v.toFixed(1))+' '+u; v/=1024; } };
 const hlSecs=n=>{ if(n==null) return '—'; n=Number(n); if(n<60) return n+' s'; if(n<3600) return Math.floor(n/60)+' min'; if(n<86400) return Math.floor(n/3600)+' hr '+Math.floor(n%3600/60)+' min'; return Math.floor(n/86400)+' days '+Math.floor(n%86400/3600)+' hr'; };
-function hlTable(cols, rows, empty){
-  if(!rows.length) return el('div','hl-empty',empty);
+function hlTable(cols, rows, empty){    // an empty table still shows its columns, with one row saying so: what would be there stays explicit
   const wrap=el('div','hl-wrap'), t=el('table','hl-table'), head=el('tr'), body=el('tbody');
   for(const [label,,cls] of cols){ const th=el('th',cls&&cls.includes('num')?'num':null,label); head.appendChild(th); }
   for(const row of rows){
@@ -3301,70 +3329,49 @@ function hlTable(cols, rows, empty){
     }
     body.appendChild(tr);
   }
+  if(!rows.length){ const tr=el('tr'), td=el('td','hl-none',empty); td.colSpan=cols.length; tr.appendChild(td); body.appendChild(tr); }
   const thead=el('thead'); thead.appendChild(head); t.append(thead,body); wrap.appendChild(t); return wrap;
 }
 function drawHealth(m){
   const root=$('health-summary'); root.textContent='';
-  const wrap=el('div','dbi'), s=m.server, section=(title,note)=>{ const x=el('section'); const h=el('h3','dbi-title',title); if(note) h.appendChild(el('span','dbi-note','· '+note)); x.appendChild(h); wrap.appendChild(x); return x; };
-  const u=m.upgrade;
-  // the verdict of the upgrade check, the page's main answer: the three verdicts as one scale in the header, the current one filled, with the tiles that set it on hover
-  const scale=el('span','hl-scale'), why=u.signals.filter(g=>g.status===u.verdict).map(g=>g.name).join(', ');
-  for(const [key,label] of [['ok','No upgrade needed'],['watch','Keep an eye on it'],['upgrade','Upgrade recommended']]){ const x=el('span','hl-'+key+(key===u.verdict?' on':''),label); if(key===u.verdict) x.title=why?'Because of: '+why:'Every signal is OK'; scale.appendChild(x); }
-  const head=el('div','hl-head'), title=el('div'), h2=el('h2'); h2.innerHTML=icon('pulse'); h2.append('Overall status',scale);    // the tab already says Server health: the view opens with its answer
-  const chips=el('div','hl-chips'), chip=(label,value,cls,tip)=>{ const c=el('span','hl-chip'+(cls?' '+cls:'')); if(label) c.appendChild(el('b',null,label)); c.appendChild(el('span',null,value)); c.title=tip||`${label} ${value}`; chips.appendChild(c); };
-  chip('',s.sees_all?'Sees every session':'Own sessions only',s.sees_all?'hl-ok':'hl-watch',s.sees_all?'This login can see every database\'s sessions and queries':'Other logins\' sessions show only as counts: grant pg_monitor to this login to see them');
-  // the main text under the title: why the verdict, and what to do
-  const flagged=u.signals.filter(g=>g.status===u.verdict).map(g=>`${g.name} ${g.value}`).join(', ');
-  const say={ok:'Every signal is OK. Nothing to do.',
-             watch:`Watch: ${flagged}. Nothing urgent; check again in a few days.`,
-             upgrade:`Upgrade: ${flagged}. ${u.actions.join('; ')}${u.actions.length?'.':''} Copy the request for DevOps below.`}[u.verdict]||'';
-  title.append(h2,el('p','hl-say hl-'+u.verdict,say),chips);
-  const side=el('div'), refresh=el('button',null,'Refresh'); refresh.type='button'; refresh.onclick=openHealth;
-  side.append(refresh,el('div','hl-when','Updated '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})));
-  head.append(title,el('span','sp'),side); wrap.appendChild(head);
-
-  const up=el('section'), uh=el('div','hl-sechead'), ut=el('h3','dbi-title','Signals'); ut.appendChild(el('span','dbi-note','· '+u.window));
-  uh.append(ut); up.appendChild(uh); wrap.appendChild(up);
-  const tiles=el('div','dbi-tiles'), word={ok:'OK',watch:'Watch',upgrade:'Upgrade',unknown:'Info'};
-  for(const g of u.signals){ const t=el('div','dbi-tile hl-tile hl-'+g.status), top=el('div','top'); top.append(el('span','l',g.name),el('span','hl-st hl-'+g.status,word[g.status]||g.status)); t.append(top,el('span','n',g.value)); if(g.detail) t.appendChild(el('span','d',g.detail)); tiles.appendChild(t); }
+  const wrap=el('div','dbi'), s=m.server, section=title=>{ const x=el('section'); x.appendChild(el('h3','dbi-title',title)); wrap.appendChild(x); return x; };
+  const u=m.upgrade, lim=m.limits||{};
+  // this database first (the one in the URL): its signals, Memory first as the main card with OK / Watch / Upgrade, then its own queries
+  const up=section('Key metrics'), tiles=el('div','hl-tiles'), word={ok:'OK',watch:'Watch',upgrade:'Upgrade',unknown:'Info'};
+  const own=m.databases.find(r=>r.name===s.database);
+  for(const g of u.signals){
+    if(g.name==='Data size'&&own?.size_bytes!=null) g.value=hlGB(own.size_bytes);    // a database in GB, as in Database info
+    if(g.name==='Memory'&&g.value!=='—') g.detail='from RAM, aim 99%';    // short enough for one line
+    const w=/^(.+?) of (max_wal_size)$/.exec(g.value||''); if(w){ g.value=w[1]; g.detail=`of ${w[2]}`+(g.detail?' · '+g.detail:''); }    // the number alone on the big line
+  }
+  const main=u.signals.find(g=>g.name==='Memory'), order=main?[main,...u.signals.filter(g=>g!==main)]:u.signals;
+  for(const g of order){ const t=el('div','hl-tile hl-'+g.status), top=el('div','top'), scale=el('span','hl-scale'), n=el('span','n',g.value);
+    if(g===main) for(const [k,label] of [['ok','OK'],['watch','Watch'],['upgrade','Upgrade']]) scale.appendChild(el('span','hl-'+k+(k===g.status?' on':''),label));
+    top.append(el('span','l',g.name),g===main?scale:el('span','hl-st hl-'+g.status,word[g.status]||g.status)); n.title=g.value; t.append(top,n);    // Memory: the three states top right, where the others show their one
+    if(g.detail){ const d=el('span','d',g.detail); d.title=g.detail; t.appendChild(d); }
+    tiles.appendChild(t); }
   up.appendChild(tiles);
   if(u.actions.length){ const ul=el('ul','hl-actions'); for(const a of u.actions) ul.appendChild(el('li',null,a)); up.appendChild(ul); const c=el('button',null,'Copy request for DevOps'); c.type='button'; c.style.marginTop='8px'; c.onclick=()=>copyText(u.request,'Request copied'); up.appendChild(c); }
+  section(`Queries running over ${lim.long_query_sec??5} s`).appendChild(hlTable([['User',r=>r.user_name],['PID',r=>r.pid,'num'],['Running',r=>hlSecs(r.running_sec),'num','warn'],['Waiting on',r=>r.waiting_on],['Query',r=>r.query]],m.long_queries,'None right now.'));
+  section(`Idle in transaction over ${hlSecs(lim.idle_transaction_sec??60)}`).appendChild(hlTable([['User',r=>r.user_name],['PID',r=>r.pid,'num'],['Idle for',r=>hlSecs(r.idle_sec),'num','warn'],['Last query',r=>r.last_query]],m.idle_transactions,'None right now.'));
+  section('Blocked queries').appendChild(hlTable([['Blocked PID',r=>r.blocked_pid,'num'],['Waiting',r=>hlSecs(r.waiting_sec),'num','bad'],['Blocked by PID',r=>r.blocker_pid,'num'],['Blocker user',r=>r.blocker_user],['Blocker state',r=>r.blocker_state],['Blocked query',r=>r.blocked_query]],m.blocked,'None right now.'));
 
-  const sv=section('Server'), st=el('div','dbi-tiles');
-  const conPct=s.max_connections?Math.round(100*s.connections/s.max_connections):0;
-  const tile=(label,value,bar)=>{ const t=el('div','dbi-tile hl-tile hl-unknown'); t.append(el('span','n',value),el('span','l',label)); if(bar!=null){ const b=el('div','hl-bar'), i=el('i'); i.style.width=Math.min(100,bar)+'%'; b.appendChild(i); t.appendChild(b); } st.appendChild(t); };
-  tile('Uptime',hlSecs(s.uptime_sec)); tile(`Connections (${conPct}% of max)`,`${s.connections} / ${s.max_connections}`,conPct);
-  tile('Databases',s.databases_no_access?`${s.databases} (${s.databases_no_access} no access)`:String(s.databases)); tile('Data this login can see',hlBytes(s.size_bytes));
-  tile('shared_buffers',s.shared_buffers); tile('work_mem',s.work_mem); tile('max_wal_size',s.max_wal_size);
-  sv.appendChild(st);
-
-  // one row per database: its connections split by state (from pg_stat_activity), then its counters; the server's own processes are a Server tile
-  const byDb={}; let serverProcs=0;
+  // then one card about the server it is on: every database on it (this one too); the rest of the server is for the CLI
+  const byDb={};
   for(const c of m.connections){
-    if(c.database==='(server)'){ serverProcs+=Number(c.connections); continue; }
+    if(c.database==='(server)') continue;
     const d=byDb[c.database]||={total:0,parts:{},idleTx:false};
     d.total+=Number(c.connections); const k=c.state.startsWith('idle in transaction')?'idle in transaction':c.state; d.parts[k]=(d.parts[k]||0)+Number(c.connections); if(k==='idle in transaction') d.idleTx=true;
   }
   const conText=r=>{ const d=byDb[r.name]; if(!d) return '0'; const order=['active','idle','idle in transaction','hidden','background']; return d.total+' · '+Object.keys(d.parts).sort((a,b)=>order.indexOf(a)-order.indexOf(b)).map(k=>`${d.parts[k]} ${k}`).join(', '); };
-  const sp=el('div','dbi-tile hl-tile hl-unknown'); sp.append(el('span','n',String(serverProcs)),el('span','l','Server processes')); sp.title='Postgres\'s own workers (autovacuum, checkpointer, WAL writer…)'; st.appendChild(sp);
-  const dbs=section('Databases','connections now by state ("hidden": another login\'s session this login may not see); counters since their last reset; size "no access" where this login cannot open it');
-  dbs.appendChild(hlTable([
-    ['Database',r=>r.name], ['Size',r=>r.size_bytes==null?'no access':hlBytes(r.size_bytes),'num',r=>r.size_bytes==null?'dim':''],
+  section('Databases on this server').appendChild(hlTable([
+    ['Database',r=>r.name], ['Size',r=>r.size_bytes==null?'no access':hlGB(r.size_bytes),'num',r=>r.size_bytes==null?'dim':''],
     ['Connections',conText,null,r=>byDb[r.name]?.idleTx?'warn':''], ['Transactions',r=>Number(r.transactions).toLocaleString(),'num'],
     ['Rollback %',r=>r.rollback_percent,'num',r=>r.rollback_percent>=5?'bad':r.rollback_percent>=1?'warn':''],
     ['Cache hit %',r=>r.cache_hit_percent,'num',r=>r.cache_hit_percent!=null&&r.cache_hit_percent<95?'bad':r.cache_hit_percent!=null&&r.cache_hit_percent<99?'warn':''],
     ['Deadlocks',r=>r.deadlocks,'num',r=>r.deadlocks?'warn':''], ['Temp spill',r=>hlBytes(r.temp_bytes),'num',r=>r.temp_bytes>=10*1024**3?'warn':''],
     ['XID age',r=>Number(r.xid_age).toLocaleString(),'num',r=>r.xid_age>=1e9?'bad':r.xid_age>=5e8?'warn':'']
-  ],m.databases,'No databases visible.'));
-
-
-  const lim=m.limits||{};
-  section(`Queries running over ${lim.long_query_sec??5} s`).appendChild(hlTable([['Database',r=>r.database],['User',r=>r.user_name],['PID',r=>r.pid,'num'],['Running',r=>hlSecs(r.running_sec),'num','warn'],['Waiting on',r=>r.waiting_on],['Query',r=>r.query]],m.long_queries,'None right now.'));
-  section(`Idle in transaction over ${hlSecs(lim.idle_transaction_sec??60)}`,'holds locks and blocks vacuum').appendChild(hlTable([['Database',r=>r.database],['User',r=>r.user_name],['PID',r=>r.pid,'num'],['Idle for',r=>hlSecs(r.idle_sec),'num','warn'],['Last query',r=>r.last_query]],m.idle_transactions,'None right now.'));
-  section('Blocked queries').appendChild(hlTable([['Database',r=>r.database],['Blocked PID',r=>r.blocked_pid,'num'],['Waiting',r=>hlSecs(r.waiting_sec),'num','bad'],['Blocked by PID',r=>r.blocker_pid,'num'],['Blocker user',r=>r.blocker_user],['Blocker state',r=>r.blocker_state],['Blocked query',r=>r.blocked_query]],m.blocked,'None right now.'));
-
-  const c=m.checkpoints, total=(c.timed||0)+(c.requested||0);
-  section('Checkpoints',c.stats_reset?'since '+String(c.stats_reset).slice(0,10):'').appendChild(hlTable([['Timed',r=>Number(r.timed).toLocaleString(),'num'],['Requested',r=>Number(r.requested).toLocaleString(),'num'],['Requested %',()=>total?(100*c.requested/total).toFixed(1):'—','num'],['Written by checkpoints',r=>hlBytes(r.written_by_checkpoints_bytes),'num'],['Written by queries',r=>r.written_by_queries_bytes==null?'—':hlBytes(r.written_by_queries_bytes),'num']],[c],''));
+  ],m.databases,'No databases visible.'));    // always this database's row, and the others this login can see
   root.appendChild(wrap);
 }
 async function openHealth(){

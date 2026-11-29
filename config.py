@@ -80,7 +80,6 @@ config_cache_row_limit_users_deleted = 10000
 
 # log_api
 config_is_log_api = True
-config_is_log_api_all = False
 config_is_log_api_detail = False
 config_log_api_detail_max_kb = 64
 config_is_log_api_detail_mask = False
@@ -117,7 +116,7 @@ config_is_profile_update_last_active_at = True
 config_profile_metadata_sql = {}
 
 # queue
-config_queue_services = ["redis", "rabbitmq", "kafka", "celery"]
+config_queue_brokers = ["redis", "rabbitmq", "kafka", "celery"]
 config_queue_concurrency = 10
 config_queue_retry_max = 3
 config_queue_retry_wait_sec = 2
@@ -192,10 +191,11 @@ config_mongodb_my_create_allowed = {"test": ["post"]}
 
 # dict
 config_options = {
-"gender": ["male", "female"],
 "country": "files/country.txt",
 "country_dial_code": "files/country_dial_code.json",
 "currency": "files/currency.json",
+"language": "files/language.json",
+"timezone": "files/timezone.txt",
 }
 
 # schema
@@ -267,8 +267,21 @@ config_postgres_schema_master = {
 {"name":"address","datatype":"text"},
 {"name":"job_title","datatype":"text"},
 {"name":"about","datatype":"text"},
-{"name":"gender","datatype":"text"},
+{"name":"gender","datatype":"smallint","allowed_values":[1, 2],"int_mapping":{1: "Male", 2: "Female"}},
 {"name":"date_of_birth","datatype":"date"},
+{"name":"postal_code","datatype":"text"},
+{"name":"language","datatype":"text"},
+{"name":"timezone","datatype":"text"},
+{"name":"currency","datatype":"text"},
+{"name":"avatar_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"website","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"x_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"linkedin_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"facebook_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"instagram_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"github_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"youtube_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
+{"name":"behance_url","datatype":"text","regex":"^https?://\\S+\\Z","regex_message":"Must be a link starting with https://"},
 {"name":"dashboard","datatype":"jsonb"},
 {"name":"source","datatype":"smallint","write_blocked":["my"]},
 {"name":"parent_id","datatype":"bigint","write_blocked":["my"]},
@@ -351,15 +364,15 @@ config_postgres_schema_master = {
 {"name":"id","datatype":"bigint","identity":"always","is_primary_key": True},
 {"name":"created_at","datatype":"timestamptz","default":"now()","index":["btree(created_at)"]},
 {"name":"created_by_id","datatype":"bigint","index":["btree(created_by_id,created_at)"]},
-{"name":"ip_address","datatype":"text"},
-{"name":"response_type","datatype":"text"},
-{"name":"method","datatype":"text"},
-{"name":"path","datatype":"text"},
-{"name":"query_param","datatype":"text"},
+{"name":"api_id","datatype":"smallint"},
+{"name":"method","datatype":"smallint","int_mapping":{1: "GET", 2: "POST", 3: "PUT", 4: "PATCH", 5: "DELETE"}},
 {"name":"status_code","datatype":"smallint","index":["btree(status_code)"]},
 {"name":"response_time_ms","datatype":"integer"},
+{"name":"response_type","datatype":"smallint","int_mapping":{1: "direct", 2: "cache set", 3: "cache hit", 4: "background", 5: "error"}},
+{"name":"ip_address","datatype":"inet"},
 {"name":"error","datatype":"text"},
 {"name":"request_id","datatype":"text"},
+{"name":"query_param","datatype":"text"},
 {"name":"request_header","datatype":"jsonb"},
 {"name":"response_header","datatype":"jsonb"},
 {"name":"request_body","datatype":"text"},
@@ -508,6 +521,7 @@ config_api = {
 "/my/message-inbox": {"id": 31, "auth": ["jwt"], "is_connection_param": True},
 "/my/message-thread": {"id": 32, "auth": ["jwt"], "is_connection_param": True},
 "/my/message-socket": {"id": 33, "is_active": False},
+"/my/message-delete-thread": {"id": 108, "auth": ["jwt"], "is_connection_param": True},
 "/my/object-create-mongodb": {"id": 34, "auth": ["jwt"]},
 "/my/blob-preview-urls": {"id": 35, "auth": ["jwt"]},
 "/my/blob-delete-all": {"id": 36, "auth": ["jwt"]},

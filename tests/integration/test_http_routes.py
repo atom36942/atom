@@ -43,7 +43,7 @@ MISSING_SERVICE_ROUTES = [
     ("post", "/my/object-create-mongodb", {"params": {"database": "d", "table": "t"}, "json": {"a": 1}}, "mongodb client not initialized"),
     ("post", "/my/blob-preview-urls", {"json": {"service": "s3", "urls": ["x"]}}, "blob client not initialized"),
     ("post", "/my/blob-delete-url", {"json": {"service": "s3", "url": ["x"]}}, "blob client not initialized"),
-    ("post", "/my/object-create", {"params": {"table": "test", "queue": "redis"}, "json": {"title": "queued"}}, "redis producer not initialized"),
+    ("post", "/my/object-create", {"params": {"table": "test", "broker": "redis"}, "json": {"title": "queued"}}, "redis producer not initialized"),
     ("post", "/private/send-email", {"json": {"service": "ses", "sender": "a@b.test", "to": ["x@y.test"], "subject": "s", "text": "t"}}, "email client not initialized"),
     ("post", "/private/blob-upload-file", {"data": {"service": "s3", "container": "c"}, "files": {"file": FILE}}, "required postgres/blob client not initialized"),
     ("post", "/private/blob-upload-presigned", {"params": {"service": "s3", "container": "c"}}, "required postgres/blob client not initialized"),
@@ -328,6 +328,19 @@ class HttpRouteTests(unittest.TestCase):
         self.assertEqual(self.message(self.client.get("/my/message-inbox", params={"mode": "unread"}, headers=self.auth(self.bob)))["obj_list"], [])
         self.assertEqual(fetch(self.url, "SELECT read_at IS NOT NULL AS is_read FROM message WHERE description = 'hi bob'"), [{"is_read": True}])
 
+    def test_message_delete_thread_removes_only_that_conversation(self):
+        dave = app_login(self.client, path="/auth/signup-username-password", body={"role": 5, "username": "thread-dave", "password": "dave-pass"})
+        dave_id = self.client.get("/my/profile", headers=self.auth(dave)).json()["message"]["id"]
+        erin = app_login(self.client, path="/auth/signup-username-password", body={"role": 5, "username": "thread-erin", "password": "erin-pass"})
+        erin_id = self.client.get("/my/profile", headers=self.auth(erin)).json()["message"]["id"]
+        for sender, receiver_id, text in ((self.alice, dave_id, "thread a to d"), (dave, self.alice_id, "thread d to a"), (self.alice, erin_id, "thread a to e"), (erin, dave_id, "thread e to d")):
+            self.message(self.client.post("/my/object-create", params={"table": "message"}, json={"received_by_id": receiver_id, "description": text}, headers=self.auth(sender)))
+        self.assertEqual(self.message(self.client.delete("/my/message-delete-thread", params={"user_id": dave_id}, headers=self.auth(self.alice))), {"deleted_count": 2})    # both directions, sent and received
+        self.assertEqual([r["description"] for r in fetch(self.url, "SELECT description FROM message WHERE description LIKE 'thread %' ORDER BY id")], ["thread a to e", "thread e to d"])    # other conversations stay
+        self.assertEqual(self.message(self.client.delete("/my/message-delete-thread", params={"user_id": dave_id}, headers=self.auth(self.alice))), {"deleted_count": 0})
+        self.assertEqual(self.client.delete("/my/message-delete-thread", params={"user_id": dave_id}).status_code, 401)
+        self.message(self.client.delete("/my/message-delete-thread", headers=self.auth(self.alice)), 400)
+
     # 4. postgres admin tools
     def test_postgres_query_runners(self):
         self.assertEqual(self.message(self.client.post("/admin/postgres-query-runner-read", json={"sql": "SELECT count(*) AS n FROM users WHERE username = 'alice'"}, headers=self.auth(self.admin))), [{"n": 1}])
@@ -449,13 +462,13 @@ class HttpRouteTests(unittest.TestCase):
     def test_monitor_is_admin_only_and_traces_on_demand(self):
         self.assertEqual(self.client.get("/admin/monitor").status_code, 401)
         self.assertEqual(self.client.get("/admin/monitor", headers=self.auth(self.alice)).status_code, 403)
-        report = self.message(self.client.get("/admin/monitor", headers=self.auth(self.admin)))    # view=memory by default
+        report = self.message(self.client.get("/admin/monitor", params={"view": "memory"}, headers=self.auth(self.admin)))
         self.assertGreater(report["process"]["rss_bytes"], 0)
         names = {item["name"] for item in report["app_state"]}
         self.assertIn("cache_users_role", names)
         self.assertFalse(any(name.startswith(("func_", "client_")) for name in names))    # functions are skipped, clients only counted
         self.assertNotIn("clients", report)    # clients are listed once, in the app view
-        memory = lambda **params: self.message(self.client.get("/admin/monitor", params=params, headers=self.auth(self.admin)))
+        memory = lambda **params: self.message(self.client.get("/admin/monitor", params={"view": "memory", **params}, headers=self.auth(self.admin)))
         self.assertTrue(memory(trace="start")["trace"]["is_tracing"])
         self.assertTrue(memory()["trace"]["is_tracing"])    # still on until stopped (or 5 minutes)
         self.assertFalse(memory(trace="stop")["trace"]["is_tracing"])
@@ -463,23 +476,29 @@ class HttpRouteTests(unittest.TestCase):
 
     def test_monitor_views(self):
         view = lambda name, **params: self.message(self.client.get("/admin/monitor", params={"view": name, **params}, headers=self.auth(self.admin)))
-        requests = view("requests", hours=1)
-        self.assertTrue(requests["is_enabled"])
-        self.assertEqual(len(requests["timeline"]), 61)    # one bucket per minute, quiet minutes as zero
-        self.assertIn("p95_ms", requests["totals"])
-        errors = view("errors", hours=168)
-        self.assertNotIn("background", errors)    # background counters are listed once, in the background view
+        users = self.message(self.client.get("/admin/monitor", headers=self.auth(self.admin)))    # view=users by default
+        self.assertGreaterEqual(users["totals"]["users"], 1)
+        self.assertIn(1, {row["role"] for row in users["roles"]})
+        self.assertIn("/admin/monitor", {row["path"] for row in users["permissions"]})    # every route with user_check_permission, with the users holding it
+        log_api = view("log_api")
+        self.assertTrue(log_api["is_enabled"])
+        self.assertEqual(len(log_api["timeline"]), 7)    # its own window: one bucket per day for the last 7 days, quiet days as zero
+        self.assertEqual(len(view("log_api", group="month")["timeline"]), 24)
+        self.assertEqual(len(view("users", group="week")["created"]), 12)    # users created per week, the last 12
+        self.assertIn("p95_ms", log_api["totals"])
+        self.assertIn("groups", log_api["errors"])    # its failed requests come with it
+        self.assertNotIn("background", log_api["errors"])    # background counters are listed once, in the app view
         database = view("database")
         self.assertGreater(database["info"]["size_bytes"], 0)
-        self.assertTrue(database["info"]["user_name"])
         self.assertEqual([pool["name"] for pool in database["pools"] if pool["is_log_api"]], ["master"])
         self.assertIn("master", {pool["name"] for pool in database["pools"]})
         self.assertIn("users", {table["name"].split(".")[-1] for table in database["tables"]})
         self.assertEqual(self.client.get("/admin/monitor", params={"view": "database", "connection": "missing"}, headers=self.auth(self.admin)).status_code, 404)    # unknown connection: 404, as on every route
-        background = view("background")
+        app = self.client.get("/admin/monitor", params={"view": "app"}, headers=self.auth(self.admin))
+        background = self.message(app)["background"]
         self.assertIn("Buffer flush", {task["name"] for task in background["tasks"]})
         self.assertIn("log_api_write", {item["name"] for item in background["errors"]})
-        app = self.client.get("/admin/monitor", params={"view": "app"}, headers=self.auth(self.admin))
+        self.assertIn("connections", self.message(app)["redis"])
         config = {item["name"]: item["value"] for item in self.message(app)["config"]}
         self.assertIn("client_postgres_dict", {client["name"] for client in self.message(app)["clients"]})
         self.assertEqual(config["config_postgres_url_dict"], "set")    # secrets and URLs are masked
@@ -489,15 +508,15 @@ class HttpRouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/admin/monitor", params={"view": "requests", "hours": 5}, headers=self.auth(self.admin)).status_code, 400)
 
     def runtime_status(self):
-        """This worker's background error counters and buffered rows, from the monitor's background view."""
-        background = self.message(self.client.get("/admin/monitor", params={"view": "background"}, headers=self.auth(self.admin)))
+        """This worker's background error counters and buffered rows, from the monitor's app view."""
+        background = self.message(self.client.get("/admin/monitor", params={"view": "app"}, headers=self.auth(self.admin)))["background"]
         rows = lambda name: sum(item["rows"] for item in background["buffers"] if item["buffer"] == name)
         return {"error_count": {item["name"]: item["count"] for item in background["errors"]}, "buffer_rows_pending": {"create": rows("create"), "log_api": rows("log_api")}}
 
     def test_log_database_outage_is_counted_buffered_and_recovered(self):
         before = self.runtime_status()["error_count"]
         requests_sent = self.client.app.state.cache_postgres_table_rule["master"]["log_api"]["buffer_limit"] + 5    # enough to fill the buffer, so a request writes too
-        info_logged = lambda: fetch(self.url, "SELECT count(*) AS n FROM log_api WHERE path = '/info'")[0]["n"]
+        info_logged = lambda: fetch(self.url, "SELECT count(*) AS n FROM log_api WHERE api_id = $1", self.client.app.state.config_api["/info"]["id"])[0]["n"]
         time.sleep(1.2)    # let earlier requests flush so the baseline is complete
         logged_before = info_logged()
         fetch(self.url, "ALTER TABLE log_api RENAME TO log_api_offline")

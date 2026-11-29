@@ -227,7 +227,7 @@ def func_pgweb_pool(*, client_postgres_pgweb: dict, is_read_only: bool = False):
     return (is_read_only and client_postgres_pgweb.get("pool_read")) or client_postgres_pgweb.get("pool")
 
 async def func_pgweb_info(*, pool: asyncpg.Pool, connection_url: str, timeout_sec: int = 30) -> dict:
-    """Return database properties plus user-owned and extension-owned public object counts, in one round trip."""
+    """Return database properties plus user-owned and extension-owned public object counts and sizes, in one round trip."""
     row = await pool.fetchrow("""
         WITH ext AS (SELECT classid, objid FROM pg_depend WHERE deptype = 'e'),
         rel AS (SELECT c.oid, c.relkind, c.relispartition, (c.oid, 'pg_class'::regclass) IN (SELECT objid, classid FROM ext) AS is_ext
@@ -236,12 +236,16 @@ async def func_pgweb_info(*, pool: asyncpg.Pool, connection_url: str, timeout_se
                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'),
         user_table AS (SELECT oid FROM rel WHERE relkind IN ('r','p') AND NOT relispartition AND NOT is_ext)
         SELECT current_database() AS database, current_user AS user_name, current_setting('server_version') AS version,
-               pg_size_pretty(pg_database_size(current_database())) AS database_size,
+               pg_database_size(current_database()) AS database_size_bytes,
                pg_encoding_to_char(d.encoding) AS encoding, d.datcollate AS collation, current_setting('TimeZone') AS time_zone,
                (SELECT count(*) FROM user_table) AS tables,
                (SELECT count(*) FROM rel WHERE relkind = 'v' AND NOT is_ext) AS views,
                (SELECT count(*) FROM rel WHERE relkind = 'm' AND NOT is_ext) AS materialized_views,
                (SELECT count(*) FROM rel WHERE relkind IN ('i','I') AND NOT is_ext) AS indexes,
+               (SELECT coalesce(sum(pg_table_size(oid)), 0) FROM user_table) AS tables_size_bytes,
+               (SELECT coalesce(sum(pg_table_size(oid)), 0) FROM rel WHERE relkind = 'm' AND NOT is_ext) AS materialized_views_size_bytes,
+               (SELECT coalesce(sum(pg_relation_size(oid)), 0) FROM rel WHERE relkind = 'i' AND NOT is_ext) AS indexes_size_bytes,
+               (SELECT coalesce(sum(pg_relation_size(oid)), 0) FROM rel WHERE relkind = 'S' AND NOT is_ext) AS sequences_size_bytes,
                (SELECT count(*) FROM rel WHERE relkind = 'S' AND NOT is_ext) AS sequences,
                (SELECT count(*) FROM routine WHERE prokind IN ('f','w') AND NOT is_ext) AS functions,
                (SELECT count(*) FROM routine WHERE prokind = 'p' AND NOT is_ext) AS procedures,
@@ -272,7 +276,7 @@ async def func_pgweb_catalog(*, pool: asyncpg.Pool, kind: str, timeout_sec: int 
                    (SELECT count(*) FROM pg_policy p WHERE p.polrelid=c.oid) AS policies,""" if kind == "tables" else ""
         query = f"""
             SELECT n.nspname AS schema, c.relname AS name, $1::text AS type, pg_get_userbyid(c.relowner) AS owner, {table_counts}
-                   CASE WHEN c.relkind IN ('r','p','m') THEN pg_size_pretty(pg_total_relation_size(c.oid)) ELSE '—' END AS size,
+                   CASE WHEN c.relkind IN ('r','p','m') THEN to_char((pg_total_relation_size(c.oid))/1048576.0, CASE WHEN (pg_total_relation_size(c.oid)) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' ELSE '—' END AS size,
                    c.reltuples::bigint AS estimated_rows
             FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='public' AND c.relkind IN ({relkinds}) AND NOT c.relispartition
@@ -296,7 +300,7 @@ async def func_pgweb_catalog(*, pool: asyncpg.Pool, kind: str, timeout_sec: int 
         query, args = """
             SELECT n.nspname AS schema, i.relname AS name, t.relname AS table_name,
                    am.amname AS method, x.indisunique AS unique, x.indisprimary AS primary,
-                   pg_size_pretty(pg_relation_size(i.oid)) AS size, pg_get_indexdef(i.oid) AS definition
+                   to_char((pg_relation_size(i.oid))/1048576.0, CASE WHEN (pg_relation_size(i.oid)) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' AS size, pg_get_indexdef(i.oid) AS definition
             FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_class t ON t.oid=x.indrelid
             JOIN pg_namespace n ON n.oid=i.relnamespace JOIN pg_am am ON am.oid=i.relam
             WHERE n.nspname='public' AND (i.oid, 'pg_class'::regclass) NOT IN (SELECT objid, classid FROM pg_depend WHERE deptype='e') ORDER BY i.relname""", ()
@@ -473,7 +477,7 @@ async def func_pgweb_rows(*, pool: asyncpg.Pool, table: str, limit: int = 1000, 
                    (SELECT pa.attname FROM pg_index i JOIN pg_attribute pa ON pa.attrelid = i.indrelid AND pa.attnum = ANY(i.indkey)
                     WHERE i.indrelid = a.attrelid AND i.indisprimary AND i.indnkeyatts = 1
                     ORDER BY array_position(i.indkey::smallint[], pa.attnum) LIMIT 1) AS pk,
-                   pg_size_pretty(c.relpages::bigint * 8192) AS total_size, c.reltuples::bigint AS estimated_rows,
+                   to_char((c.relpages::bigint * 8192)/1048576.0, CASE WHEN (c.relpages::bigint * 8192) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' AS total_size, c.reltuples::bigint AS estimated_rows,
                    (SELECT array_agg(t.tgname::text ORDER BY t.tgname) FROM pg_trigger t
                     WHERE t.tgrelid = c.oid AND NOT t.tgisinternal AND t.tgenabled <> 'D' AND (t.tgtype & 4) <> 0) AS insert_triggers
             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
@@ -821,9 +825,9 @@ async def func_pgweb_detail(*, pool: asyncpg.Pool, table: str, part: str, timeou
                  WHEN 'v' THEN 'View' WHEN 'm' THEN 'Materialized view' WHEN 'f' THEN 'Foreign table'
                  ELSE c.relkind::text END AS kind,
                c.reltuples::bigint AS estimated_rows,
-               pg_size_pretty(pg_table_size(c.oid)) AS table_size,
-               pg_size_pretty(pg_indexes_size(c.oid)) AS index_size,
-               pg_size_pretty(pg_total_relation_size(c.oid)) AS total_size,
+               to_char((pg_table_size(c.oid))/1048576.0, CASE WHEN (pg_table_size(c.oid)) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' AS table_size,
+               to_char((pg_indexes_size(c.oid))/1048576.0, CASE WHEN (pg_indexes_size(c.oid)) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' AS index_size,
+               to_char((pg_total_relation_size(c.oid))/1048576.0, CASE WHEN (pg_total_relation_size(c.oid)) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' AS total_size,
                COALESCE(ts.spcname, 'pg_default') AS tablespace,
                CASE c.relpersistence WHEN 'p' THEN 'Permanent' WHEN 'u' THEN 'Unlogged' WHEN 't' THEN 'Temporary' END AS persistence,
                CASE WHEN c.relrowsecurity THEN CASE WHEN c.relforcerowsecurity THEN 'Forced' ELSE 'Enabled' END ELSE 'Disabled' END AS rls,
@@ -836,7 +840,7 @@ async def func_pgweb_detail(*, pool: asyncpg.Pool, table: str, part: str, timeou
                (SELECT string_agg(pg_get_indexdef(i.indexrelid, n, true), ', ' ORDER BY n)
                 FROM generate_series(1, i.indnkeyatts) n) AS columns,
                i.indisunique AS is_unique, i.indisprimary AS is_primary,
-               pg_size_pretty(pg_relation_size(idx.oid)) AS size,
+               to_char((pg_relation_size(idx.oid))/1048576.0, CASE WHEN (pg_relation_size(idx.oid)) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' AS size,
                pg_get_expr(i.indpred, i.indrelid) AS predicate,
                pg_get_indexdef(i.indexrelid, 0, true) AS def
         FROM pg_index i JOIN pg_class idx ON idx.oid = i.indexrelid
@@ -922,7 +926,7 @@ async def func_pgweb_detail(*, pool: asyncpg.Pool, table: str, part: str, timeou
         GROUP BY grantee, grantor ORDER BY grantee, grantor""", (schema, table)
     elif part == "partitions": query, args = """
         SELECT n.nspname AS schema, c.relname AS name, pg_get_expr(c.relpartbound, c.oid, true) AS bound,
-               c.reltuples::bigint AS estimated_rows, pg_size_pretty(pg_total_relation_size(c.oid)) AS size,
+               c.reltuples::bigint AS estimated_rows, to_char((pg_total_relation_size(c.oid))/1048576.0, CASE WHEN (pg_total_relation_size(c.oid)) < 10485760 THEN 'FM999,999,990.00' ELSE 'FM999,999,990.0' END) || ' MB' AS size,
                COALESCE(ts.spcname, 'pg_default') AS tablespace
         FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
         JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_tablespace ts ON ts.oid = c.reltablespace
@@ -946,20 +950,16 @@ async def func_pgweb_detail(*, pool: asyncpg.Pool, table: str, part: str, timeou
     return {"rows": [dict(row) for row in await pool.fetch(query, *args, timeout=timeout_sec)]}
 
 async def func_pgweb_health(*, pool: asyncpg.Pool, long_query_sec: int = 5, idle_transaction_sec: int = 60, top: int = 50, timeout_sec: int = 20) -> dict:
-    """The health of the whole server the connection is on, as far as its login may see (PostgreSQL decides: another user's sessions show no state or query without pg_read_all_stats or pg_monitor,
-    a database it may not open shows no size): the server, every database's counters, connections by database and state, queries running over long_query_sec, sessions idle in a transaction
-    over idle_transaction_sec, blocked queries and who blocks them, checkpoints, and the upgrade check Monitor gives for its master (func_monitor_database_upgrade), over every database's counters.
+    """The health of the connected database, then the server it is on, as far as its login may see (PostgreSQL decides: another user's sessions show no state or query without pg_read_all_stats or pg_monitor,
+    a database it may not open shows no size). This database: the upgrade check Monitor gives for its master (func_monitor_database_upgrade) over its own counters (connections and write load are the
+    server's, which it shares), its queries running over long_query_sec, sessions idle in a transaction over idle_transaction_sec, and blocked queries. The server: every database's counters
+    and connections by database and state (checkpoints only date the counters).
     One read-only transaction with a statement timeout, so it never changes or holds up the server."""
     async with pool.acquire() as conn, conn.transaction(readonly=True):
         await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_sec * 1000)}")
         server = dict(await conn.fetchrow("""
-            SELECT current_setting('server_version') AS version, current_setting('server_version_num')::int AS version_num, current_user AS user_name, host(inet_server_addr()) AS host, inet_server_port() AS port,
-                   extract(epoch FROM now() - pg_postmaster_start_time())::bigint AS uptime_sec, (SELECT count(*) FROM pg_stat_activity) AS connections, current_setting('max_connections')::int AS max_connections,
-                   current_setting('shared_buffers') AS shared_buffers, current_setting('work_mem') AS work_mem, current_setting('max_wal_size') AS max_wal_size,
-                   (SELECT count(*) FROM pg_database WHERE NOT datistemplate) AS databases,
-                   (SELECT count(*) FROM pg_database WHERE NOT datistemplate AND NOT has_database_privilege(datname, 'CONNECT')) AS databases_no_access,
-                   (SELECT sum(pg_database_size(datname)) FROM pg_database WHERE NOT datistemplate AND has_database_privilege(datname, 'CONNECT'))::bigint AS size_bytes,
-                   (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) OR pg_has_role(current_user, 'pg_read_all_stats', 'MEMBER') AS sees_all""", timeout=timeout_sec))
+            SELECT current_database() AS database, current_setting('server_version_num')::int AS version_num, host(inet_server_addr()) AS host,
+                   (SELECT count(*) FROM pg_stat_activity) AS connections, current_setting('max_connections')::int AS max_connections""", timeout=timeout_sec))
         databases = await conn.fetch("""
             SELECT d.datname AS name, CASE WHEN has_database_privilege(d.datname, 'CONNECT') THEN pg_database_size(d.datname) END AS size_bytes, s.numbackends AS connections,
                    s.xact_commit + s.xact_rollback AS transactions, round(100.0 * s.xact_rollback / nullif(s.xact_commit + s.xact_rollback, 0), 2)::float AS rollback_percent,
@@ -971,36 +971,36 @@ async def func_pgweb_health(*, pool: asyncpg.Pool, long_query_sec: int = 5, idle
             FROM pg_stat_activity GROUP BY 1, 2 ORDER BY 3 DESC, 1""", timeout=timeout_sec)
         long_queries = await conn.fetch("""
             SELECT datname AS database, usename AS user_name, pid, extract(epoch FROM now() - query_start)::bigint AS running_sec, wait_event_type || ':' || wait_event AS waiting_on, left(query, 500) AS query
-            FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() AND query_start < now() - make_interval(secs => $1) ORDER BY query_start LIMIT $2""", long_query_sec, top, timeout=timeout_sec)
+            FROM pg_stat_activity WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid() AND query_start < now() - make_interval(secs => $1) ORDER BY query_start LIMIT $2""", long_query_sec, top, timeout=timeout_sec)
         idle_transactions = await conn.fetch("""
             SELECT datname AS database, usename AS user_name, pid, extract(epoch FROM now() - state_change)::bigint AS idle_sec, left(query, 500) AS last_query
-            FROM pg_stat_activity WHERE state LIKE 'idle in transaction%' AND state_change < now() - make_interval(secs => $1) ORDER BY state_change LIMIT $2""", idle_transaction_sec, top, timeout=timeout_sec)
+            FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%' AND state_change < now() - make_interval(secs => $1) ORDER BY state_change LIMIT $2""", idle_transaction_sec, top, timeout=timeout_sec)
         blocked = await conn.fetch("""
             SELECT a.datname AS database, a.pid AS blocked_pid, extract(epoch FROM now() - a.query_start)::bigint AS waiting_sec, b.pid AS blocker_pid, b.usename AS blocker_user, b.state AS blocker_state, left(a.query, 500) AS blocked_query
-            FROM pg_stat_activity a CROSS JOIN LATERAL unnest(pg_blocking_pids(a.pid)) AS x(pid) JOIN pg_stat_activity b ON b.pid = x.pid ORDER BY waiting_sec DESC LIMIT $1""", top, timeout=timeout_sec)
+            FROM pg_stat_activity a CROSS JOIN LATERAL unnest(pg_blocking_pids(a.pid)) AS x(pid) JOIN pg_stat_activity b ON b.pid = x.pid WHERE a.datname = current_database() ORDER BY waiting_sec DESC LIMIT $1""", top, timeout=timeout_sec)
         # checkpoints moved from pg_stat_bgwriter to pg_stat_checkpointer in PostgreSQL 17
         checkpoints = dict(await conn.fetchrow("""
             SELECT num_timed AS timed, num_requested AS requested, buffers_written * current_setting('block_size')::bigint AS written_by_checkpoints_bytes, NULL::bigint AS written_by_queries_bytes, stats_reset FROM pg_stat_checkpointer"""
             if server["version_num"] >= 170000 else """
             SELECT checkpoints_timed AS timed, checkpoints_req AS requested, buffers_checkpoint * current_setting('block_size')::bigint AS written_by_checkpoints_bytes,
                    buffers_backend * current_setting('block_size')::bigint AS written_by_queries_bytes, stats_reset FROM pg_stat_bgwriter""", timeout=timeout_sec))
-        # the upgrade check over the whole server: every database's reads, spills and deadlocks summed, since the oldest reset
+        # the upgrade check over this database: its own reads, spills and deadlocks since its reset
         stats = dict(await conn.fetchrow("""
             SELECT sum(blks_hit)::bigint AS blks_hit, sum(blks_read)::bigint AS blks_read, sum(temp_bytes)::bigint AS temp_bytes, sum(deadlocks)::bigint AS deadlocks,
                    coalesce(min(stats_reset), $1, pg_postmaster_start_time()) AS stats_reset, extract(epoch FROM now() - coalesce(min(stats_reset), $1, pg_postmaster_start_time()))::float AS stats_age_sec,
                    pg_size_bytes(current_setting('shared_buffers')) AS shared_buffers_bytes, pg_size_bytes(current_setting('work_mem')) AS work_mem_bytes, current_setting('server_version_num')::int AS version_num
-            FROM pg_stat_database WHERE datname IS NOT NULL""", checkpoints["stats_reset"], timeout=timeout_sec))    # counters never reset run since the cluster's stats began, which the checkpoint counters' reset dates (a restart keeps them)
-        stats["server_bytes"] = server["size_bytes"]
+            FROM pg_stat_database WHERE datname = current_database()""", checkpoints["stats_reset"], timeout=timeout_sec))    # counters never reset run since the cluster's stats began, which the checkpoint counters' reset dates (a restart keeps them)
         wal = dict(await conn.fetchrow("""
             SELECT wal_bytes::float, extract(epoch FROM now() - coalesce(stats_reset, pg_postmaster_start_time()))::float AS age_sec, pg_size_bytes(current_setting('max_wal_size')) AS max_wal_bytes,
                    extract(epoch FROM current_setting('checkpoint_timeout')::interval)::float AS checkpoint_timeout_sec FROM pg_stat_wal""", timeout=timeout_sec)) if server["version_num"] >= 140000 else {}
-    info = {"name": "every database", "host": server["host"], "size_bytes": server["size_bytes"], "connections": server["connections"], "max_connections": server["max_connections"]}
+    info = {"name": server["database"], "host": server["host"], "size_bytes": next((row["size_bytes"] for row in databases if row["name"] == server["database"]), None), "connections": server["connections"], "max_connections": server["max_connections"]}
     upgrade = func_monitor_database_upgrade(info=info, stats=stats, wal=wal)
     for signal in upgrade["signals"]:
-        if signal["name"] == "Data size": signal["detail"] = "data this login can see"    # growth needs each database's tables
-    upgrade["request"] = (f"PostgreSQL server {server['host'] or 'on a local socket'} needs an upgrade (from Atom PgWeb server health, {upgrade['window']}):\n" + "\n".join(f"- {action}" for action in upgrade["actions"])) if upgrade["actions"] else ""
+        if signal["name"] == "Data size": signal["detail"] = ""    # growth needs the tables' history
+        if signal["name"] in ("Connections", "Write load"): signal["detail"] = "whole server"    # shared by every database on it
+    upgrade["request"] = (f"PostgreSQL server {server['host'] or 'on a local socket'} needs an upgrade (from Atom PgWeb database health, database {server['database']}, {upgrade['window']}):\n" + "\n".join(f"- {action}" for action in upgrade["actions"])) if upgrade["actions"] else ""
     return {"server": server, "databases": [dict(row) for row in databases], "connections": [dict(row) for row in connections], "long_queries": [dict(row) for row in long_queries],
-            "idle_transactions": [dict(row) for row in idle_transactions], "blocked": [dict(row) for row in blocked], "checkpoints": checkpoints, "upgrade": upgrade,
+            "idle_transactions": [dict(row) for row in idle_transactions], "blocked": [dict(row) for row in blocked], "upgrade": upgrade,
             "limits": {"long_query_sec": long_query_sec, "idle_transaction_sec": idle_transaction_sec}}
 
 async def func_pgweb(*, app_state: State, action: str, **params) -> dict:

@@ -178,7 +178,7 @@ class TableRuleTests(unittest.TestCase):
                                 ({"name": "n", "datatype": "text", "regex": "^a'$"}, "single quote"), ({"name": "n", "datatype": "text", "regex": "^a$", "regex_message": ""}, "regex_message is the error")):
             with self.subTest(column=column), self.assertRaisesRegex(Exception, message): func_postgres_schema_config_validate(config_postgres_schema={"table": {"t": {"column": [column]}}})
         atom = func_postgres_column_regex_dict(schemas={"master": MASTER})["master"]["users"]
-        self.assertEqual(sorted(atom), ["email_secondary", "mobile_secondary", "password", "username"])
+        self.assertEqual(sorted(atom), ["avatar_url", "behance_url", "email_secondary", "facebook_url", "github_url", "instagram_url", "linkedin_url", "mobile_secondary", "password", "username", "website", "x_url", "youtube_url"])
         self.assertEqual(atom["password"][1], "Password must be 6-120 characters and contain no spaces")
 
     def test_users_setup_runs_on_master_only(self):

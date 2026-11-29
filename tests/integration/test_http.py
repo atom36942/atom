@@ -172,10 +172,10 @@ class HttpIntegrationTests(unittest.TestCase):
         self.assertEqual(second.headers.get("x-cache"), "hit")
         self.assertEqual(first.json(), second.json())
         deadline, types = time.time() + 10, set()
-        while time.time() < deadline and not {"direct_cache_set", "cache_response"} <= types:
-            types = {r["response_type"] for r in fetch(self.reports_url, "SELECT response_type FROM log_api WHERE path = '/public/object-read' AND query_param LIKE '%order=id+desc%'")}
+        while time.time() < deadline and not {2, 3} <= types:    # cache set, then cache hit
+            types = {r["response_type"] for r in fetch(self.reports_url, "SELECT response_type FROM log_api WHERE api_id = $1", self.api_id("/public/object-read"))}
             time.sleep(0.5)
-        self.assertTrue({"direct_cache_set", "cache_response"} <= types, types)
+        self.assertTrue({2, 3} <= types, types)
 
     def test_cache_hit_is_sent_gzipped_only_to_clients_that_accept_it(self):
         params = {"table": "test", "order": "id asc"}
@@ -213,9 +213,9 @@ class HttpIntegrationTests(unittest.TestCase):
         self.assertNotIn("export failed", response.text)
         deadline, rows_logged = time.time() + 10, []
         while time.time() < deadline and not rows_logged:
-            rows_logged = fetch(self.reports_url, "SELECT status_code, response_type, error FROM log_api WHERE path = '/test-stream-error'")
+            rows_logged = fetch(self.reports_url, "SELECT status_code, response_type, error FROM log_api WHERE api_id = 9001")
             time.sleep(0.5)
-        self.assertEqual(rows_logged, [{"status_code": 200, "response_type": "error", "error": "export failed midway"}])
+        self.assertEqual(rows_logged, [{"status_code": 200, "response_type": 5, "error": "export failed midway"}])    # 5: error
 
     def test_rate_limit_returns_429(self):
         statuses = [self.client.post("/public/password-hash", json={"password": "x"}).status_code for _ in range(6)]
@@ -231,7 +231,7 @@ class HttpIntegrationTests(unittest.TestCase):
         self.assertEqual([hash_as(direct, f"9.9.9.{i}") for i in range(6)], [200] * 5 + [429])   # fake headers do not help
         deadline, rows = time.time() + 10, []
         while time.time() < deadline and not rows:
-            rows = fetch(self.reports_url, "SELECT ip_address FROM log_api WHERE ip_address = '49.36.10.5' LIMIT 1")
+            rows = fetch(self.reports_url, "SELECT host(ip_address) AS ip_address FROM log_api WHERE ip_address = '49.36.10.5' LIMIT 1")
             time.sleep(0.5)
         self.assertEqual(rows, [{"ip_address": "49.36.10.5"}])
 
@@ -256,11 +256,12 @@ class HttpIntegrationTests(unittest.TestCase):
         self.client.get("/my/profile")
         deadline, rows = time.time() + 10, []
         while time.time() < deadline:
-            rows = fetch(self.reports_url, "SELECT status_code, response_type FROM log_api WHERE path = '/my/profile'")
+            rows = fetch(self.reports_url, "SELECT status_code, response_type, method FROM log_api WHERE api_id = $1", self.api_id("/my/profile"))
             if {200, 401} <= {r["status_code"] for r in rows}: break
             time.sleep(0.5)
         self.assertTrue({200, 401} <= {r["status_code"] for r in rows}, rows)
-        self.assertIn("error", {r["response_type"] for r in rows})
+        self.assertIn(5, {r["response_type"] for r in rows})    # 5: error
+        self.assertEqual({r["method"] for r in rows}, {1})    # 1: GET
 
     def test_each_response_has_a_request_id_that_leads_to_its_log_row(self):
         own = self.client.get("/my/profile").headers["x-request-id"]
@@ -275,8 +276,11 @@ class HttpIntegrationTests(unittest.TestCase):
             time.sleep(0.5)
         self.assertEqual(rows, [{"status_code": 401}])
 
+    def api_id(self, path):
+        return self.app.state.config_api[path]["id"]
+
     def logged_count(self, path):
-        return fetch(self.reports_url, "SELECT count(*) AS n FROM log_api WHERE path = $1", path)[0]["n"]
+        return fetch(self.reports_url, "SELECT count(*) AS n FROM log_api WHERE api_id = $1", self.api_id(path))[0]["n"]
 
     def wait_logged(self, path):
         deadline = time.time() + 10
@@ -322,16 +326,11 @@ class HttpIntegrationTests(unittest.TestCase):
         off = read("detail-off-00001")[0]
         self.assertEqual((off["request_header"], off["response_header"], off["request_body"], off["response_body"]), (None, None, None, None))
 
-    def test_paths_outside_config_api_are_logged_only_with_config_is_log_api_all(self):
-        self.client.get("/favicon.ico")    # not a route: 404, not logged by default
+    def test_only_config_api_routes_are_logged(self):
+        self.client.get("/favicon.ico")    # not a route: 404, never logged
         self.client.get("/my/profile")
         self.assertTrue(self.wait_logged("/my/profile"))
-        self.assertEqual(self.logged_count("/favicon.ico"), 0)
-        self.app.state.config_is_log_api_all = True
-        try: self.client.get("/favicon.ico")
-        finally: self.app.state.config_is_log_api_all = False
-        self.assertEqual(self.wait_logged("/favicon.ico"), 1)
-
+        self.assertEqual(fetch(self.reports_url, "SELECT count(*) AS n FROM log_api WHERE api_id IS NULL")[0]["n"], 0)    # every row names a config_api route
 
 @requires_postgres
 class LogApiOffIntegrationTests(unittest.TestCase):

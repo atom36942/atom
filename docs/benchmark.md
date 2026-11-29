@@ -127,7 +127,7 @@ Median of 30 requests (bulk: 7 local, 5 remote) on the 10M table. "Remote" means
 
 ## 7. Queue
 
-`POST /my/object-create?queue=redis` with 100 users. The API accepts each create and answers at once; one `consumer_redis` process writes the rows.
+`POST /my/object-create?broker=redis` with 100 users. The API accepts each create and answers at once; one `consumer_redis` process writes the rows.
 
 | | Result |
 |---|---|

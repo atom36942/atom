@@ -153,6 +153,12 @@ def func_check_api_config(*, app: FastAPI) -> None:
     for name, scheme in schemes.items(): func_webhook_verify_scheme_check(name=name, scheme=scheme)
     if not isinstance(config_api, dict): raise Exception("config_api must be dict")
     route_paths = {route.path for route in func_app_route_list(app=app) if hasattr(route, "path")}
+    # one path, one method: a path names one API (its config_api entry, its log_api api_id), so each action gets its own path (/user/read, /user/delete), never GET and DELETE on one
+    methods_by_path = {}
+    for route in func_app_route_list(app=app):
+        for method in (getattr(route, "methods", None) or set()) - {"HEAD"}: methods_by_path.setdefault(route.path, set()).add(method)
+    for path, methods in sorted(methods_by_path.items()):
+        if len(methods) > 1: raise Exception(f"{path} has more than one method ({', '.join(sorted(methods))}): one path, one method, so name each action its own path (e.g. /user/read, /user/delete)")
     websocket_paths = {route.path for route in func_app_route_list(app=app) if isinstance(route, WebSocketRoute)}
     # ids under 200 belong to Atom, so a new Atom route never takes a project's id
     project_paths = {route.path for route in func_app_route_list(app=app) if hasattr(route, "path") and getattr(getattr(route, "endpoint", None), "__module__", "").startswith("router_extend")}

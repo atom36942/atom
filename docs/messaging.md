@@ -24,6 +24,12 @@ Returns the **latest message per conversation** (one row per conversation partne
 Fetches the back-and-forth conversation with another participant, newest first (`order`, `limit`, `after` as in [Paging](crud.md#paging): each `after` gives the messages before the oldest one shown):
 - Automatically marks incoming unread messages as read (`read_at = now()`).
 
+### Deleting Messages:
+A delete removes the row, so the message is gone for both users.
+- **One message**: `POST /my/object-delete` with `{"table": "message", "ids": [7]}`: your own (default `ownership_column=created_by_id`) or one sent to you (`?ownership_column=received_by_id`).
+- **A conversation** (`DELETE /my/message-delete-thread?user_id=42`): every message between you and user 42, both directions; returns `{"deleted_count"}`. Refused (403) when `message` is not in `control.my_delete_all`.
+- **All your messages**: `DELETE /my/object-delete-all?table=message`, then again with `&ownership_column=received_by_id`; each call deletes up to 5,000 rows and returns `{"deleted_count", "has_more"}`: repeat while `has_more`.
+
 ### Live Messages (`/my/message-socket` WebSocket):
 Off by default; turn it on with `"/my/message-socket": {"id": 33, "is_active": True}` in `config_extend.py`. WebSocket entries in `config_api` accept only `id` and `is_active` (startup fails on any other key, since the HTTP middleware never runs for WebSockets), so the socket authenticates itself:
 
@@ -32,7 +38,7 @@ Off by default; turn it on with `"/my/message-socket": {"id": 33, "is_active": T
 3. Bad input, an unknown recipient, or the rate limit returns `{"type": "error", "message": "..."}` and keeps the connection open.
 4. When the access token expires, the socket closes with 1008 `token expired`; refresh with `/my/token-refresh` and reconnect.
 
-Reference client: `/page/message`. Log in with username and password (the standard login page) (`/auth/login-username-password`), enter the other user's id, and send messages; it loads history from `/my/message-thread` and shows new messages live. It is built on the page standard ([Reference code](frontend.md#reference-code)): any role may log in (the role field is optional), a deactivated or deleted account is logged out, the login is renewed before it runs out and again before reconnecting, and it keeps `{v, token, user, synced_at, peer_id}` in one localStorage key, `message` (never the password), so a reload reconnects; Logout clears the key in every open tab. localStorage is per browser, so use a second browser profile for the other user.
+Reference client: `/page/message`. Log in with username and password (the standard login page) (`/auth/login-username-password`); the left side is the Inbox, your latest message per conversation, newest first (`/my/message-inbox`, unread marked, paged by cursor); its users icon opens New message, every other active user (`/private/user-read`, searched by username, paged by cursor); choosing a conversation or a user opens it on the right (history from `/my/message-thread`, new messages live from the socket). It deletes one message, a conversation or all your messages (the routes above), each after a confirmation. With the socket off it sends through `/my/object-create` and reads the inbox and the open conversation again every 15 seconds. It is built on the page standard ([Reference code](frontend.md#reference-code)): any role may log in (the role field is optional), a deactivated or deleted account is logged out, the login is renewed before it runs out and again before reconnecting, and it keeps `{v, token, user, synced_at, peer}` in one localStorage key, `message` (never the password), so a reload reopens the last conversation; Logout clears the key in every open tab. On a phone the inbox and the conversation take the screen in turn. localStorage is per browser, so use a second browser profile for the other user.
 
 Limits are keyword defaults of `func_message_socket`: `auth_timeout_sec` (5), `description_length_max` (4000 characters), `rate_limit_per_minute` (60 messages per connection), `connection_per_user_max` (5 open sockets per user). Delivery reaches sockets in the same worker only, so startup fails if the socket is active with `config_uvicorn_workers` > 1. Account status (deactivated or deleted) is not rechecked during a connection.
 

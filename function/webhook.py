@@ -16,7 +16,7 @@ from .background import func_runtime_error_record
 from .middleware import func_api_error
 from .queues import QUEUE_POSTGRES_NOTIFY
 from .queues import func_queue_postgres_job_take
-WEBHOOK_CHANNEL = "webhook_deliver"
+WEBHOOK_TASK = "webhook_deliver"
 WEBHOOK_EVENT_REGEX = re.compile(r"^[a-z0-9_.-]{1,100}\Z")
 WEBHOOK_SEND = f"WITH job AS (INSERT INTO queue_job (task, payload) SELECT $1, jsonb_build_object('webhook_id', id, 'message_id', 'msg_' || replace(gen_random_uuid()::text, '-', ''), 'event', $2::text, 'data', $3::jsonb) FROM webhook WHERE is_active AND $2 = ANY(events) RETURNING id) SELECT (SELECT count(*) FROM job), pg_notify('{QUEUE_POSTGRES_NOTIFY}', $1)"  # noqa: S608 - a constant, values bound as $n
 
@@ -62,7 +62,7 @@ async def func_webhook_send(*, client_postgres: Any, event: str, data: dict) -> 
     client_postgres is a pool or a connection: pass the connection of an open transaction and the deliveries are queued only if it commits. Returns the number queued."""
     if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
     func_webhook_event_check(event=event)
-    return await client_postgres.fetchval(WEBHOOK_SEND, WEBHOOK_CHANNEL, event, orjson.dumps(data).decode())
+    return await client_postgres.fetchval(WEBHOOK_SEND, WEBHOOK_TASK, event, orjson.dumps(data).decode())
 
 async def func_webhook_deliver(*, client_postgres: Any, client_http: httpx.AsyncClient, payload: Any, timeout_sec: float = 10) -> None:
     """POST one queued delivery to its webhook, signed; raises on anything but a 2xx so the queue retries it. A webhook deleted or turned off since is skipped."""
@@ -84,7 +84,7 @@ async def func_webhook_deliver_periodic_task(*, client_postgres: asyncpg.Pool, c
         return None
     while True:
         try:
-            if await func_queue_postgres_job_take(client_postgres=client_postgres, channel=WEBHOOK_CHANNEL, run=run, retry_max=retry_max, retry_wait_sec=retry_wait_sec) is None: await asyncio.sleep(poll_sec)
+            if await func_queue_postgres_job_take(client_postgres=client_postgres, task=WEBHOOK_TASK, run=run, retry_max=retry_max, retry_wait_sec=retry_wait_sec) is None: await asyncio.sleep(poll_sec)
         except asyncio.CancelledError: raise
         except Exception as e:
             func_runtime_error_record(runtime_error_count=runtime_error_count, key="webhook_deliver", error=e)

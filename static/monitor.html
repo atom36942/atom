@@ -74,12 +74,16 @@ dialog.dlg:has(.kv-group){max-height:min(640px,calc(100vh - 32px))}    /* My pro
 dialog.dlg input,dialog.dlg select{width:100%;height:var(--control-h);margin:0;padding:0 12px;font-family:var(--font);font-size:var(--fs);color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:var(--radius);box-shadow:none}
 dialog.dlg input:focus,dialog.dlg select:focus{outline:none;border-color:var(--accent)}
 dialog.dlg input:disabled{color:var(--muted);background:rgba(var(--hl),.02)}
-/* the × in every editable text field of a dialog (inputClears): on the right, only while the field has text; the text colour, so dark on light and light on dark */
+/* the × in every editable text field (inputClears): on the right, only while the field has text; the text colour, so dark on light and light on dark */
 .input-clear-wrap{position:relative;display:flex;width:100%;min-width:0}    /* the field's own width: the wrap takes it, the field fills it (flex: no line gap under it) */
 .input-clear-wrap:has(>.kv-input){max-width:260px}
-dialog.dlg .input-clear-wrap>input{flex:1 1 auto;width:100%;max-width:none;padding-right:36px}
+.input-clear-wrap>input{flex:1 1 auto;width:100%;min-width:0;padding-right:34px}
+dialog.dlg .input-clear-wrap>input{max-width:none;padding-right:36px}
+input[type="search"]::-webkit-search-cancel-button{display:none}
+.pw-wrap .input-clear{right:34px}.pw-wrap .input-clear-wrap>input,dialog.dlg .pw-wrap .input-clear-wrap>input{padding-right:64px}    /* a password field: the × left of the eye */    /* the browser's own ×: this page's × replaces it */
 button.input-clear{position:absolute;top:50%;right:6px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text);opacity:.75;cursor:pointer}
 button.input-clear:hover{opacity:1;background:rgba(var(--hl),.1)}
+button.input-clear.search,button.input-clear.search:hover:not(:disabled){color:var(--danger);opacity:1;background:none}    /* a search box's ×: red in both themes, no fill on hover */
 button.input-clear[hidden]{display:none}
 button.input-clear svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 dialog.dlg .pw-wrap input{padding-right:40px}
@@ -100,7 +104,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .field-help{margin:0;color:var(--muted);font-size:var(--fs-small)}
 .pw-wrap{position:relative;display:flex}
 .pw-wrap input{flex:1;padding-right:40px}
-.pw-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.pw-eye{position:absolute;right:2px;z-index:1;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .pw-eye:hover:not(:disabled){background:none;color:var(--text)}
 .pw-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .kv-btn{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -128,6 +132,14 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .kv-group-head>.kv-group{margin:0;color:var(--text);font-size:var(--fs);font-weight:600}
 .kv-section>.kv{border:0;border-radius:0;background:transparent}    /* a group's caption right over its card; the dialog's gap separates the groups */    /* a small caption over a group of rows (My profile: Account, Access, Profile) */
 .kv-group:first-child{margin-top:0}
+/* My profile's tabs, in the dialog's header: the title on the left as in every dialog, Account and Profile small and centred on the title's line, the chosen one underlined; one pane shows at a time */
+.dlg-head{position:relative}
+.dlg-head>.pf-tabs{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:2px}    /* on the title's line, in the header's middle */
+.pf-tabs button{height:30px;padding:0 9px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--dlg-head-sub);font-size:12px;font-weight:600;letter-spacing:.01em}
+.pf-tabs button[aria-selected="true"]{color:var(--dlg-head-ink);border-bottom-color:var(--dlg-head-ink)}
+.pf-tabs button:hover:not(:disabled){background:none;color:var(--dlg-head-ink)}
+.pf-pane{display:grid;gap:14px}
+.pf-pane[hidden]{display:none}
 .sync-progress{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .sync-fill{height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .3s ease}
 .sync-status{margin:0;color:var(--muted)}
@@ -164,9 +176,8 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-intro h1{margin:16px 0;font-family:Georgia,"Times New Roman",serif;font-size:38px;font-weight:600;line-height:1.15}
 .login-intro>p{margin:0 0 28px;color:var(--muted);font-size:15px;max-width:520px}
 .login-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.login-feature{display:flex;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.login-feature{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 .login-feature strong{display:block;font-size:14px;font-weight:600}
-.login-feature p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .feature-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:rgba(43,108,176,.18);color:var(--brand-ink)}
 .feature-icon svg,.login-input>svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .login-card{border:1px solid var(--line-strong);border-radius:12px;background:var(--card);box-shadow:0 20px 50px rgba(0,0,0,.45);overflow:hidden}
@@ -174,13 +185,18 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-body{display:grid;gap:16px;padding:20px 26px 26px}
 .login-body .field{grid-template-columns:none;padding:0;border:0}
 .login-input{position:relative;display:flex;align-items:center}
-.login-input>svg{position:absolute;left:11px;color:var(--muted);pointer-events:none}
+.login-input>svg{position:absolute;left:11px;z-index:1;color:var(--muted);pointer-events:none}    /* above the field's × wrap */
 .login-input input{width:100%;padding-left:36px}
 .login-input.pw-wrap input{padding-right:40px}
 .login-btn{width:100%;height:45px;margin-top:6px;border-radius:var(--radius);font-size:14px;border:none;background:var(--brand);color:#fff;font-weight:600}
 .login-card input{height:45px;border-radius:var(--radius);font-size:14px}    /* the apps' login card: 45px fields and button with the 8px corners, 14px text; label 8px over its field, 16px between fields, 22px to the button */
 .login-card .field{gap:8px}
 .login-card .field label{font-size:13px}
+/* the login fields: the label sits inside the field and moves up, small, once the field has focus or text (so it never disappears) */
+.login-card .login-input>label{position:absolute;left:36px;top:50%;z-index:1;transform:translateY(-50%);font-size:14px;font-weight:400;color:var(--muted);pointer-events:none;transition:top .15s,font-size .15s}
+.login-card .login-input:has(input:focus,input:not(:placeholder-shown))>label{top:13px;font-size:11px;font-weight:600}
+.login-card .login-input input{height:50px;padding-top:16px}
+.login-card .login-input input::placeholder{color:transparent}
 .login-card .dlg-head{padding:16px 20px}
 .login-card .dlg-head h3{font-size:17px}
 .login-btn:hover:not(:disabled){background:#2c5282;border:none}
@@ -188,7 +204,6 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 /* Settings: one row per setting, each a choice of a few options (Theme: Dark, Light, System; Density: Comfortable, Compact) */
 .setting-row{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px}
 .setting-row strong{display:block;font-weight:600}
-.setting-row p{margin:2px 0 0;color:var(--muted);font-size:var(--fs-small)}
 .choices{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:4px;padding:4px;border-radius:var(--radius);background:var(--panel)}
 dialog.dlg .choices button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-weight:600}
 dialog.dlg .choices button:hover:not(:disabled){background:transparent;color:var(--text);border-color:transparent}
@@ -197,100 +212,103 @@ dialog.dlg .choices button[aria-checked="true"]{background:var(--card);border-co
 /* ==== end atom page: look ==== */
 .wrap{max-width:1100px;margin:0 auto;padding:32px 20px 48px}
 header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
-h1{margin:0;font-size:22px;font-weight:700}
-.sub{margin:2px 0 0;color:var(--muted);font-size:13px}
-#subtitle{font-size:11px;line-height:1.5;opacity:.7;min-height:1.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 header>div:first-child{flex:1 1 auto;min-width:0}
-/* the DB line under the page name: host / database, one line; a click opens a dialog: its parts in a table, then the connection string with a copy icon (the same in Monitor, Analytics and PgWeb) */
-.db-url-row{display:flex;align-items:center;gap:8px}
-.db-url{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere;user-select:all}
-.db-copy{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0}
-.db-copy svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h1{margin:0;font-size:22px;font-weight:700}
 .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-/* ==== tabs and cards: the section tabs (Memory, Requests, ...) over a bottom line, each section's tables in cards with a header row, like the admin page ==== */
+.atom-ver{display:block;margin-top:2px;font-size:11px;font-weight:400;line-height:1.4;letter-spacing:0;color:var(--muted);opacity:.7}    /* the version, under the page name */
+.message{margin-bottom:18px;padding:12px 16px;border-radius:10px;font-size:13px;background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.25);color:var(--danger)}
+.loading{padding:18px 2px;color:var(--muted);font-size:13px}
+/* ==== tabs: one per topic, over a bottom line; the time range on the right for Requests and Errors ==== */
 .toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;border-bottom:1px solid var(--line)}
 .tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
 .tab{height:38px;padding:0 14px;border:none;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font-weight:600;white-space:nowrap}
 .tab:hover:not(:disabled){background:none;border-color:transparent;border-bottom-color:var(--line);color:var(--text)}
 .tab.active,.tab.active:hover:not(:disabled){color:var(--text);border-bottom-color:var(--accent)}
-.filters{display:flex;gap:8px;padding-bottom:8px}
-.tab-note{margin:-6px 0 16px;color:var(--muted);font-size:13px}
-.tab-note b{color:var(--text);font-weight:600}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow-x:auto;margin-bottom:18px;min-width:0}
-.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+/* ==== cards and tables: one look everywhere; the title in a grey band, plain column heads, thin row lines, a grey hover; an empty table keeps its heads and says "None" ==== */
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:18px;min-width:0}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;padding:6px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .card-head h2{margin:0;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
-.card-head .note{color:var(--muted);font-size:12px}
-.card-help{margin:0;padding:8px 16px 0;color:var(--muted);font-size:12px;line-height:1.4}
-.card-body{padding:16px}
-/* ==== tiles: the KPI cards, as many per row as fit (at least 150px each) ==== */
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:18px}
-.tile{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.tile .label{color:var(--muted);font-size:12px}
-.tile .tip{display:inline-block;margin-left:4px;cursor:help;opacity:.7;outline:none}
-.tile .tip:hover,.tile .tip:focus{opacity:1}
-/* ==== tile explanations ==== */
-/* the explanation, drawn by the page under the tile: shows at once on hover, and on tap or keyboard focus (phones have no hover) */
-.tile .tip:hover::after,.tile .tip:focus::after{content:attr(data-tip);position:absolute;left:8px;right:8px;top:calc(100% + 6px);z-index:10;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:12px;font-weight:400;line-height:1.4;box-shadow:0 6px 20px rgba(0,0,0,.35);white-space:normal}
-.redis-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;min-width:0}
-.redis-name{font-weight:700;font-size:14px}
-.redis-url{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.redis-error{margin-bottom:18px}
-.tile .value{font-size:22px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
-.tile .value.bad{color:var(--danger)}
-.tile .hint{color:var(--muted);font-size:11px}
-.meter{height:6px;margin-top:8px;border-radius:3px;background:rgba(var(--hl),.06);overflow:hidden}
-.meter span{display:block;height:100%;background:var(--accent);border-radius:3px}
-.meter span.high{background:var(--warn)}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th{padding:calc(var(--cell-y) + 1px) 16px;text-align:left;font-size:12px;font-weight:600;color:var(--accent);border-bottom:1px solid rgba(var(--hl),.1);white-space:nowrap}
-td{padding:var(--cell-y) 16px;border-bottom:1px solid rgba(var(--hl),.05);white-space:nowrap}
+.card-head .side{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+.card-scroll{overflow:auto;max-height:440px}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+th{position:sticky;top:0;z-index:1;padding:calc(var(--cell-y) + 1px) 16px;text-align:left;font-size:12px;font-weight:600;color:var(--text);background:var(--card);border-bottom:1px solid var(--line-strong);white-space:nowrap}
+td{padding:var(--cell-y) 16px;border-bottom:1px solid var(--line);white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
 tbody tr:last-child td{border-bottom:none}
 tbody tr:hover{background:rgba(var(--hl),.03)}
+tbody td:first-child:not(.num):not(.key){font-weight:600}    /* the row's name, a little bolder; a number or an ID stays plain */
+tbody td.none,tbody td.none:first-child{max-width:none;white-space:normal;color:var(--muted);font-weight:400}
+th.key,td.key{width:1%;padding-right:28px;font-variant-numeric:tabular-nums}    /* a short ID before its name */
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .mono{font-family:var(--mono);font-size:12px}
 .muted{color:var(--muted)}
 .bad{color:var(--danger)}
-.share{width:30%;min-width:120px}
+.wrap-text{white-space:normal;overflow-wrap:anywhere;min-width:240px}
+.file{max-width:0;width:100%}
+.share{width:22%;min-width:110px}
 .bar{height:6px;border-radius:3px;background:rgba(var(--hl),.06);overflow:hidden}
 .bar span{display:block;height:100%;background:var(--accent)}
-.wrap-text{white-space:normal;overflow-wrap:anywhere;min-width:240px}
-.file{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis}
-.empty{padding:18px 16px;color:var(--muted);font-size:13px}
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(var(--hl),.06);color:var(--muted)}
 .pill.ok{background:rgba(56,161,105,.15);color:var(--primary)}
 .pill.bad{background:rgba(248,113,113,.15);color:var(--danger)}
 .pill.warn{background:rgba(237,137,54,.15);color:var(--warn)}
+/* a value that opens its rows: the text colour, underlined */
+.link{color:var(--text);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+tr[data-go]{cursor:pointer}
+tr[data-go]:hover .link,.tile[data-go]:hover .link{text-decoration-thickness:2px}
+.search{height:28px;width:200px}
+/* ==== key metrics: compact cards of one size, the label top left, the status top right, one line of value and one of detail (… and a hover title when long) ==== */
+.tiles{display:grid;grid-template-columns:repeat(var(--cols,4),minmax(0,1fr));gap:10px;padding:12px}    /* --cols: all in one row up to 6, else two even rows */
+.tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;background:var(--card)}
+.tile[data-go]{cursor:pointer}
+.tile .top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.tile .l,.tile .n,.tile .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .l{font-size:12px;color:var(--muted)}
+.tile .n{margin-top:2px;font-size:18px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+.tile .d{min-height:16px;font-size:11px;color:var(--muted)}
+.st{flex:none;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.st.ok{color:var(--primary)}.st.watch{color:var(--warn)}.st.bad{color:var(--danger)}.st.info{color:var(--muted)}
+.tile.ok{border-left-color:var(--primary)}.tile.watch{border-left-color:var(--warn)}.tile.bad{border-left-color:var(--danger)}
+.scale{display:inline-flex;flex:none;border:1px solid var(--line-strong);border-radius:9px;overflow:hidden;font-size:10px;font-weight:600;line-height:14px}
+.scale span{padding:0 5px;color:var(--muted);border-left:1px solid var(--line-strong)}.scale span:first-child{border-left:0}
+.scale span.on{color:#fff}.scale span.on.ok{background:var(--primary)}.scale span.on.watch{background:var(--warn)}.scale span.on.bad{background:var(--danger)}
+.metrics-actions{margin:0;padding:0 12px 12px}
+.metrics-actions ol{margin:0 0 10px;padding-left:20px;line-height:1.6}
+/* ==== layout: two balanced columns (one on a phone); a stack is several cards in one column ==== */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px;align-items:start}
+.two>*{min-width:0}
+.two>.card,.stack>.card{margin-bottom:0}
+.stack{display:flex;flex-direction:column;gap:18px}
+@media (max-width:900px){.tiles{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
+@media (max-width:760px){.two{grid-template-columns:1fr}.share{display:none}.wrap{padding:20px 16px 40px}}
+/* ==== charts: a bar per time slot, its number always on top (upright when there is room, else turned), all its numbers in a tip by the pointer ==== */
 .chart{display:flex;align-items:flex-end;gap:2px;height:120px;padding:16px 16px 0}
-.chart .col{flex:1;min-width:2px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;border-radius:2px 2px 0 0}
+.chart .col{flex:1;min-width:2px;height:100%;display:flex;flex-direction:column;justify-content:flex-end}
 .chart .col:hover{background:rgba(var(--hl),.04)}
-.chart-tip{position:fixed;z-index:30;pointer-events:none;max-width:min(320px,calc(100vw - 16px));padding:6px 9px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:12px;line-height:1.4;box-shadow:0 6px 20px rgba(0,0,0,.35)}
-.chart-tip strong{display:block;font-weight:600}
 .chart .ok{background:var(--accent);border-radius:2px 2px 0 0}
 .chart .err{background:var(--danger)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}    /* a chart's Day / Week / Month: small tabs in its header */
+.seg button{height:24px;padding:0 9px;border:0;border-left:1px solid var(--line);border-radius:0;background:none;color:var(--muted);font-size:11px;font-weight:600}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed="true"]{background:rgba(var(--hl),.08);color:var(--text)}
+.seg button:hover:not(:disabled){background:rgba(var(--hl),.05);color:var(--text)}
+.chart{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}    /* more bars than fit: scroll sideways, the card keeps its width (opens at the latest) */
+.chart .col{flex:1 0 26px}
+.chart.dense .col{flex-basis:12px}
+.chart .v{flex:none;margin-bottom:2px;font-size:10px;line-height:12px;color:var(--muted);text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums;overflow:visible}
+.chart.dense .v{writing-mode:vertical-rl;transform:rotate(180deg);align-self:center;line-height:10px}
+.chart.dense{height:150px}
+.chart-tip{position:fixed;z-index:30;pointer-events:none;max-width:min(320px,calc(100vw - 16px));padding:6px 9px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:12px;line-height:1.4;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.chart-tip strong{display:block;font-weight:600}
 .axis{display:flex;justify-content:space-between;padding:6px 16px 12px;color:var(--muted);font-size:11px}
-.legend{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 14px;color:var(--muted);font-size:12px}
-.legend span{white-space:nowrap}
+.chart-empty{padding:18px 16px;color:var(--muted);font-size:13px}
+.legend{display:flex;gap:14px;color:var(--muted);font-size:12px}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:middle}
-.message{margin-bottom:18px;padding:12px 16px;border-radius:10px;font-size:13px;background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.25);color:var(--danger)}
-.upgrade-verdict{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line);font-size:13px}
-.upgrade-verdict strong{font-size:15px}
-.verdict-scale{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;font-size:11.5px;font-weight:600}
-.verdict-scale span{padding:3px 10px;color:var(--muted);opacity:.55;border-left:1px solid var(--line)}.verdict-scale span:first-child{border-left:0}
-.verdict-scale span.on{opacity:1;color:#fff}.verdict-scale span.on.ok{background:var(--primary)}.verdict-scale span.on.warn{background:var(--warn)}.verdict-scale span.on.bad{background:var(--danger)}
-.verdict-say{font-weight:500}.verdict-say.ok{color:var(--primary)}.verdict-say.warn{color:var(--warn)}.verdict-say.bad{color:var(--danger)}
-.upgrade-actions{padding:12px 16px;border-bottom:1px solid var(--line)}
-.upgrade-actions h3{margin:0 0 6px;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
-.upgrade-actions ol{margin:0 0 12px;padding-left:20px;line-height:1.6}
-.info{margin-bottom:18px;padding:12px 16px;border-radius:10px;font-size:13px;background:var(--card);border:1px solid var(--line);color:var(--muted)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}
-.two>*{min-width:0}
-.two>.card{margin-bottom:0}    /* side-by-side cards share the row's height, so their bottoms line up */
-.two>.stack{display:flex;flex-direction:column;gap:18px}    /* several cards in one column; the last one fills what is left */
-.two>.stack>.card{margin-bottom:0}
-.two>.stack>.card:last-child{flex:1}
-.search{height:28px;width:200px}
-@media (max-width:760px){.two{grid-template-columns:1fr}.share{display:none}.wrap{padding:20px 16px 40px}}
-.atom-ver{margin-left:6px;font-size:11px;font-weight:400;letter-spacing:0;color:var(--muted);opacity:.7;vertical-align:middle}
+/* ==== users list: the rows behind a figure, in the dialog, a page at a time ==== */
+dialog.dlg:has(.list-box){width:min(900px,calc(100vw - 32px))}
+.list-box{display:grid;gap:10px;min-width:0}
+.list-scroll{overflow:auto;height:min(58vh,420px);border:1px solid var(--line);border-radius:8px}
+.list-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px}
+.list-pager .actions button{height:30px;padding:0 12px}
 </style>
 </head>
 <body>
@@ -299,7 +317,6 @@ tbody tr:hover{background:rgba(var(--hl),.03)}
     <header>
       <div>
         <h1>Monitor<span class="atom-ver"></span></h1>
-        <p class="sub" id="subtitle">Loading...</p>
       </div>
       <div class="actions">
         <button type="button" id="refreshBtn" title="Read this view again from the server">Refresh</button>
@@ -321,19 +338,13 @@ tbody tr:hover{background:rgba(var(--hl),.03)}
     </header>
     <div class="toolbar">
       <nav class="tabs" id="tabs">
-        <button type="button" class="tab" data-tab="memory">Memory</button>
-        <button type="button" class="tab" data-tab="requests">Requests</button>
-        <button type="button" class="tab" data-tab="errors">Errors</button>
+        <button type="button" class="tab" data-tab="users">Users</button>
+        <button type="button" class="tab" data-tab="log_api">Log API</button>
         <button type="button" class="tab" data-tab="database">Database</button>
-        <button type="button" class="tab" data-tab="background">Background</button>
-        <button type="button" class="tab" data-tab="redis">Redis</button>
+        <button type="button" class="tab" data-tab="memory">Memory</button>
         <button type="button" class="tab" data-tab="app">App</button>
       </nav>
-      <div class="filters">
-        <select id="hoursSelect" aria-label="Time range" hidden><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option></select>
-      </div>
     </div>
-    <p class="tab-note" id="tabNote"></p>
     <div class="message" id="error" hidden></div>
     <div id="view"></div>
   </div>
@@ -346,9 +357,9 @@ tbody tr:hover{background:rgba(var(--hl),.03)}
     <form class="login-card" id="loginForm" novalidate>
       <div class="dlg-head"><div><h3 id="loginTitle">Login</h3><p class="dlg-sub" id="loginSub"></p></div><button type="button" class="dlg-x" id="loginClose" aria-label="Close" data-tip="Close"></button></div>
       <div class="login-body">
-        <div class="field" id="loginRoleField"><label for="loginRole">Role</label><input id="loginRole" inputmode="numeric" autocomplete="off"></div>
-        <div class="field"><label for="loginUsername">Username</label><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v3"/></svg><input id="loginUsername" autocomplete="username" maxlength="120"></span></div>
-        <div class="field"><label for="loginPassword">Password</label><span class="login-input pw-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><input id="loginPassword" type="password" autocomplete="current-password" maxlength="120"><button type="button" class="pw-eye" id="loginEye" aria-label="Show password" data-tip="Show password"></button></span></div>
+        <div class="field" id="loginRoleField"><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/></svg><input id="loginRole" inputmode="numeric" autocomplete="off" placeholder=" "><label for="loginRole">Role</label></span></div>
+        <div class="field"><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v3"/></svg><input id="loginUsername" autocomplete="username" maxlength="120" placeholder=" "><label for="loginUsername">Username</label></span></div>
+        <div class="field"><span class="login-input pw-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><input id="loginPassword" type="password" autocomplete="current-password" maxlength="120" placeholder=" "><label for="loginPassword">Password</label><button type="button" class="pw-eye" id="loginEye" aria-label="Show password" data-tip="Show password"></button></span></div>
         <div class="error-box" id="loginError" hidden></div>
         <button type="submit" class="login-btn" id="loginBtn">Login</button>
       </div>
@@ -356,9 +367,8 @@ tbody tr:hover{background:rgba(var(--hl),.03)}
   </div>
 </section>
 <dialog class="dlg" id="blockedDialog" aria-labelledby="blockedTitle">
-  <div class="dlg-head"><div><h3 id="blockedTitle"></h3></div></div>
+  <div class="dlg-head"><div><h3 id="blockedTitle"></h3></div><button type="button" class="dlg-x" id="blockedClose" aria-label="Close" data-tip="Close"></button></div>
   <div class="dlg-body"><p class="confirm-text" id="blockedText"></p></div>
-  <div class="dlg-actions"><button type="button" class="primary" id="blockedOk">OK</button></div>
 </dialog>
 <dialog class="dlg" id="atomDialog" aria-labelledby="atomTitle">
   <div class="dlg-head"><div><h3 id="atomTitle"></h3><p class="dlg-sub" id="atomSub" hidden></p></div><button type="button" class="dlg-x" id="atomClose" aria-label="Close" data-tip="Close"></button></div>
@@ -374,12 +384,12 @@ tbody tr:hover{background:rgba(var(--hl),.03)}
 <script>
 /* ==== page settings and the account block ==== */
 // Monitor needs a role 1 login and keeps no reference data (IndexedDB not used); Sync renews the login and the user
-const PAGE = { key: "monitor", title: "Monitor", role: 1, loginRequired: true, idb: false, intro: { heading: "See how your server is doing", text: "Live memory, requests, errors, database and background tasks of this Atom server.", features: [['<path d="M3 12h4l3-8 4 16 3-8h4"/>', "Memory", "The process and its caches, live."], ['<path d="M4 19V10M10 19V5M16 19v-7M22 19V8"/>', "Requests", "Calls and response times by route."], ['<path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18h.01"/>', "Errors", "The latest failures with their details."], ['<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>', "Database", "Connections, sizes and slow queries."]] }, onIn: () => pageOpen(), onOut: () => { $("appView").hidden = true } };
+const PAGE = { key: "monitor", title: "Monitor", role: 1, loginRequired: true, idb: false, intro: { heading: "See how your app is doing", text: "Users, the API log and the master database of this Atom app, live.", features: [['<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>', "Users"], ['<path d="M4 19V10M10 19V5M16 19v-7M22 19V8"/>', "Requests"], ['<path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18h.01"/>', "Errors"], ['<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>', "Database"]] }, onIn: () => pageOpen(), onOut: () => { $("appView").hidden = true } };
 /* ==== atom page: account ==== */
 // Identical in every Atom page that logs in (docs/frontend.md, Reference code); the page sets PAGE just above this block and calls Page.start() last. A test checks the copies match.
 // localStorage[PAGE.key] = {v, token, user, info, synced_at, ...the page's choices}; IndexedDB database PAGE.key, store "cache", records {name, user_id, saved_at, data} (pages with PAGE.idb).
 // Logged in means a valid token object; the user comes from GET /my/profile and is checked on every sync; Sync runs every 3 hours and from the account menu; logout clears everything in every tab.
-// Without a login: a page that needs one shows the login page (PAGE.intro: {heading, text, features: [[svg paths, title, line], ...]}); a page with PAGE.login opens its own login instead (API: the runner).
+// Without a login: a page that needs one shows the login page (PAGE.intro: {heading, text, features: [[svg paths, title], ...]}); a page with PAGE.login opens its own login instead (API: the runner).
 const Page = (() => {
   const STORAGE_KEY = PAGE.key, STORAGE_VERSION = 1, IDB_STORE = "cache", IDB_VERSION = 2, SYNC_EVERY_MS = 3 * 3600 * 1000;
   const EXPIRED = "Your session has expired. Please log in again.";
@@ -430,28 +440,35 @@ const Page = (() => {
   el("toast").addEventListener("mouseleave", () => { if (el("toast").matches(":popover-open")) toastWait() });
   let dialogOn = {}, dialogLocked = false, formResolve = null;
   // dialog({title, sub, body, actions, on: {buttonId: handler}}): a title, an optional subtitle, a body and actions only when there is something to do
-  // a × on the right of every editable text field in a dialog, shown while it has text: it empties the field and keeps the focus (password fields have their eye; locked fields and text areas get none)
+  // a × on the right of every editable text field on the page (login, dialogs, search, the page's own fields, added later too), shown while it has text: it empties
+  // the field and keeps the focus (in a password field it sits left of the eye; locked fields and text areas get none)
   const inputClears = root => {
-    for (const input of root.querySelectorAll('input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="url"]')) {
-      if (input.disabled || input.readOnly || input.closest(".input-clear-wrap")) continue;
+    for (const input of root.querySelectorAll('input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="url"],input[type="search"],input[type="number"],input[type="password"]')) {
+      if (input.disabled || input.readOnly || input.closest(".input-clear-wrap") || input.parentElement?.querySelector(":scope > .clear-input-btn")) continue;    // already has its own × (the API page's parameter rows)
       const wrap = document.createElement("span"), button = document.createElement("button");
       wrap.className = "input-clear-wrap";
       input.replaceWith(wrap);
       button.type = "button";
-      button.className = "input-clear";
+      button.className = input.type === "search" || /search|filter/i.test(`${input.placeholder} ${input.getAttribute("aria-label") || ""}`) ? "input-clear search" : "input-clear";    // a search box's × is red, the same on every page
       button.ariaLabel = "Clear";
       button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
       wrap.append(input, button);
       const show = () => { button.hidden = !input.value };
       button.addEventListener("click", () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); input.focus() });
       input.addEventListener("input", show);
+      input.addEventListener("focus", show);    // a value set by the page's code shows its × once the field is used
       show();
     }
   };
-  const dialog = ({ title, sub = "", body = "", actions = "", on = {} }) => {
+  inputClears(document.body);
+  new MutationObserver(changes => { for (const change of changes) for (const node of change.addedNodes) if (node.nodeType === 1 && !node.matches(".input-clear-wrap")) inputClears(node.matches("input") ? node.parentNode : node) }).observe(document.body, { childList: true, subtree: true });
+  const dialog = ({ title, head = "", sub = "", body = "", actions = "", on = {} }) => {    // head: extra markup centred in the header, beside the title (My profile's tabs)
     formResolve?.(false);    // a form still waiting is answered "no" when the dialog shows something else
     formResolve = null;
+    el("atomDialog").style.height = "";    // only My profile keeps a fixed height
     el("atomTitle").textContent = title;
+    el("atomDialog").querySelector(".dlg-head>.pf-tabs")?.remove();
+    if (head) el("atomClose").insertAdjacentHTML("beforebegin", head);
     el("atomSub").textContent = sub;
     el("atomSub").hidden = !sub;
     el("atomBody").innerHTML = body + '<div class="error-box" id="atomError" hidden></div>';
@@ -482,7 +499,7 @@ const Page = (() => {
   });
   const confirm = (title, text, ok = "OK", danger = false) => form({ title, body: `<p class="confirm-text">${esc(text)}</p>`, ok, tone: danger ? "danger" : "primary" });
   // the row list of My profile, Sync and any record view, as in the apps: icon and label left, value right, one line between rows
-  const KV_ICONS = { Name: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', Username: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/>', Email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', Mobile: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', Created: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>', "Job title": '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>', City: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', Country: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', About: '<path d="M4 6h16M4 11h16M4 16h10"/>', Role: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/>', Permissions: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>', ID: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>', Password: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', "Local storage": '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13"/><path d="M7 16.5h.01"/>', IndexedDB: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>' };
+  const KV_ICONS = { Gender: '<circle cx="12" cy="9" r="5"/><path d="M12 14v7M9 18h6"/>', "Date of birth": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', "Profile pic": '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>', Website: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', Address: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', State: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>', "Postal code": '<path d="M4 7h16v12H4z"/><path d="M8 11h8M8 15h5"/>', Language: '<path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-6 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/>', "Time zone": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', Currency: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5a3 3 0 0 0-3-1.5c-1.7 0-3 .9-3 2s1.3 1.8 3 2 3 .9 3 2-1.3 2-3 2a3 3 0 0 1-3-1.5M12 6v2M12 16v2"/>', X: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', LinkedIn: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Facebook: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Instagram: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', GitHub: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', YouTube: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Behance: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Name: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', Username: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/>', Email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', Mobile: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', Created: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>', "Job title": '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>', City: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', Country: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', About: '<path d="M4 6h16M4 11h16M4 16h10"/>', Role: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/>', Permissions: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>', ID: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>', Password: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', "Local storage": '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13"/><path d="M7 16.5h.01"/>', IndexedDB: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>' };
   const kv = rows => `<div class="kv">${rows.map(([label, html]) => `<div class="kv-row"><span class="kv-label">${KV_ICONS[label] ? `<svg viewBox="0 0 24 24" aria-hidden="true">${KV_ICONS[label]}</svg>` : ""}${esc(label)}</span><span class="kv-value">${html}</span></div>`).join("")}</div>`;
   const eyeToggle = (input, button) => {
     const draw = () => { const shown = input.type === "text"; button.innerHTML = shown ? ICON.eyeOff : ICON.eye; button.ariaLabel = shown ? "Hide password" : "Show password" };
@@ -545,12 +562,12 @@ const Page = (() => {
   };
   // sync: new token, the user, the settings (/info), then the page's data (PAGE.refresh); synced_at when it finishes. step(i) names the step for the Sync dialog
   const syncSteps = () => ["Renewing login…", "Loading your profile…", "Loading settings…", ...(PAGE.refresh ? ["Downloading data…"] : [])];
-  // GET /info (public) → info = {int_mapping, export_limit}: labels and settings come from the server, never from the page
+  // GET /info (public) → info = {int_mapping, export_limit, options}: labels, settings and My profile's pick lists (country, currency, language, timezone) come from the server, never from the page
   const infoLoad = async (session = sessionId) => {
     const response = await fetch("/info"), body = await response.json().catch(() => ({}));
     if (!response.ok || body.status !== 1) throw new Error("Sync failed. Please try again.");
     if (session !== sessionId) return;    // logged out while it downloaded: nothing is saved
-    save({ info: { int_mapping: body.message.int_mapping || {}, export_limit: Number(body.message.export_limit) || 0 } });
+    save({ info: { int_mapping: body.message.int_mapping || {}, export_limit: Number(body.message.export_limit) || 0, options: Object.fromEntries(["country", "currency", "language", "timezone"].map(key => [key, body.message.options?.[key] || []])) } });
   };
   // the settings and the page's data, one download at a time (a page with no cache yet calls it too): /info, PAGE.refresh, then synced_at, then PAGE.onSynced
   // sessionId changes at every logout, so a download that finishes after one saves nothing
@@ -594,7 +611,7 @@ const Page = (() => {
   // logout and every forced logout: forget the key and the cache, close dialogs, show the login with a plain sentence
   // a blocked account (refused by Atom, or its profile deactivated or deleted): the login page, then the "Account deactivated" / "Account deleted" dialog over it until OK
   const logOut = (message = "") => { sessionId++; forgetAll(); const refused = accountRefused; showOut(refused ? "" : message); if (refused) blockedShow(refused) };
-  const blockedShow = text => { el("blockedTitle").textContent = BLOCKED_TITLE[text] || "Account blocked"; el("blockedText").textContent = text; if (!el("blockedDialog").open) el("blockedDialog").showModal(); el("blockedOk").focus() };
+  const blockedShow = text => { el("blockedTitle").textContent = BLOCKED_TITLE[text] || "Account blocked"; el("blockedText").textContent = text; if (!el("blockedDialog").open) el("blockedDialog").showModal(); el("blockedClose").focus() };
   const initials = name => {
     const words = String(name || "").split("@")[0].split(/[\s._-]+/).filter(Boolean);
     return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
@@ -631,7 +648,7 @@ const Page = (() => {
     el("loginBadge").textContent = "Atom";    // the badge over the heading: these are Atom's pages
     el("loginHeading").textContent = intro.heading || PAGE.title;
     el("loginText").textContent = intro.text || "";
-    el("loginFeatures").innerHTML = (intro.features || []).map(([icon, title, text]) => `<div class="login-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><div><strong>${esc(title)}</strong><p>${esc(text)}</p></div></div>`).join("");
+    el("loginFeatures").innerHTML = (intro.features || []).map(([icon, title]) => `<div class="login-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><strong>${esc(title)}</strong></div>`).join("");
     el("loginSub").textContent = PAGE.role != null ? `For role ${PAGE.role} accounts` : "For any role";
     el("loginRoleField").hidden = PAGE.role != null;
     if (PAGE.role != null) el("loginRole").value = PAGE.role;
@@ -639,8 +656,7 @@ const Page = (() => {
     el("loginPassword").value = "";
     el("loginError").textContent = message;
     el("loginError").hidden = !message;
-    loginShow();
-    (el("loginUsername").value ? el("loginPassword") : el("loginUsername")).focus();
+    loginShow();    // no field takes the focus: each label stays inside its field until clicked
   };
   const loginSubmit = async event => {
     event.preventDefault();
@@ -681,32 +697,73 @@ const Page = (() => {
   // My profile is the whole user, in the users row's order, in four cards: Account (ID, Created: fixed), Login details (Username, Password), Access (Role, Permissions: set by
   // an admin) and Profile (the columns below). Only two things change, each from the pencil in its own card: the password (Update password) and the Profile columns (Edit profile).
   const profileGroup = (title, rows, action = "") => `<div class="kv-section"><div class="kv-group-head"><p class="kv-group">${title}</p>${action}</div>${kv(rows)}</div>`;    // a caption (and its card's pencil) over its own card
-  const profileHead = u => profileGroup("Account", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])
+  const profileHead = u => profileGroup("Identity", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])
     + profileGroup("Login details", [["Username", usernameCell(u)], ["Password", `<span class="cell"><span>••••••••</span><button type="button" class="kv-btn" id="passwordEdit" aria-label="Change password" data-tip="Change password">${ICON.pencil}</button></span>`]])
     + profileGroup("Access", [["Role", roleText(u.role)], ["Permissions", permissionsCell(u)]]);
-  // Profile: the users columns a user changes without OTP: [column, label, max length]; Email and Mobile are
-  // the contact ones (email_secondary, mobile_secondary): the login email and mobile need an OTP and are not here. Edit sends only what changed (PUT /my/user-update).
-  const PROFILE = [["name", "Name", 120], ["job_title", "Job title", 120], ["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20], ["city", "City", 120], ["country", "Country", 120], ["about", "About", 500]];
-  const PROFILE_CHECK = { email_secondary: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Email must look like name@example.com"], mobile_secondary: [/^\+?[0-9][0-9 -]{5,19}$/, "Mobile must be 6-20 digits (spaces, dashes and a leading + allowed)"] };    // the same rules as users.email_secondary / mobile_secondary regex in config_postgres_schema_master
-  const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
-  const profileOpen = () => { const u = read().user || {}; dialog({ title: "My profile", body: profileHead(u) + profileGroup("Profile", PROFILE.map(([key, label]) => [label, dash(u[key])]), `<button type="button" class="kv-btn" id="profileEdit" aria-label="Edit profile" data-tip="Edit profile">${ICON.pencil}</button>`), on: { profileEdit: profileEditOpen, passwordEdit: passwordOpen } }) };
-  const profileEditOpen = () => {
-    const u = read().user || {};
-    // its own dialog, only the Profile rows, each value an input (the label stays on the left); Cancel and Save return to My profile
-    dialog({ title: "Edit profile",
-      body: kv([...PROFILE.map(([key, label, max]) => [label, key === "about" ? `<textarea class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${max}" rows="3">${esc(u[key] ?? "")}</textarea>` : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${max}" value="${esc(u[key] ?? "")}"${key === "email_secondary" ? ' type="email"' : key === "mobile_secondary" ? ' type="tel"' : ""}>`])]),
-      actions: '<button type="button" id="profileCancel">Cancel</button><button type="button" class="primary" id="profileSave">Save</button>',
-      on: { profileCancel: profileOpen, profileSave: profileSaveRun } });
-    el("pf-name").focus();
+  // Profile: the users columns a user changes without OTP, in cards: [card, [[column, label, kind]]]; kind is a max length (text), "date", "gender" (a choice of
+  // users.gender's int_mapping from /info: 1 Male, 2 Female), or a /info options list (country, currency, language, timezone: a pick list of the standard codes). Email and Mobile are the contact ones (email_secondary, mobile_secondary): the login email and mobile need an OTP
+  // and are not here. Each card has its own pencil and edits only its fields; Save sends only what changed (PUT /my/user-update).
+  const PROFILE = [
+    ["Personal details", [["name", "Name", 120], ["gender", "Gender", "gender"], ["date_of_birth", "Date of birth", "date"], ["avatar_url", "Profile pic", 500]]],
+    ["Contact", [["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20], ["website", "Website", 500]]],
+    ["Location", [["country", "Country", "country"], ["state", "State", 120], ["city", "City", 120], ["postal_code", "Postal code", 20], ["address", "Address", 500]]],
+    ["Social", [["x_url", "X", 500], ["linkedin_url", "LinkedIn", 500], ["facebook_url", "Facebook", 500], ["instagram_url", "Instagram", 500], ["github_url", "GitHub", 500], ["youtube_url", "YouTube", 500], ["behance_url", "Behance", 500]]],
+    ["Preferences", [["language", "Language", "language"], ["timezone", "Time zone", "timezone"], ["currency", "Currency", "currency"]]],
+    ["About", [["about", "About", 500]]],
+  ];
+  const LINK_CHECK = [/^https?:\/\/\S+$/, "Must be a link starting with https://"];
+  const PROFILE_CHECK = { email_secondary: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Email must look like name@example.com"], mobile_secondary: [/^\+?[0-9][0-9 -]{5,19}$/, "Mobile must be 6-20 digits (spaces, dashes and a leading + allowed)"],
+    avatar_url: LINK_CHECK, website: LINK_CHECK, x_url: LINK_CHECK, linkedin_url: LINK_CHECK, facebook_url: LINK_CHECK, instagram_url: LINK_CHECK, github_url: LINK_CHECK, youtube_url: LINK_CHECK, behance_url: LINK_CHECK };    // the same rules as the users columns' regex in config_postgres_schema_master
+  const genderLabels = () => read().info?.int_mapping?.master?.users?.gender || {};
+  const LISTS = ["country", "currency", "language", "timezone"];
+  // a list's choices as [stored value, shown text]: Hindi (hi), INR · Indian Rupee, Asia/Kolkata, India
+  const listChoices = kind => (read().info?.options?.[kind] || []).map(item => typeof item === "string" ? [item, item] : [item.code, kind === "currency" ? item.code + " · " + item.name : item.name + " (" + item.code + ")"]);
+  const profileValue = (key, kind, u) => {
+    if (u[key] == null || u[key] === "") return "-";
+    if (kind === "gender") return esc(genderLabels()[String(u[key])] || String(u[key]));
+    if (LISTS.includes(kind)) return esc(listChoices(kind).find(([value]) => value === u[key])?.[1] || u[key]);
+    return dash(u[key]);
   };
-  const profileSaveRun = async () => {
+  const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
+  // My profile in two tabs: Account (ID, login details, access: the same in every project) and Profile (the editable cards, which a project may add to).
+  // The dialog keeps the Account tab's height on both, so switching never resizes it; a long Profile scrolls inside.
+  const profileOpen = (tab = "account") => {
+    const u = read().user || {}, on = { passwordEdit: passwordOpen, pfTabAccount: () => profileTab("account"), pfTabProfile: () => profileTab("profile") };
+    const cards = PROFILE.map(([card, fields], i) => { on[`profileEdit${i}`] = () => profileEditOpen(i); return profileGroup(card, fields.map(([key, label, kind]) => [label, profileValue(key, kind, u)]), `<button type="button" class="kv-btn" id="profileEdit${i}" aria-label="Edit ${card.toLowerCase()}" data-tip="Edit ${card.toLowerCase()}">${ICON.pencil}</button>`) }).join("");
+    dialog({ title: "My profile",
+      head: `<span class="pf-tabs" role="tablist"><button type="button" role="tab" id="pfTabAccount">Account</button><button type="button" role="tab" id="pfTabProfile">Profile</button></span>`,
+      body: `<div class="pf-pane" id="pfAccount">${profileHead(u)}</div><div class="pf-pane" id="pfProfile">${cards}</div>`,
+      on });
+    profileTab("account"); el("atomDialog").style.height = `${el("atomDialog").offsetHeight}px`;    // the Account tab's height, for both
+    profileTab(tab);
+  };
+  const profileTab = tab => {
+    for (const [name, pane, button] of [["account", "pfAccount", "pfTabAccount"], ["profile", "pfProfile", "pfTabProfile"]]) {
+      el(pane).hidden = name !== tab; el(button).setAttribute("aria-selected", String(name === tab));
+    }
+  };
+  // one card's fields in their own dialog, each value an input (the label stays on the left); Cancel and Save return to the Profile tab
+  const listSelect = (key, label, kind, value) => { const choices = listChoices(kind); if (value && !choices.some(([code]) => code === value)) choices.unshift([value, value]); return `<select class="kv-input" id="pf-${key}" aria-label="${label}"><option value="">-</option>${choices.map(([code, text]) => `<option value="${esc(code)}"${code === value ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>` };    // the user's own value stays even if a project's list drops it
+  const profileField = (key, label, kind, value) => LISTS.includes(kind) ? (listChoices(kind).length ? listSelect(key, label, kind, value) : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="120" value="${esc(value ?? "")}">`) : kind === "gender" ? `<select class="kv-input" id="pf-${key}" aria-label="${label}"><option value="">-</option>${Object.entries(genderLabels()).map(([code, name]) => `<option value="${esc(code)}"${String(value ?? "") === code ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>`
+    : kind === "date" ? `<input class="kv-input" id="pf-${key}" type="date" aria-label="${label}" value="${esc(value ?? "")}">`
+    : key === "about" ? `<textarea class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${kind}" rows="3">${esc(value ?? "")}</textarea>`
+    : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${kind}" value="${esc(value ?? "")}"${key === "email_secondary" ? ' type="email"' : key === "mobile_secondary" ? ' type="tel"' : PROFILE_CHECK[key] === LINK_CHECK ? ' type="url" placeholder="https://"' : ""}>`;
+  const profileEditOpen = i => {
+    const u = read().user || {}, [card, fields] = PROFILE[i];
+    dialog({ title: `Edit ${card.toLowerCase()}`,
+      body: kv(fields.map(([key, label, kind]) => [label, profileField(key, label, kind, u[key])])),
+      actions: '<button type="button" id="profileCancel">Cancel</button><button type="button" class="primary" id="profileSave">Save</button>',
+      on: { profileCancel: () => profileOpen("profile"), profileSave: () => profileSaveRun(i) } });
+    el(`pf-${fields[0][0]}`).focus();
+  };
+  const profileSaveRun = async i => {
     const u = read().user || {}, changes = {};
-    for (const [key] of PROFILE) { const value = el(`pf-${key}`).value.trim() || null; if (value !== (u[key] ?? null)) changes[key] = value }
+    for (const [key, , kind] of PROFILE[i][1]) { const raw = el(`pf-${key}`).value.trim(), value = raw === "" ? null : kind === "gender" ? Number(raw) : raw; if (value !== (u[key] ?? null)) changes[key] = value }
     const failed = Object.entries(changes).find(([key, value]) => value && PROFILE_CHECK[key] && !PROFILE_CHECK[key][0].test(value));
     if (failed) return dialogError(PROFILE_CHECK[failed[0]][1]);
-    if (!Object.keys(changes).length) { profileOpen(); return toast("No changes") }
+    if (!Object.keys(changes).length) { profileOpen("profile"); return toast("No changes") }
     el("profileSave").disabled = true;
-    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify(changes) }); save({ user: await api("/my/profile") }); showIn(); profileOpen(); toast("Profile updated") }
+    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify(changes) }); save({ user: await api("/my/profile") }); showIn(); profileOpen("profile"); toast("Profile updated") }
     catch (failure) { dialogError(failure.message); if (el("profileSave")) el("profileSave").disabled = false }
   };
   // Update password: Atom's rule, 6-120 characters without spaces (PUT /my/user-update)
@@ -714,7 +771,7 @@ const Page = (() => {
     dialog({ title: "Update password",
       body: '<div class="field"><label for="pwNew">New password</label><span class="pw-wrap"><input id="pwNew" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwNewEye" aria-label="Show password" data-tip="Show password"></button></span></div><div class="field"><label for="pwConfirm">Confirm new password</label><span class="pw-wrap"><input id="pwConfirm" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwConfirmEye" aria-label="Show password" data-tip="Show password"></button></span></div><p class="field-help">6–120 characters, no spaces.</p>',
       actions: '<button type="button" id="pwCancel">Cancel</button><button type="button" class="primary" id="pwSave">Update password</button>',
-      on: { pwCancel: profileOpen, pwSave: passwordSave } });
+      on: { pwCancel: () => profileOpen(), pwSave: passwordSave } });
     eyeToggle(el("pwNew"), el("pwNewEye")); eyeToggle(el("pwConfirm"), el("pwConfirmEye"));
     el("pwNew").focus();
   };
@@ -730,16 +787,16 @@ const Page = (() => {
   /* -- Settings: one row per setting, each a choice of a few options, applied at once and saved in this page's localStorage key ("settings", removed at logout) -- */
   // Theme: Dark (the default), Light, or System (the computer's mode); Density: Comfortable (the default) or Compact. The theme block applies them.
   const SETTINGS = [
-    { key: "theme", label: "Theme", help: "System follows your computer's light or dark mode.", options: [["dark", "Dark", '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'], ["light", "Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'], ["system", "System", '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']] },
-    { key: "density", label: "Density", help: "Compact fits more rows on the screen.", options: [["comfortable", "Comfortable", '<path d="M4 6h16M4 12h16M4 18h16"/>'], ["compact", "Compact", '<path d="M4 5h16M4 9h16M4 13h16M4 17h16"/>']] },
+    { key: "theme", label: "Theme", options: [["dark", "Dark", '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'], ["light", "Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'], ["system", "System", '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']] },
+    { key: "density", label: "Density", options: [["comfortable", "Comfortable", '<path d="M4 6h16M4 12h16M4 18h16"/>'], ["compact", "Compact", '<path d="M4 5h16M4 9h16M4 13h16M4 17h16"/>']] },
   ];
   const settingValue = setting => window.atomSettings.get(setting.key, setting.options.map(([option]) => option));
   const settingsDraw = () => { for (const b of el("atomDialog").querySelectorAll("[data-option]")) b.setAttribute("aria-checked", String(settingValue(SETTINGS[b.dataset.setting]) === b.dataset.option)) };
   const settingChoose = (setting, option) => { window.atomSettings.set(setting.key, option); settingsDraw() };
   const settingsOpen = () => {
-    dialog({ title: "Settings", sub: "Saved in this browser",
-      body: SETTINGS.map((setting, index) => `<div class="setting-row"><div><strong id="setting-${setting.key}">${setting.label}</strong><p>${setting.help}</p></div><div class="choices" role="radiogroup" aria-labelledby="setting-${setting.key}">${setting.options.map(([option, label, icon]) => `<button type="button" role="radio" data-setting="${index}" data-option="${option}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join("")}</div></div>`).join(""),
-      actions: '<button type="button" class="primary" id="settingsDone">Done</button>', on: { settingsDone: dialogClose } });
+    dialog({ title: "Settings",
+      body: SETTINGS.map((setting, index) => `<div class="setting-row"><div><strong id="setting-${setting.key}">${setting.label}</strong></div><div class="choices" role="radiogroup" aria-labelledby="setting-${setting.key}">${setting.options.map(([option, label, icon]) => `<button type="button" role="radio" data-setting="${index}" data-option="${option}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join("")}</div></div>`).join(""),
+    });
     settingsDraw();
     el("atomDialog").querySelector('[aria-checked="true"]')?.focus();
   };
@@ -749,10 +806,10 @@ const Page = (() => {
   const usedText = n => n ? `Used, ${n} item${n === 1 ? "" : "s"}` : "Not used";
   const syncOpen = async () => {
     const store = read(), local = Object.keys(store).length, records = await cacheCount();
-    dialog({ title: "Sync", sub: `${store.synced_at ? `Last synced ${agoText(store.synced_at)}` : "Never synced"} (auto sync every 3 hours)`,
+    dialog({ title: "Sync", sub: `${store.synced_at ? `Last synced ${agoText(store.synced_at)}` : "Never synced"}`,
       body: kv([["Local storage", usedText(local)], ["IndexedDB", usedText(records)]]) + '<div class="sync-progress" id="syncProgress" hidden><div class="sync-fill" id="syncFill"></div></div><p class="sync-status" id="syncStatus" role="status"></p>',
-      actions: '<button type="button" id="syncClose">Close</button><button type="button" class="primary" id="syncNow">Sync now</button>',
-      on: { syncClose: dialogClose, syncNow } });
+      actions: '<button type="button" class="primary" id="syncNow">Sync now</button>',
+      on: { syncNow } });
   };
   const syncNow = async () => {
     const steps = syncSteps();
@@ -783,8 +840,9 @@ const Page = (() => {
     el("loginClose").addEventListener("click", loginHide);
     el("loginForm").addEventListener("submit", loginSubmit);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && loginShown() && !PAGE.loginRequired && !document.querySelector("dialog[open]")) loginHide() });    // only the card (API) closes; a page that needs a login keeps it
-    el("blockedOk").addEventListener("click", () => el("blockedDialog").close());
-    el("blockedDialog").addEventListener("cancel", e => e.preventDefault());    // only OK closes it
+    el("blockedClose").innerHTML = ICON.x;
+    el("blockedClose").addEventListener("click", () => el("blockedDialog").close());
+    el("blockedDialog").addEventListener("cancel", e => e.preventDefault());    // only the × closes it
     eyeToggle(el("loginPassword"), el("loginEye"));
     el("atomClose").innerHTML = el("loginClose").innerHTML = ICON.x;
     el("atomClose").addEventListener("click", dialogClose);
@@ -823,29 +881,26 @@ const Page = (() => {
 })();
 /* ==== end atom page: account ==== */
 
-/* ==== page state and tabs ==== */
+/* ==== page state and helpers ==== */
 // this page keeps its own login, user and choices under the "monitor" key, so it works without any other page
-// localStorage "monitor" = {v, token, user, synced_at} (the account block) plus this page's choices: tab, hours
-const TABS = ["memory", "requests", "errors", "database", "background", "redis", "app"];
-// what each tab shows and for which scope: one worker (this process) or the whole server/database
-const TAB_NOTES = {
-  memory: "RAM of <b>this worker</b>. Sizes and counts only.",
-  requests: "From <b>log_api</b>, <b>all workers</b>.",
-  errors: "Status 400+ from <b>log_api</b>, <b>all workers</b>. Background failures: Background tab.",
-  background: "<b>This worker</b>, outside requests. Counters reset on restart.",
-  redis: "Every <b>config_redis_url_&lt;name&gt;</b>, read-only (INFO). Counters are the <b>whole server</b>'s since it started; ping is from <b>this server</b>.",
-  app: "<b>This server</b>'s setup. Secrets show only whether they are set.",
-};
+// localStorage "monitor" = {v, token, user, info, synced_at} (the account block) plus this page's choices: tab, hours
+const TABS = ["users", "log_api", "database", "memory", "app"];
 const $ = id => document.getElementById(id);
-const he = v => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const he = v => Page.esc(v);
 const readStore = () => Page.read();
 const writeStore = changes => Page.save(changes);
 const api = (path, options) => Page.api(path, options);
 const toast = (text, isError) => Page.toast(text, isError);
+const showError = (el, text) => { el.textContent = text || ""; el.hidden = !text };
+const qs = params => new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== "")).toString();
+// one rule for PostgreSQL sizes on every page: a database in GB, a table (or index) in MB, whatever their size; RAM and Redis in the next unit from 1024 up
+const formatGB = n => n == null ? "—" : `${(Number(n) / 1024 ** 3).toFixed(2)} GB`;
+const formatMB = n => { if (n == null) return "—"; const v = Number(n) / 1024 ** 2; return `${v.toLocaleString(undefined, { minimumFractionDigits: v < 10 ? 2 : 1, maximumFractionDigits: v < 10 ? 2 : 1 })} MB` };
 const formatBytes = n => {
   if (n == null) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
+  n = Number(n);
   while (Math.abs(n) >= 1024 && i < units.length - 1) { n /= 1024; i++ }
   return `${n.toFixed(i && n < 10 ? 1 : 0)} ${units[i]}`;
 };
@@ -856,88 +911,38 @@ const formatDuration = sec => {
 const formatNumber = n => n == null ? "—" : Number(n).toLocaleString();
 const formatMs = n => n == null ? "—" : `${Number(n).toLocaleString()} ms`;
 const formatTime = value => value ? new Date(typeof value === "number" ? value * 1000 : value).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
-const showError = (el, text) => { el.textContent = text || ""; el.hidden = !text };
-
+const formatPct = (part, total) => total ? `${(part / total * 100).toFixed(1)}%` : "—";
 
 /* ==== building blocks ==== */
-// what each tile means, shown under the tile when hovering or tapping the ⓘ next to its label
-const TILE_HELP = {
-  "Process RAM (RSS)": "This worker's memory now, and its peak.",
-  "Machine memory": "Whole machine. Near 100%, processes slow down or get killed.",
-  "App data": "Atom's caches, buffers and settings (listed below).",
-  "Uptime": "Since this worker started.",
-  "CPU time": "User: Python code. System: the OS working for it.",
-  "Python objects": "Rising between refreshes points to a leak.",
-  "Requests": "Logged in this range.",
-  "Error rate": "5xx: server bugs. 4xx: bad input or no login.",
-  "Avg response": "Mean time to answer.",
-  "p95 response": "95% of requests were faster.",
-  "Users": "Signed-in users with requests.",
-  "Failed requests": "Status 400+.",
-  "Server errors": "Status 500+. Should be 0.",
-  "Client errors": "Status 400–499.",
-  "Failing APIs": "APIs with at least one error.",
-  "Database size": "On disk, with indexes.",
-  "Waiting locks": "Queries blocked by another. Long above 0: something is stuck.",
-  "Long queries": "Running over 5 s now.",
-  "Buffered rows": "Waiting for the next bulk write.",
-  "Background tasks": "is_background=true requests still running.",
-  "Websockets": "Open on this worker.",
-  "Background errors": "Since this worker started.",
-  "Ping": "From this server. Same region: about 1 ms.",
-  "Memory": "Used now, and its limit when the server reports one.",
-  "Keys": "In this Redis now, every app sharing it included.",
-  "Hit ratio": "Reads that found their key. Aim for 80%+.",
-  "Load": "Commands per second now, and connected clients.",
-  "Evicted keys": "Dropped because memory was full. Should be 0.",
-  "Redis version": "And time since the server restarted.",
-  "Atom": "Atom, Python and OS versions.",
-  "Workers": "Server processes; each has its own memory.",
-  "Mode": "Production or development; read-only or not.",
-  "Routes": "Atom's and the project's.",
-  "Functions": "func_*: Atom's and the project's.",
-  "Clients": "Outside services connected.",
-};
-const tile = (label, value, hint = "", percent = null, isBad = false) => `<div class="tile"><div class="label">${he(label)}${TILE_HELP[label] ? `<span class="tip" tabindex="0" role="note" data-tip="${he(TILE_HELP[label])}" aria-label="${he(TILE_HELP[label])}">ⓘ</span>` : ""}</div><div class="value${isBad ? " bad" : ""}">${he(value)}</div>${hint ? `<div class="hint">${he(hint)}</div>` : ""}${percent == null ? "" : `<div class="meter"><span class="${percent >= 85 ? "high" : ""}" style="width:${Math.min(100, percent)}%"></span></div>`}</div>`;
-const tiles = list => `<div class="tiles">${list.join("")}</div>`;
-const rows = (list, render, empty, columns) => list.length ? list.map(render).join("") : `<tr><td colspan="${columns}" class="empty">${empty}</td></tr>`;
-// what each card shows, in one line under its title
-const CARD_HELP = {
-  "Upgrade check": "From the server's counters.",
-  "RAM over time": "Once a minute, up to 24 h; resets on restart. Never falling back: a leak.",
-  "App in-memory data": "Caches (rebuilt on demand), write buffers (unsaved rows) and settings.",
-  "Python objects": "Whole process. Growing between refreshes: a leak.",
-  "Allocation tracing": "Source lines holding the most memory now.",
-  "Requests over time": "Failed in red; hover a bar for its numbers.",
-  "Status codes": "2xx ok, 4xx caller's mistake, 5xx server error.",
-  "Failing APIs": "By status, with the last error.",
-  "Connections to this database, by state": "All apps.",
-  "Long-running queries (over 5 s)": "Running now; they may hold locks.",
-  "Biggest tables": "Dead rows wait for vacuum.",
-  "Most expensive statements": "Most total time (needs pg_stat_statements).",
-  "Periodic tasks": "Failed: check the logs.",
-  "Write buffers": "Saved on the next flush; a full buffer refuses rows.",
-  "Redis queues": "Failed jobs stay in <channel>_failed. Jobs waiting with no consumer: nothing takes them.",
-  "Error counters": "Outside requests, since this worker started.",
-  "Clients": "Connected at startup.",
-  "Settings": "Secrets show only whether they are set.",
-};
-const help = title => CARD_HELP[title] ? `<p class="card-help">${he(CARD_HELP[title])}</p>` : "";
-// one card with a table: heads are [label, "num"?] pairs
-const table = (title, heads, list, render, empty, note = "") => `<section class="card"><div class="card-head"><h2>${he(title)}</h2>${note ? `<span class="note">${note}</span>` : ""}</div>${help(title)}<table><thead><tr>${heads.map(([label, cls]) => `<th${cls ? ` class="${cls}"` : ""}>${he(label)}</th>`).join("")}</tr></thead><tbody>${rows(list, render, empty, heads.length)}</tbody></table></section>`;
-const info = html => `<div class="info">${html}</div>`;    // html: callers escape server values with he()
-const shareBar = (part, total) => `<div class="bar"><span style="width:${total ? part / total * 100 : 0}%"></span></div>`;
+// a card: its title in the grey band, anything on the band's right (side), then its body
+const card = (title, body, side = "") => `<section class="card"><div class="card-head"><h2>${he(title)}</h2>${side ? `<div class="side">${side}</div>` : ""}</div>${body}</section>`;
+// a key metric: label, value, one line of detail; status (ok, watch, bad, info) colours its edge and names it top right (word, or scale: the three states with this one filled); go: the users it opens
+const STATUS_WORD = { ok: "OK", watch: "Watch", bad: "High", info: "Info" };
+const tile = ({ label, value, detail = "", status = "", word = "", scale = "", go = "" }) => `<div class="tile${status ? ` ${status}` : ""}"${go ? ` data-go="${he(go)}" role="button" tabindex="0"` : ""}>`
+  + `<div class="top"><span class="l">${he(label)}</span>${scale || (status ? `<span class="st ${status}">${he(word || STATUS_WORD[status])}</span>` : "")}</div>`
+  + `<span class="n" title="${he(value)}">${go ? `<span class="link">${he(value)}</span>` : he(value)}</span><span class="d" title="${he(detail)}">${he(detail)}</span></div>`;
+const metrics = (list, after = "", title = "Key metrics") => card(title, `<div class="tiles" style="--cols:${list.length <= 6 ? list.length : Math.ceil(list.length / 2)}">${list.join("")}</div>${after}`);
+// the one table: cols [label, cell(row) → html (the cell escapes server values with he()), class]; go(row): what a click on the row opens (its first value underlined);
+// row(row): extra attributes; an empty table keeps its heads and one dim row
+const table = (title, cols, list, { empty = "None", go = null, row = null, side = "" } = {}) => card(title, `<div class="card-scroll"><table><thead><tr>${cols.map(([label, , cls]) => `<th${cls ? ` class="${cls}"` : ""}>${he(label)}</th>`).join("")}</tr></thead><tbody>`
+  + (list.length ? list.map(x => { const target = go?.(x); return `<tr${target ? ` data-go="${he(target)}"` : ""}${row ? ` ${row(x)}` : ""}>${cols.map(([, cell, cls], i) => `<td${cls ? ` class="${cls}"` : ""}>${target && i === 0 ? `<span class="link">${cell(x)}</span>` : cell(x)}</td>`).join("")}</tr>` }).join("") : `<tr><td colspan="${cols.length}" class="none">${he(empty)}</td></tr>`)
+  + `</tbody></table></div>`, side);
+const shareBar = (part, total) => `<div class="bar"><span style="width:${total ? Math.min(100, part / total * 100) : 0}%"></span></div>`;
 const statusPill = code => `<span class="pill ${code >= 500 ? "bad" : code >= 400 ? "warn" : "ok"}">${he(code)}</span>`;
-const apiPath = (method, path) => `<span class="muted">${he(method)}</span> <span class="mono">${he(path)}</span>`;
-const LOG_OFF = info("API logging is off (<span class=\"mono\">config_is_log_api</span>).");
-
-/* ==== view: memory ==== */
-// memory: this worker's RAM and what holds it; kind comes from the app_state name prefix
-const KIND_CLASS = { cache: "ok", buffer: "warn", other: "bad" };
-const KIND_HELP = { cache: "kept for reuse; rebuilt if lost", buffer: "rows waiting to be written; lost if the server crashes", runtime: "live process state: tasks, locks, counters", config: "settings", extend: "the project's own data (func_extend)", other: "no known prefix: name it cache_, buffer_ or runtime_, or keep it in app_state.extend" };
-// RAM over time: up to 96 bars (each the highest reading in its slot), scaled between the lowest and highest reading (both on the axis) so a rise of a few MB shows
-// chart hover: the bar under the pointer (mouse, pen or a tap) shows its time and numbers in a tip by the pointer; each bar keeps them in data-label and data-value.
-// Not the native title: it shows only after the mouse rests about a second on one bar (bars are a few px wide) and never in some browsers or on touch.
+const apiPath = (method, path) => `${method ? `<span class="muted">${he(method)}</span> ` : ""}<span class="mono">${he(path)}</span>`;    // an API by its path (its config_api id named), with the method when the row has one
+const LOG_OFF = "API logging is off (config_is_log_api)";
+// a user id shown with its username, filled after the table is drawn (one read for the page's ids)
+const userCell = id => id == null ? "—" : `<span data-user-name="${he(id)}" title="ID ${he(id)}">${he(id)}</span>`;
+const namesFill = async () => {
+  const cells = [...$("view").querySelectorAll("[data-user-name]")], ids = [...new Set(cells.map(c => Number(c.dataset.userName)).filter(Number.isInteger))];
+  if (!ids.length) return;
+  try {
+    const res = await api(`/admin/object-read?${qs({ table: "users", column: "id,username", limit: ids.length, filter: JSON.stringify([`id in ${ids.join(",")}`]) })}`);
+    const names = new Map(res.obj_list.map(u => [u.id, u.username]));
+    cells.forEach(c => { const name = names.get(Number(c.dataset.userName)); if (name) c.textContent = name });
+  } catch { /* names are a nicety: ids still show */ }
+};
+// chart hover: the bar under the pointer (mouse, pen or a tap) shows its time and numbers in a tip by the pointer; each bar keeps them in data-label and data-value
 (() => {
   const tip = document.createElement("div");
   tip.className = "chart-tip"; tip.hidden = true; tip.setAttribute("role", "tooltip");
@@ -945,7 +950,6 @@ const KIND_HELP = { cache: "kept for reuse; rebuilt if lost", buffer: "rows wait
   const show = e => {
     const col = e.target.closest?.(".chart .col");
     if (!col) { if (!e.target.closest?.(".chart")) tip.hidden = true; return }    // the gaps between bars keep the last bar's tip
-    if (col.dataset.value == null) { tip.hidden = true; return }    // a bar drawn without its numbers: no tip rather than "undefined"
     tip.replaceChildren(Object.assign(document.createElement("strong"), { textContent: col.dataset.label }), col.dataset.value);
     tip.hidden = false;
     const box = tip.getBoundingClientRect(), x = Math.max(8, Math.min(e.clientX + 12, innerWidth - box.width - 8)), y = e.clientY - box.height - 12;
@@ -956,211 +960,228 @@ const KIND_HELP = { cache: "kept for reuse; rebuilt if lost", buffer: "rows wait
   document.addEventListener("pointerleave", () => { tip.hidden = true });
   addEventListener("scroll", () => { tip.hidden = true }, true);
 })();
+const shortNumber = n => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n);    // a bar's own label: 1.2k, 3M
+const BAR = 0.8;    // the tallest bar takes 80% of the chart, leaving room for its number on top
 const chartCol = (label, value) => `class="col" data-label="${he(label)}" data-value="${he(value)}" aria-label="${he(`${label}: ${value}`)}"`;
-const ramChart = history => {
-  const head = note => `<section class="card"><div class="card-head"><h2>RAM over time</h2>${note ? `<span class="note">${note}</span>` : ""}</div>${help("RAM over time")}`;
-  if (history.length < 2) return head("") + `<div class="empty">Collecting: one reading a minute, shown from the second one.</div></section>`;
-  const size = Math.ceil(history.length / 96), bars = [];
-  for (let i = 0; i < history.length; i += size) { const slot = history.slice(i, i + size); bars.push([slot[0][0], Math.max(...slot.map(p => p[1]))]) }
-  const peak = Math.max(...bars.map(b => b[1])), low = Math.min(...bars.map(b => b[1])), growth = history[history.length - 1][1] - history[0][1];
-  const base = Math.max(0, low - (peak - low) * 0.25 - 1), height = rss => (rss - base) / (peak - base) * 100;    // the lowest bar stays visible
-  const time = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return head(`${growth >= 0 ? "+" : "−"}${formatBytes(Math.abs(growth))} since ${time(history[0][0])}`)
-    + `<div class="chart">${bars.map(([t, rss]) => `<div ${chartCol(time(t), formatBytes(rss))}><div class="ok" style="height:${height(rss)}%"></div></div>`).join("")}</div>`
-    + `<div class="axis"><span>${he(time(history[0][0]))}</span><span>low ${he(formatBytes(low))} · peak ${he(formatBytes(peak))}</span><span>${he(time(history[history.length - 1][0]))}</span></div></section>`;
+const chartCard = (title, bars, axis, side = "") => card(title, bars ? `<div class="chart${(bars.match(/class="col"/g) || []).length > 40 ? " dense" : ""}">${bars}</div><div class="axis">${axis.map(a => `<span>${he(a)}</span>`).join("")}</div>` : `<div class="chart-empty">No data yet</div>`, side);
+
+/* ==== view: users ==== */
+// users of master by role and by API permission; every figure opens its users
+const roleLabels = () => readStore().info?.int_mapping?.master?.users?.role || {};
+const renderUsers = r => {
+  const roleCols = [["Role", x => he(x.role), "key"], ["Name", x => he(x.label || "—")], ["Users", x => formatNumber(x.users), "num"], ["Active", x => formatNumber(x.active), "num"]];
+  if (!r.is_enabled) return table("Roles", roleCols, [], { empty: "No master database" });
+  const t = r.totals;
+  return metrics([
+    tile({ label: "Users", value: formatNumber(t.users), detail: `${r.roles.length} ${r.roles.length === 1 ? "role" : "roles"}`, go: "users:all" }),
+    tile({ label: "Active", value: formatNumber(t.active), detail: `${formatPct(t.active, t.users)} of users`, go: "users:active" }),
+    tile({ label: "Deactivated", value: formatNumber(t.deactivated), go: "users:deactivated" }),
+    tile({ label: "Deleted", value: formatNumber(t.deleted), go: "users:deleted" }),
+    tile({ label: "New", value: formatNumber(t.new), detail: "last 30 days", go: "users:new" }),
+    tile({ label: "Last active", value: formatNumber(t.seen), detail: "within 24 hours", go: "users:seen" }),
+  ])
+  + `<div class="two">${createdChart(r)}${table("Roles", roleCols, r.roles, { go: x => `role:${x.role}` })}</div>`
+  + `${table("API permissions", [["ID", x => he(x.id), "key"], ["API", x => x.path ? `<span class="mono">${he(x.path)}</span>` : "—"], ["Users", x => formatNumber(x.users), "num"]], r.permissions, { go: x => x.users ? `permission:${x.id}` : "" })}`;
 };
-const codePill = source => `<span class="pill${source === "package" ? "" : " ok"}">${source === "project" ? "Project" : source === "atom" ? "Atom" : "Package"}</span>`;    // whose code: Atom's, the project's, or an installed package / Python
-const renderMemory = report => {
-  const p = report.process, sys = report.system;
-  const ramShare = sys.total_bytes ? p.rss_bytes / sys.total_bytes * 100 : null;
-  const stateTotal = report.app_state.reduce((sum, item) => sum + item.bytes, 0);
-  const trace = report.trace, uncollectable = report.objects.gc.reduce((sum, g) => sum + g.uncollectable, 0);
-  return tiles([
-    tile("Process RAM (RSS)", formatBytes(p.rss_bytes), `peak ${formatBytes(p.peak_rss_bytes)}${ramShare == null ? "" : ` · ${ramShare.toFixed(1)}% of this machine`}`, ramShare),
-    tile("Machine memory", `${sys.used_percent}%`, `used · ${formatBytes(sys.available_bytes)} free of ${formatBytes(sys.total_bytes)}`, sys.used_percent),
-    tile("App data", formatBytes(stateTotal), "caches, buffers and settings below"),
-    tile("Uptime", formatDuration(p.uptime_sec), `${p.threads} threads`),
-    tile("CPU time", `${(p.cpu_user_sec + p.cpu_system_sec).toFixed(1)} s`, `user ${p.cpu_user_sec} s · system ${p.cpu_system_sec} s`),
-    tile("Python objects", formatNumber(report.objects.tracked), uncollectable ? `${formatNumber(uncollectable)} can never be freed` : "watch it between refreshes", null, uncollectable > 0),
-  ]) + ramChart(report.history || [])
-  + table("App in-memory data", [["Name"], ["Kind"], ["Type"], ["Entries", "num"], ["Size", "num"], ["Share", "share"]], report.app_state,
-    item => `<tr><td class="mono">${he(item.name)}</td><td><span class="pill ${KIND_CLASS[item.kind] ?? ""}" title="${he(KIND_HELP[item.kind] ?? "")}">${he(item.kind)}</span></td><td class="muted">${he(item.type)}</td><td class="num">${item.entries == null ? "—" : item.entries.toLocaleString()}</td><td class="num" title="${item.bytes.toLocaleString()} bytes">${item.is_partial ? "≥ " : ""}${formatBytes(item.bytes)}</td><td class="share">${shareBar(item.bytes, stateTotal)}</td></tr>`,
-    "No in-memory data.", `${formatBytes(stateTotal)} in ${report.app_state.length} items`)
-  + table("Python objects", [["Type"], ["Count", "num"], ["Size", "num"]], report.objects.top, o => `<tr><td class="mono">${he(o.type)}</td><td class="num">${o.count.toLocaleString()}</td><td class="num">${formatBytes(o.bytes)}</td></tr>`, "No objects.", `${report.objects.tracked.toLocaleString()} tracked`)
-  + `<section class="card"><div class="card-head"><h2>Allocation tracing</h2><div class="actions">${trace.is_tracing ? `<span class="note">${formatBytes(trace.traced_bytes)} traced (peak ${formatBytes(trace.traced_peak_bytes)}) · stops ${new Date(trace.stops_at * 1000).toLocaleTimeString()}</span><button type="button" class="danger" data-trace="stop">Stop</button>` : `<button type="button" class="primary" data-trace="start">Start (5 min)</button>`}</div></div>${help("Allocation tracing")}`
-  + (trace.is_tracing
-    ? `<table><thead><tr><th>File</th><th>Code</th><th class="num">Line</th><th class="num">Size</th><th class="num">Blocks</th></tr></thead><tbody>${rows(trace.top, t => `<tr><td class="mono file" title="${he(t.file)}">${he(t.file)}</td><td>${codePill(t.source)}</td><td class="num">${t.line}</td><td class="num">${formatBytes(t.bytes)}</td><td class="num">${t.count.toLocaleString()}</td></tr>`, "Nothing allocated since tracing started.", 5)}</tbody></table>`
-    : `<div class="empty">Off. It slows this worker while on, and stops by itself after 5 minutes.</div>`)
-  + `</section>`;
+// users created per day, week or month: the same chart and Day / Week / Month tabs as Log API
+const createdChart = r => {
+  const peak = Math.max(1, ...r.created.map(b => b.users)), first = r.created[0], last = r.created[r.created.length - 1];
+  const bars = r.created.map(b => `<div ${chartCol(bucketName(r.unit, b.bucket), `${formatNumber(b.users)} users created`)}><span class="v">${shortNumber(b.users)}</span><div class="ok" style="height:${b.users / peak * 100 * BAR}%"></div></div>`).join("");
+  return chartCard("Users created", r.created.length ? bars : "", [first ? bucketLabel(r.unit, first.bucket) : "", "", last ? bucketLabel(r.unit, last.bucket) : ""], groupTabs(r.unit));
+};
+// the users behind a figure, in the dialog, 20 at a time after a cursor (no total count), as every Atom list
+const LIST_PAGE = 20;
+const sinceIso = hours => new Date(Date.now() - hours * 3600e3).toISOString();
+const USER_LISTS = {
+  all: ["Users", () => []],
+  active: ["Active users", () => ["deactivated_at is null", "deleted_at is null"]],
+  deactivated: ["Deactivated users", () => ["deactivated_at is not null", "deleted_at is null"]],
+  deleted: ["Deleted users", () => ["deleted_at is not null"]],
+  new: ["New users, last 30 days", () => [`created_at >= ${sinceIso(720)}`]],
+  seen: ["Users last active within 24 hours", () => [`last_active_at >= ${sinceIso(24)}`]],
+};
+const listFor = go => {
+  const [kind, value] = String(go).split(":"), n = Number(value);
+  if (kind === "users" && USER_LISTS[value]) { const [title, filter] = USER_LISTS[value]; return { title, filter: filter() } }
+  if (kind === "role" && Number.isInteger(n)) return { title: `Users with role ${n}`, filter: [`role = ${n}`] };
+  if (kind === "permission" && Number.isInteger(n)) return { title: `Users with permission ${n}`, filter: [{ permissions: `any,${n}` }, "deleted_at is null"] };
+  return null;
+};
+// the filter a list applies, said plainly in its subtitle: users.role = 1 (Admin) · users.permissions has 64 (/admin/monitor) · users.created_at ≥ 29 Oct 2026
+const filterText = filter => {
+  if (!filter.length) return "users: all rows";
+  const roles = roleLabels(), paths = readStore().info?.int_mapping?.master?.users?.permissions || {};
+  return "users." + filter.map(f => {
+    if (typeof f === "object") { const id = String(Object.values(f)[0]).split(",").pop(); return `permissions has ${id}${paths[id] ? ` (${paths[id]})` : ""}` }
+    const role = /^role = (\d+)$/.exec(f); if (role) return `${f}${roles[role[1]] ? ` (${roles[role[1]]})` : ""}`;
+    const since = /^(\w+) >= (.+)$/.exec(f); if (since) return `${since[1]} ≥ ${new Date(since[2]).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}`;
+    return f;
+  }).join(" and users.");
+};
+const usersTable = rows => {
+  const labels = roleLabels();
+  const permissions = u => { const ids = Array.isArray(u.permissions) ? u.permissions : []; return ids.length ? `<button type="button" class="permissions-open" data-user="${he(u.id)}" data-permissions="${he(ids.join(","))}" aria-label="Show permissions" data-tip="Show permissions">✓</button>` : '<span class="permissions-none" data-tip="No permissions">✗</span>' };
+  const cols = [["ID", u => he(u.id), "key"], ["Username", u => he(u.username || "—")], ["Role", u => he(labels[u.role] ? `${u.role} (${labels[u.role]})` : u.role)], ["Permissions", permissions], ["Created", u => he(formatTime(u.created_at))], ["Last active", u => he(formatTime(u.last_active_at))]];
+  return `<table><thead><tr>${cols.map(([label, , cls]) => `<th${cls ? ` class="${cls}"` : ""}>${label}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map(u => `<tr>${cols.map(([, cell, cls]) => `<td${cls ? ` class="${cls}"` : ""}>${cell(u)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${cols.length}" class="none">None</td></tr>`}</tbody></table>`;
+};
+let listToken = 0;
+const listOpen = go => {
+  const list = listFor(go), token = ++listToken, cursors = [null];    // cursors[i]: what page i reads after (null for the first)
+  if (!list) return;
+  let index = 0;
+  const show = async () => {
+    Page.dialogLock(true);
+    try {
+      const res = await api(`/admin/object-read?${qs({ table: "users", column: "id,username,role,permissions,created_at,last_active_at", order: "id desc", limit: LIST_PAGE, filter: JSON.stringify(list.filter), after: cursors[index] })}`);
+      if (token !== listToken) return;
+      cursors[index + 1] = res.after ?? null;
+      $("listRows").innerHTML = usersTable(res.obj_list);
+      $("listRows").scrollTop = 0;
+      $("listInfo").textContent = res.obj_list.length ? `${formatNumber(index * LIST_PAGE + 1)}–${formatNumber(index * LIST_PAGE + res.obj_list.length)}` : "";
+      Page.dialogLock(false);
+      $("listPrev").disabled = index === 0;
+      $("listNext").disabled = cursors[index + 1] == null;
+    } catch (error) { if (token === listToken) { Page.dialogLock(false); Page.dialogError(error.message) } }
+  };
+  Page.dialog({ title: list.title, sub: filterText(list.filter), body: `<div class="list-box"><div class="list-scroll" id="listRows">${usersTable([])}</div><div class="list-pager"><span id="listInfo"></span><span class="actions"><button type="button" id="listPrev" disabled>‹ Previous</button><button type="button" id="listNext" disabled>Next ›</button></span></div></div>`,
+    on: { listPrev: () => { if (index > 0) { index--; show() } }, listNext: () => { if (cursors[index + 1] != null) { index++; show() } } } });
+  show();
 };
 
-/* ==== view: requests ==== */
-// requests: traffic from log_api
-const renderRequests = report => {
-  if (!report.is_enabled) return LOG_OFF;
-  const t = report.totals, failed = t.errors_4xx + t.errors_5xx;
-  const peak = Math.max(1, ...report.timeline.map(b => b.requests));
-  const label = b => new Date(b.bucket).toLocaleString([], report.unit === "minute" ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const first = report.timeline[0], last = report.timeline[report.timeline.length - 1];
-  const statusTotal = report.statuses.reduce((sum, s) => sum + s.requests, 0);
-  return tiles([
-    tile("Requests", formatNumber(t.requests), report.hours === 1 ? `${(t.requests / 60).toFixed(1)} per minute` : `${(t.requests / report.hours).toFixed(1)} per hour`),
-    tile("Error rate", t.requests ? `${(failed / t.requests * 100).toFixed(1)}%` : "—", `${formatNumber(t.errors_5xx)} server · ${formatNumber(t.errors_4xx)} client`, null, t.errors_5xx > 0),
-    tile("Avg response", formatMs(t.avg_ms), "all requests"),
-    tile("p95 response", formatMs(t.p95_ms), "95% are faster"),
-    tile("Users", formatNumber(t.users), "signed-in users seen"),
-  ])
-  + `<section class="card"><div class="card-head"><h2>Requests over time</h2><span class="legend"><span><i style="background:var(--accent)"></i>OK</span><span><i style="background:var(--danger)"></i>Failed</span><span>per ${report.unit}</span></span></div>${help("Requests over time")}`
-  + `<div class="chart">${report.timeline.map(b => `<div ${chartCol(label(b), `${formatNumber(b.requests)} requests, ${formatNumber(b.errors)} failed${b.avg_ms == null ? "" : `, avg ${formatMs(b.avg_ms)}`}`)}><div class="err" style="height:${b.errors / peak * 100}%"></div><div class="ok" style="height:${(b.requests - b.errors) / peak * 100}%"></div></div>`).join("")}</div>`
-  + `<div class="axis"><span>${first ? he(label(first)) : ""}</span><span>peak ${formatNumber(peak)}</span><span>${last ? he(label(last)) : ""}</span></div></section>`
-  + table("Busiest APIs", [["API"], ["Requests", "num"], ["Failed", "num"], ["Avg", "num"], ["p95", "num"], ["Max", "num"]], report.paths,
-    r => `<tr><td>${apiPath(r.method, r.path)}</td><td class="num">${formatNumber(r.requests)}</td><td class="num${r.errors ? " bad" : ""}">${formatNumber(r.errors)}</td><td class="num">${formatMs(r.avg_ms)}</td><td class="num">${formatMs(r.p95_ms)}</td><td class="num">${formatMs(r.max_ms)}</td></tr>`, "No requests in this range.")
-  + table("Slowest APIs (by p95)", [["API"], ["Requests", "num"], ["Avg", "num"], ["p95", "num"], ["Max", "num"]], report.slowest,
-    r => `<tr><td>${apiPath(r.method, r.path)}</td><td class="num">${formatNumber(r.requests)}</td><td class="num">${formatMs(r.avg_ms)}</td><td class="num">${formatMs(r.p95_ms)}</td><td class="num">${formatMs(r.max_ms)}</td></tr>`, "No requests in this range.")
-  + `<div class="two">${table("Status codes", [["Status"], ["Requests", "num"], ["Share", "share"]], report.statuses, s => `<tr><td>${statusPill(s.status_code)}</td><td class="num">${formatNumber(s.requests)}</td><td class="share">${shareBar(s.requests, statusTotal)}</td></tr>`, "No requests in this range.")}`
-  + `${table("Most active users", [["User id"], ["Requests", "num"], ["Failed", "num"], ["Last seen"]], report.users, u => `<tr><td class="mono">${he(u.user_id)}</td><td class="num">${formatNumber(u.requests)}</td><td class="num${u.errors ? " bad" : ""}">${formatNumber(u.errors)}</td><td class="muted">${formatTime(u.last_at)}</td></tr>`, "No signed-in requests in this range.")}</div>`;
-};
-
-/* ==== view: errors ==== */
-// errors: failed requests and background failures
-const renderErrors = report => {
-  if (!report.is_enabled) return LOG_OFF;
-  const failed = report.groups.reduce((sum, g) => sum + g.requests, 0), server = report.groups.filter(g => g.status_code >= 500).reduce((sum, g) => sum + g.requests, 0);
-  return tiles([
-    tile("Failed requests", formatNumber(failed), "status 400 and above", null, failed > 0),
-    tile("Server errors", formatNumber(server), "status 500 and above: a bug or an outage", null, server > 0),
-    tile("Client errors", formatNumber(failed - server), "status 400–499: bad input, login or permission"),
-    tile("Failing APIs", formatNumber(new Set(report.groups.map(g => `${g.method} ${g.path}`)).size), "distinct method and path"),
-  ])
-  + table("Failing APIs", [["API"], ["Status"], ["Count", "num"], ["Last seen"], ["Last error"]], report.groups,
-    g => `<tr><td>${apiPath(g.method, g.path)}</td><td>${statusPill(g.status_code)}</td><td class="num">${formatNumber(g.requests)}</td><td class="muted">${formatTime(g.last_at)}</td><td class="wrap-text muted">${he(g.last_error || "—")}</td></tr>`, "No failed requests in this range.")
-  + table("Latest failed requests", [["Time"], ["API"], ["Status"], ["User id"], ["Time taken", "num"], ["Error"]], report.latest,
-    r => `<tr><td class="muted">${formatTime(r.created_at)}</td><td>${apiPath(r.method, r.path)}</td><td>${statusPill(r.status_code)}</td><td class="mono">${he(r.user_id ?? "—")}</td><td class="num">${formatMs(r.response_time_ms)}</td><td class="wrap-text muted">${he(r.error || "—")}</td></tr>`, "No failed requests in this range.");
+/* ==== view: log_api: traffic and failed requests from the log_api table (wherever it lives) over the chosen hours; the timeline has its own window and grouping ==== */
+const API_COLS = [["API", x => apiPath(x.method, x.path)], ["Requests", x => formatNumber(x.requests), "num"]];
+const GROUPS = [["day", "Day"], ["week", "Week"], ["month", "Month"]];    // a timeline's grouping: the last 7 days, 12 weeks or 24 months
+const CHART_GROUP = { users: "day", log_api: "day" };    // each tab's chart grouping: Day (the first) on every page load, never saved; Log API has no tabs (the log keeps 7 days), so always Day
+const groupTabs = current => `<span class="seg" role="group" aria-label="Group by">${GROUPS.map(([v, l]) => `<button type="button" data-group="${v}" aria-pressed="${v === current}">${l}</button>`).join("")}</span>`;
+const bucketLabel = (unit, bucket) => { const d = new Date(bucket); return unit === "month" ? d.toLocaleDateString([], { month: "short", year: "numeric", timeZone: "UTC" }) : d.toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" }) };
+const bucketName = (unit, bucket) => unit === "week" ? `Week of ${bucketLabel(unit, bucket)}` : bucketLabel(unit, bucket);
+const renderLogApi = r => {
+  if (!r.is_enabled) return table("Busiest APIs", API_COLS, [], { empty: LOG_OFF });
+  const t = r.totals, e = r.errors, failed = t.errors_4xx + t.errors_5xx, peak = Math.max(1, ...r.timeline.map(b => b.requests)), statusTotal = r.statuses.reduce((sum, s) => sum + s.requests, 0);
+  const label = b => bucketLabel(r.unit, b.bucket);
+  const bars = r.timeline.map(b => `<div ${chartCol(bucketName(r.unit, b.bucket), `${formatNumber(b.requests)} requests, ${formatNumber(b.errors)} failed${b.avg_ms == null ? "" : `, avg ${formatMs(b.avg_ms)}`}`)}><span class="v">${shortNumber(b.requests)}</span><div class="err" style="height:${b.errors / peak * 100 * BAR}%"></div><div class="ok" style="height:${(b.requests - b.errors) / peak * 100 * BAR}%"></div></div>`).join("");
+  const errorCols = [["API", g => apiPath(g.method, g.path)], ["Status", g => statusPill(g.status_code)], ["Count", g => formatNumber(g.requests), "num"], ["Last seen", g => he(formatTime(g.last_at))]];
+  return metrics([
+    tile({ label: "Requests", value: formatNumber(t.requests), detail: `${(t.requests / 24).toFixed(1)} per hour` }),
+    tile({ label: "Error rate", value: formatPct(failed, t.requests), detail: `${formatNumber(t.errors_5xx)} server · ${formatNumber(t.errors_4xx)} client`, status: t.errors_5xx ? "bad" : "", word: "5xx" }),
+    tile({ label: "Avg response", value: formatMs(t.avg_ms) }),
+    tile({ label: "p95 response", value: formatMs(t.p95_ms) }),
+    tile({ label: "Users", value: formatNumber(t.users), detail: "signed in" }),
+  ], "", "Key metrics · last 24 hours")
+  // every card is the last 24 hours, the timeline the last 7 days by day (what the log keeps); two cards per row: the timeline beside the status codes, methods beside the most active users, busiest beside slowest; failing APIs and the latest failures need the full width
+  + `<div class="two">${chartCard("Requests over time", r.timeline.length ? bars : "", [r.timeline.length ? label(r.timeline[0]) : "", "", r.timeline.length ? label(r.timeline[r.timeline.length - 1]) : ""])}`
+  + `${table("Status codes", [["Status", s => statusPill(s.status_code)], ["Requests", s => formatNumber(s.requests), "num"], ["Share", s => shareBar(s.requests, statusTotal), "share"]], r.statuses)}</div>`
+  + `<div class="two">${table("Methods", [["Method", m => he(m.method || "—")], ["Requests", m => formatNumber(m.requests), "num"], ["Share", m => shareBar(m.requests, statusTotal), "share"]], r.methods)}`
+  + `${table("Most active users", [["User", u => userCell(u.user_id)], ["Requests", u => formatNumber(u.requests), "num"], ["Failed", u => formatNumber(u.errors), "num"], ["Last seen", u => he(formatTime(u.last_at))]], r.users)}</div>`
+  + `<div class="two">${table("Busiest APIs", [...API_COLS, ["Failed", x => formatNumber(x.errors), "num"], ["Avg", x => formatMs(x.avg_ms), "num"], ["p95", x => formatMs(x.p95_ms), "num"]], r.paths)}`
+  + `${table("Slowest APIs", [...API_COLS, ["Avg", x => formatMs(x.avg_ms), "num"], ["p95", x => formatMs(x.p95_ms), "num"], ["Max", x => formatMs(x.max_ms), "num"]], r.slowest)}</div>`
+  + table("Failing APIs", errorCols, e.groups)
+  + table("Latest failed requests", [["Time", x => he(formatTime(x.created_at))], ["API", x => apiPath(x.method, x.path)], ["Status", x => statusPill(x.status_code)], ["User", x => userCell(x.user_id)], ["Time taken", x => formatMs(x.response_time_ms), "num"], ["Error", x => he(x.error || "—"), "wrap-text muted"]], e.latest);
 };
 
 /* ==== view: database ==== */
-// database: pools, size, activity and tables
-// the upgrade check (func_monitor_database_upgrade): the verdict, the actions to ask DevOps for with the request to copy, then each signal
-const UPGRADE_VERDICT = { ok: ["ok", "No upgrade needed", "Room to spare."], watch: ["warn", "Keep an eye on it", "Nothing to ask for yet."], upgrade: ["bad", "Upgrade recommended", "Ask DevOps for the actions below."] };
-const UPGRADE_STATUS = { ok: ["ok", "OK"], watch: ["warn", "Watch"], upgrade: ["bad", "Upgrade"], unknown: ["", "Info"] };
+// the project's master database: the upgrade check's signals as key metrics (Memory first, with the three states), the actions to ask DevOps for, this worker's pools, then live queries, tables and statements
+const UPGRADE_STATUS = { ok: "ok", watch: "watch", upgrade: "bad", unknown: "info" }, UPGRADE_WORD = { ok: "OK", watch: "Watch", upgrade: "Upgrade", unknown: "Info" };
 let upgradeRequest = "";
-const upgradeCard = u => {
-  if (!u) return "";
+const renderDatabase = r => {
+  const pools = table("Connection pools", [["Connection", p => `${he(p.name)}${p.is_log_api ? ' <span class="pill">log_api</span>' : ""}`], ["Open", p => formatNumber(p.size), "num"], ["In use", p => formatNumber(p.size - p.idle), "num"], ["Idle", p => formatNumber(p.idle), "num"], ["Max", p => formatNumber(p.max), "num"], ["Use", p => shareBar(p.size - p.idle, p.max), "share"]], r.pools);
+  if (!r.is_enabled) return pools;
+  const i = r.info, u = r.upgrade, slow = r.slow_queries;
   upgradeRequest = u.request || "";
-  const [tone] = UPGRADE_VERDICT[u.verdict] || UPGRADE_VERDICT.ok;
-  // the three verdicts as one scale, the current one filled (the tiles that set it on hover), then one line: why, and what to do (the same as PgWeb's server health)
-  const flagged = u.signals.filter(x => x.status === u.verdict).map(x => `${x.name} ${x.value}`).join(", ");
-  const scale = Object.entries(UPGRADE_VERDICT).map(([key, [cls, label]]) => `<span class="${cls}${key === u.verdict ? " on" : ""}"${key === u.verdict ? ` title="${he(flagged ? "Because of: " + flagged : "Every signal is OK")}"` : ""}>${he(label)}</span>`).join("");
-  const say = { ok: "Every signal is OK. Nothing to do.", watch: `Watch: ${flagged}. Nothing urgent; check again in a few days.`, upgrade: `Upgrade: ${flagged}. Ask DevOps for the actions below.` }[u.verdict] || "";
-  return `<section class="card"><div class="card-head"><h2>Overall status</h2><span class="note">${he(u.window)}</span></div>${help("Upgrade check")}`
-    + `<div class="upgrade-verdict"><span class="verdict-scale">${scale}</span><span class="verdict-say ${tone}">${he(say)}</span></div>`
-    + (u.actions.length ? `<div class="upgrade-actions"><h3>Ask DevOps to</h3><ol>${u.actions.map(a => `<li>${he(a)}</li>`).join("")}</ol><button type="button" class="primary" data-copy-request>Copy request for DevOps</button></div>` : "")
-    + `<table><thead><tr><th>Signal</th><th>Status</th><th>Now</th><th>Detail</th></tr></thead><tbody>${u.signals.map(x => { const [cls, label] = UPGRADE_STATUS[x.status] || UPGRADE_STATUS.unknown; return `<tr><td>${he(x.name)}</td><td><span class="pill ${cls}">${label}</span></td><td class="mono">${he(x.value)}</td><td class="muted wrap-text">${he(x.detail)}</td></tr>` }).join("")}</tbody></table></section>`;
-};
-const renderDatabase = report => {
-  const pools = table("Connection pools (this worker)", [["Connection"], ["Open", "num"], ["In use", "num"], ["Idle", "num"], ["Min", "num"], ["Max", "num"], ["Use", "share"]], report.pools,
-    p => `<tr><td class="mono">${he(p.name)}${p.is_log_api ? ` <span class="pill">log_api</span>` : ""}</td><td class="num">${p.size}</td><td class="num">${p.size - p.idle}</td><td class="num">${p.idle}</td><td class="num">${p.min}</td><td class="num">${p.max}</td><td class="share">${shareBar(p.size - p.idle, p.max)}</td></tr>`, "No PostgreSQL connections configured.");
-  if (!report.is_enabled) return info("No master PostgreSQL connection (config_postgres_url_master).") + pools;
-  const i = report.info, slow = report.slow_queries;
-  // the master database, always (this page doesn't pick a connection), named once in the page header
-  return info(`Connected as <b>${he(i.user_name)}</b> · PostgreSQL ${he(String(i.version).split(" ")[0])}${report.pools.find(p => p.name === report.connection)?.is_log_api ? " · also stores the API log (log_api)" : ""}. Connection pools: <b>this worker</b> only; everything else: the <b>whole database</b>.`)
-  + upgradeCard(report.upgrade)
-  + tiles([
-    tile("Database size", formatBytes(i.size_bytes), "tables, indexes and their history"),
-    tile("Waiting locks", formatNumber(i.locks_waiting), "queries blocked by another", null, i.locks_waiting > 0),
-    tile("Long queries", formatNumber(report.long_queries.length), "running over 5 seconds", null, report.long_queries.length > 0),
-  ])
-  + `<div class="two">${pools}${table("Connections to this database, by state", [["State"], ["Connections", "num"]], report.states, s => `<tr><td>${he(s.state)}</td><td class="num">${s.connections}</td></tr>`, "No connections.")}</div>`
-  + table("Long-running queries (over 5 s)", [["PID", "num"], ["User"], ["State"], ["Waiting on"], ["Running", "num"], ["Query"]], report.long_queries,
-    q => `<tr><td class="num">${q.pid}</td><td>${he(q.user_name)}</td><td>${he(q.state)}</td><td class="muted">${he(q.wait_event_type || "—")}</td><td class="num">${formatDuration(q.running_sec)}</td><td class="mono wrap-text">${he(q.query)}</td></tr>`, "None right now.")
-  + table("Biggest tables", [["Table"], ["Rows", "num"], ["Dead rows", "num"], ["Size", "num"], ["Seq scans", "num"], ["Index scans", "num"], ["Vacuumed"]], report.tables,
-    t => `<tr><td class="mono">${he(t.name)}</td><td class="num">${formatNumber(t.rows)}</td><td class="num${t.dead_rows > t.rows * 0.2 && t.dead_rows > 1000 ? " bad" : ""}">${formatNumber(t.dead_rows)}</td><td class="num">${formatBytes(t.size_bytes)}</td><td class="num">${formatNumber(t.seq_scan)}</td><td class="num">${formatNumber(t.idx_scan)}</td><td class="muted">${formatTime(t.vacuumed_at)}</td></tr>`, "No tables.")
-  + (slow.is_enabled
-    ? table("Most expensive statements", [["Calls", "num"], ["Total", "num"], ["Mean", "num"], ["Share", "num"], ["Query"]], slow.query_list,
-      q => `<tr><td class="num">${formatNumber(q.calls)}</td><td class="num">${formatMs(Math.round(q.total_ms))}</td><td class="num">${formatMs(q.mean_ms)}</td><td class="num">${q.share_pct}%</td><td class="mono wrap-text">${he(q.query)}</td></tr>`, "No statements yet.", slow.since ? `since ${formatTime(slow.since)}` : "")
-    : info(`Most expensive statements: ${he(slow.help || "pg_stat_statements is not enabled.")}`));
+  const signals = u.signals.map(g => {
+    if (g.name === "Data size") return { ...g, value: formatGB(i.size_bytes) };    // this database, in GB
+    if (g.name === "Memory" && g.value !== "—") return { ...g, detail: "from RAM, aim 99%" };
+    const wal = /^(.+?) of (max_wal_size)$/.exec(g.value || "");
+    return wal ? { ...g, value: wal[1], detail: `of ${wal[2]}${g.detail ? ` · ${g.detail}` : ""}` } : g;    // the number alone on the value line
+  });
+  const main = signals.find(g => g.name === "Memory"), order = main ? [main, ...signals.filter(g => g !== main)] : signals;
+  const scale = g => `<span class="scale">${["ok", "watch", "upgrade"].map(k => `<span class="${UPGRADE_STATUS[k]}${k === g.status ? " on" : ""}">${UPGRADE_WORD[k]}</span>`).join("")}</span>`;
+  const actions = u.actions.length ? `<div class="metrics-actions"><ol>${u.actions.map(a => `<li>${he(a)}</li>`).join("")}</ol><button type="button" class="primary" data-copy-request>Copy request for DevOps</button></div>` : "";
+  return metrics([
+    ...order.map(g => tile({ label: g.name, value: g.value, detail: g.detail, status: UPGRADE_STATUS[g.status] || "info", word: UPGRADE_WORD[g.status], scale: g === main ? scale(g) : "" })),
+    tile({ label: "Waiting locks", value: formatNumber(i.locks_waiting), status: i.locks_waiting ? "watch" : "ok" }),
+    tile({ label: "PostgreSQL", value: String(i.version).split(" ")[0] }),
+  ], actions)
+  + `<div class="two">${pools}${table("Connections", [["State", s => he(s.state)], ["Connections", s => formatNumber(s.connections), "num"]], r.states)}</div>`
+  + table("Queries over 5 s", [["User", q => he(q.user_name)], ["PID", q => he(q.pid), "num"], ["State", q => he(q.state)], ["Waiting on", q => he(q.wait_event_type || "—")], ["Running", q => formatDuration(q.running_sec), "num"], ["Query", q => he(q.query), "mono wrap-text"]], r.long_queries)
+  + table("Biggest tables", [["Table", t => he(t.name)], ["Rows", t => formatNumber(t.rows), "num"], ["Dead rows", t => `<span${t.dead_rows > t.rows * 0.2 && t.dead_rows > 1000 ? ' class="bad"' : ""}>${formatNumber(t.dead_rows)}</span>`, "num"], ["Size", t => formatMB(t.size_bytes), "num"], ["Seq scans", t => formatNumber(t.seq_scan), "num"], ["Index scans", t => formatNumber(t.idx_scan), "num"], ["Vacuumed", t => he(formatTime(t.vacuumed_at))]], r.tables)
+  + table("Most expensive statements", [["Calls", q => formatNumber(q.calls), "num"], ["Total", q => formatMs(Math.round(q.total_ms)), "num"], ["Mean", q => formatMs(q.mean_ms), "num"], ["Share", q => `${he(q.share_pct)}%`, "num"], ["Query", q => he(q.query), "mono wrap-text"]], slow.is_enabled ? slow.query_list : [], { empty: slow.is_enabled ? "None" : slow.help || "pg_stat_statements is not enabled" });
 };
 
-/* ==== view: background ==== */
-// background: work outside requests
-const renderBackground = report => {
-  const buffered = report.buffers.reduce((sum, b) => sum + b.rows, 0);
-  const statusClass = { running: "ok", off: "", cancelled: "warn", finished: "warn", failed: "bad" };
-  return tiles([
-    tile("Buffered rows", formatNumber(buffered), "waiting to be written to PostgreSQL"),
-    tile("Background tasks", formatNumber(report.background_tasks_running), "?is_background=true requests running"),
-    tile("Websockets", formatNumber(report.websockets), "open connections"),
-    tile("Background errors", formatNumber(report.errors.reduce((sum, e) => sum + e.count, 0)), "this worker, since start", null, report.errors.some(e => e.count)),
-    ...(report.queues.is_enabled ? [tile("Failed queue jobs", formatNumber(report.queues.channels.reduce((sum, q) => sum + q.failed, 0)), "kept in <channel>_failed", null, report.queues.channels.some(q => q.failed))] : []),
+/* ==== view: memory ==== */
+// the RAM of the worker that answers and what holds it; kind comes from the app_state name prefix
+const KIND_CLASS = { cache: "ok", buffer: "warn", other: "bad" };
+// RAM over time: up to 96 bars (each the highest reading in its slot), scaled between the lowest and highest reading so a rise of a few MB shows
+const ramChart = history => {
+  if (history.length < 2) return chartCard("RAM over time", "", []);
+  const size = Math.ceil(history.length / 96), bars = [];
+  for (let i = 0; i < history.length; i += size) { const slot = history.slice(i, i + size); bars.push([slot[0][0], Math.max(...slot.map(p => p[1]))]) }
+  const peak = Math.max(...bars.map(b => b[1])), low = Math.min(...bars.map(b => b[1]));
+  const base = Math.max(0, low - (peak - low) * 0.25 - 1), height = rss => (rss - base) / (peak - base) * 100;    // the lowest bar stays visible
+  const time = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return chartCard("RAM over time", bars.map(([t, rss]) => `<div ${chartCol(time(t), formatBytes(rss))}><span class="v">${formatBytes(rss)}</span><div class="ok" style="height:${height(rss) * BAR}%"></div></div>`).join(""), [time(history[0][0]), "", time(history[history.length - 1][0])]);
+};
+const codePill = source => `<span class="pill${source === "package" ? "" : " ok"}">${source === "project" ? "Project" : source === "atom" ? "Atom" : "Package"}</span>`;    // whose code: Atom's, the project's, or an installed package / Python
+const renderMemory = r => {
+  const p = r.process, sys = r.system, trace = r.trace, stateTotal = r.app_state.reduce((sum, item) => sum + item.bytes, 0), uncollectable = r.objects.gc.reduce((sum, g) => sum + g.uncollectable, 0);
+  const traceSide = trace.is_tracing ? `<span>${he(formatBytes(trace.traced_bytes))} · until ${he(new Date(trace.stops_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span><button type="button" class="small danger" data-trace="stop">Stop</button>` : `<button type="button" class="small primary" data-trace="start">Start (5 min)</button>`;
+  return metrics([
+    tile({ label: "Process RAM", value: formatBytes(p.rss_bytes), detail: `peak ${formatBytes(p.peak_rss_bytes)}` }),
+    tile({ label: "Machine memory", value: `${sys.used_percent}%`, detail: `${formatBytes(sys.available_bytes)} free of ${formatBytes(sys.total_bytes)}`, status: sys.used_percent >= 90 ? "bad" : sys.used_percent >= 75 ? "watch" : "ok" }),
+    tile({ label: "Uptime", value: formatDuration(p.uptime_sec), detail: `${p.threads} threads` }),
+    tile({ label: "CPU time", value: `${(p.cpu_user_sec + p.cpu_system_sec).toFixed(1)} s`, detail: `user ${p.cpu_user_sec} s · system ${p.cpu_system_sec} s` }),
+    tile({ label: "Python objects", value: formatNumber(r.objects.tracked), detail: uncollectable ? `${formatNumber(uncollectable)} never freed` : "", status: uncollectable ? "bad" : "" }),
   ])
-  + `<div class="two">${table("Periodic tasks", [["Task"], ["Status"]], report.tasks, t => `<tr><td>${he(t.name)}</td><td><span class="pill ${statusClass[t.status] ?? ""}">${he(t.status)}</span></td></tr>`, "No tasks.")}`
-  + `${table("Error counters", [["Counter"], ["Count", "num"]], report.errors, e => `<tr><td class="mono">${he(e.name)}</td><td class="num${e.count ? " bad" : ""}">${formatNumber(e.count)}</td></tr>`, "No counters.")}</div>`
-  + table("Write buffers", [["Buffer"], ["Database"], ["Table"], ["Rows", "num"], ["Of limit", "share"]], report.buffers,
-    b => `<tr><td>${he(b.buffer)}</td><td class="mono">${he(b.connection)}</td><td class="mono">${he(b.table)}</td><td class="num">${formatNumber(b.rows)}</td><td class="share">${shareBar(b.rows, report.buffer_rows_max)}</td></tr>`, "Empty: nothing waiting to be written.", report.buffer_rows_max ? `limit ${formatNumber(report.buffer_rows_max)} rows each` : "")
-  + (report.queues.is_enabled ? table("Redis queues", [["Channel"], ["Consumer"], ["Waiting", "num"], ["Running", "num"], ["Failed", "num"]], report.queues.channels,
-    q => `<tr><td class="mono">${he(q.channel)}</td><td>${q.is_consumer ? '<span class="pill ok">running</span>' : `<span class="pill${q.waiting ? " bad" : ""}">none</span>`}</td><td class="num">${formatNumber(q.waiting)}</td><td class="num">${formatNumber(q.running)}</td><td class="num${q.failed ? " bad" : ""}">${formatNumber(q.failed)}</td></tr>`, "No channels yet.") : "");
+  + ramChart(r.history || [])
+  + table("App in-memory data", [["Name", x => `<span class="mono">${he(x.name)}</span>`], ["Kind", x => `<span class="pill ${KIND_CLASS[x.kind] ?? ""}">${he(x.kind)}</span>`], ["Type", x => he(x.type), "muted"], ["Entries", x => formatNumber(x.entries), "num"], ["Size", x => `${x.is_partial ? "≥ " : ""}${formatBytes(x.bytes)}`, "num"], ["Share", x => shareBar(x.bytes, stateTotal), "share"]], r.app_state)
+  + `<div class="two">${table("Object types", [["Type", o => `<span class="mono">${he(o.type)}</span>`], ["Count", o => formatNumber(o.count), "num"], ["Size", o => formatBytes(o.bytes), "num"]], r.objects.top)}`
+  + `${table("Allocation tracing", [["File", t => `<span class="mono" title="${he(t.file)}">${he(t.file)}</span>`, "file"], ["Code", t => codePill(t.source)], ["Line", t => he(t.line), "num"], ["Size", t => formatBytes(t.bytes), "num"]], trace.is_tracing ? trace.top : [], { empty: trace.is_tracing ? "None" : "Off", side: traceSide })}</div>`;
 };
 
-/* ==== view: redis ==== */
-// redis: one block per config_redis_url_<name>: its name and URL (no password) on top, then its tiles; memory against its limit when the server reports one
-const renderRedis = report => {
-  const list = report.connections || [];
-  if (!list.length) return info("Redis not configured (<span class=\"mono\">config_redis_url_&lt;name&gt;</span>).");
-  const where = r => `${r.is_tls ? "rediss" : "redis"}://${r.host}${r.port ? `:${r.port}` : ""}/${r.db}`;
-  return list.map(r => {
-    const head = `<div class="redis-head"><span class="mono redis-name">config_redis_url_${he(r.name)}</span><span class="pill ${r.status === "ok" ? "ok" : "bad"}">${he(r.status)}</span><span class="mono muted redis-url" title="${he(where(r))}">${he(where(r))}</span>${r.key_prefix ? `<span class="muted redis-url">this app's keys start with <span class="mono">${he(r.key_prefix)}</span></span>` : ""}</div>`;
-    if (r.status !== "ok") return head + `<div class="error-box redis-error">${he(r.error)}</div>`;
-    const limit = r.max_memory_bytes, share = limit ? r.used_memory_bytes / limit * 100 : null;
-    return head + tiles([
-      tile("Ping", formatMs(r.ping_ms), "round trip from this server", null, r.ping_ms > 50),
-      tile("Memory", formatBytes(r.used_memory_bytes), `peak ${formatBytes(r.peak_memory_bytes)}${limit ? ` · limit ${formatBytes(limit)}` : ""}`, share, share != null && share > 80),
-      tile("Keys", formatNumber(r.keys), `${formatNumber(r.expired_keys)} expired since start`),
-      tile("Hit ratio", r.hit_ratio_pct == null ? "—" : `${r.hit_ratio_pct}%`, `${formatNumber(r.hits)} hits · ${formatNumber(r.misses)} misses`, null, r.hit_ratio_pct != null && r.hit_ratio_pct < 80),
-      tile("Load", `${formatNumber(r.ops_per_sec)} ops/s`, `${formatNumber(r.clients)} clients of ${formatNumber(r.max_clients)} · ${formatNumber(r.rejected_connections)} rejected`, null, r.rejected_connections > 0),
-      tile("Evicted keys", formatNumber(r.evicted_keys), `policy ${r.policy || "—"}${r.policy === "noeviction" ? ": writes fail when full" : ""}`, null, r.evicted_keys > 0),
-      tile("Redis version", r.version || "—", r.uptime_sec == null ? "" : `up ${formatDuration(r.uptime_sec)}`),
-    ]);
-  }).join("");
-};
 /* ==== view: app ==== */
-// app: what this server runs
-const renderApp = report => {
-  const s = report.server, onCount = report.clients.filter(c => c.is_on).length;
+// what this server runs, the work this worker does outside requests (tasks, buffers, queues) and every Redis
+const renderApp = r => {
+  const s = r.server, b = r.background, queues = b.queues, statusClass = { running: "ok", off: "", cancelled: "warn", finished: "warn", failed: "bad" };
   const showValue = v => v === null ? `<span class="muted">null</span>` : typeof v === "boolean" ? `<span class="pill ${v ? "ok" : ""}">${v}</span>` : v === "set" ? `<span class="pill ok">set</span>` : v === "not set" ? `<span class="pill">not set</span>` : `<span class="mono">${he(typeof v === "object" ? JSON.stringify(v) : v)}</span>`;
-  return tiles([
-    tile("Atom", s.atom_version || "unknown", `Python ${s.python} · ${s.platform}`),
-    tile("Workers", formatNumber(s.workers), `this one is pid ${s.pid}`),
-    tile("Mode", s.is_prod ? "Production" : "Development", s.is_read_only ? "read only" : "read and write"),
-    tile("Routes", formatNumber(s.routes), `${formatNumber(s.routes - s.routes_project)} Atom · ${formatNumber(s.routes_project)} project · ${formatNumber(s.apis_configured)} in config_api`),
-    tile("Functions", formatNumber(s.functions), `func_*: ${formatNumber(s.functions - s.functions_project)} Atom · ${formatNumber(s.functions_project)} project`),
-    tile("Clients", `${onCount} / ${report.clients.length}`, "connected services"),
+  const where = x => `${x.is_tls ? "rediss" : "redis"}://${x.host}${x.port ? `:${x.port}` : ""}/${x.db}`;
+  const redis = (get, ok = true) => x => x.status !== "ok" ? (ok ? `<span class="bad" title="${he(x.error)}">${he(x.error)}</span>` : "—") : get(x);    // one that cannot be reached shows its error once
+  return metrics([
+    tile({ label: "Atom", value: s.atom_version || "—", detail: `Python ${s.python}` }),
+    tile({ label: "Mode", value: s.is_prod ? "Production" : "Development", detail: s.is_read_only ? "read only" : "" }),
+    tile({ label: "Workers", value: formatNumber(s.workers) }),
+    tile({ label: "Routes", value: formatNumber(s.routes), detail: `${formatNumber(s.routes_project)} project` }),
+    tile({ label: "Background tasks", value: formatNumber(b.background_tasks_running), detail: "running" }),
+    tile({ label: "Websockets", value: formatNumber(b.websockets), detail: "open" }),
   ])
-  + `<div class="two">${table("Clients", [["Client"], ["Status"]], report.clients, c => `<tr><td class="mono">${he(c.name)}${c.detail ? ` <span class="muted">(${he(c.detail)})</span>` : ""}</td><td><span class="pill ${c.is_on ? "ok" : ""}">${c.is_on ? "on" : "off"}</span></td></tr>`, "No clients.")}`
-  + `${table("Packages", [["Package"], ["Version"]], report.packages, p => `<tr><td class="mono">${he(p.name)}</td><td class="mono">${he(p.version)}</td></tr>`, "—")}</div>`
-  + table("Settings", [["Name"], ["Value"]], report.config, c => `<tr data-name="${he(c.name)}"><td class="mono">${he(c.name)}</td><td class="wrap-text">${showValue(c.value)}</td></tr>`, "No settings.", `<input class="search" type="search" placeholder="Filter settings" aria-label="Filter settings" data-filter>`);
+  + `<div class="two"><div class="stack">${table("Periodic tasks", [["Task", t => he(t.name)], ["Status", t => `<span class="pill ${statusClass[t.status] ?? ""}">${he(t.status)}</span>`]], b.tasks)}`
+  + `${table("Error counters", [["Counter", e => `<span class="mono">${he(e.name)}</span>`], ["Count", e => `<span${e.count ? ' class="bad"' : ""}>${formatNumber(e.count)}</span>`, "num"]], b.errors)}</div>`
+  + `${table("Clients", [["Client", c => `<span class="mono">${he(c.name)}</span>${c.detail ? ` <span class="muted">(${he(c.detail)})</span>` : ""}`], ["Status", c => `<span class="pill ${c.is_on ? "ok" : ""}">${c.is_on ? "on" : "off"}</span>`]], r.clients)}</div>`
+  + table("Write buffers", [["Buffer", x => he(x.buffer)], ["Database", x => `<span class="mono">${he(x.connection)}</span>`], ["Table", x => `<span class="mono">${he(x.table)}</span>`], ["Rows", x => formatNumber(x.rows), "num"], [b.buffer_rows_max ? `Of ${formatNumber(b.buffer_rows_max)}` : "Of limit", x => shareBar(x.rows, b.buffer_rows_max), "share"]], b.buffers)
+  + table("Queues", [["Task", q => `<span class="mono">${he(q.task)}</span>`], ["Consumer", q => q.is_consumer ? '<span class="pill ok">running</span>' : `<span class="pill${q.waiting ? " bad" : ""}">none</span>`], ["Waiting", q => formatNumber(q.waiting), "num"], ["Running", q => formatNumber(q.running), "num"], ["Failed", q => `<span${q.failed ? ' class="bad"' : ""}>${formatNumber(q.failed)}</span>`, "num"]], queues.tasks, { empty: queues.is_enabled ? "None" : "No queue Redis" })
+  + table("Redis", [["Redis", x => he(x.name)], ["Status", x => `<span class="pill ${x.status === "ok" ? "ok" : "bad"}">${he(x.status)}</span>`], ["Address", x => `<span class="mono" title="${he(where(x))}">${he(where(x))}</span>`], ["Ping", redis(x => formatMs(x.ping_ms)), "num"],
+    ["Memory", redis(x => `${formatBytes(x.used_memory_bytes)}${x.max_memory_bytes ? ` / ${formatBytes(x.max_memory_bytes)}` : ""}`, false), "num"], ["Keys", redis(x => formatNumber(x.keys), false), "num"], ["Hit ratio", redis(x => x.hit_ratio_pct == null ? "—" : `${x.hit_ratio_pct}%`, false), "num"],
+    ["Ops/s", redis(x => formatNumber(x.ops_per_sec), false), "num"], ["Clients", redis(x => formatNumber(x.clients), false), "num"], ["Evicted", redis(x => formatNumber(x.evicted_keys), false), "num"], ["Version", redis(x => he(x.version || "—"), false)]], r.redis.connections)
+  + table("Settings", [["Name", c => `<span class="mono">${he(c.name)}</span>`], ["Value", c => showValue(c.value), "wrap-text"]], r.config, { row: c => `data-name="${he(c.name)}"`, side: `<input class="search" type="search" placeholder="Filter settings" aria-label="Filter settings" data-filter>` });
 };
 
 /* ==== loading and boot ==== */
-// loading: one route, /admin/monitor?view=<tab>, loaded when its tab opens or Refresh is pressed
-const RENDER = { memory: renderMemory, requests: renderRequests, errors: renderErrors, database: renderDatabase, background: renderBackground, redis: renderRedis, app: renderApp };
-let current = "memory", loading = false;
+// one route, /admin/monitor?view=<tab>, read when its tab opens or Refresh is pressed
+const RENDER = { users: renderUsers, log_api: renderLogApi, database: renderDatabase, memory: renderMemory, app: renderApp };    // Log API: traffic, then its failed requests
+let current = "users", loading = false;
 const load = async (trace = "") => {
-  if (loading) return;
+  if (loading || !Page.loggedIn()) return;
   loading = true;
   $("refreshBtn").disabled = true;
-  if (!Page.loggedIn()) { loading = false; $("refreshBtn").disabled = false; return }
-  const store = readStore(), tab = current;
-  const params = new URLSearchParams({ view: tab });
+  const tab = current, params = new URLSearchParams({ view: tab });
   if (trace) params.set("trace", trace);
-  if (tab === "requests" || tab === "errors") params.set("hours", String(store.hours || 24));
+  if (CHART_GROUP[tab]) params.set("group", CHART_GROUP[tab]);
   try {
     const report = await api(`/admin/monitor?${params}`);
     if (tab !== current) return;
     $("view").innerHTML = RENDER[tab](report);
-    const workers = tab === "memory" && report.process.workers > 1 ? `worker pid ${report.process.pid}, one of ${report.process.workers}: a refresh may reach another` : "";
-    $("subtitle").textContent = [report.master_database && `Master DB: ${report.master_database}`, workers].filter(Boolean).join(" · ");
-    $("subtitle").dataset.url = report.master_database_url || "";    // the database it read, once, here, for every tab (the server is in the address bar)
+    $("view").querySelectorAll(".chart").forEach(chart => { chart.scrollLeft = chart.scrollWidth });    // a long timeline opens at its latest bars
     showError($("error"), "");
+    if (tab === "log_api") namesFill();
   } catch (error) {
     if (error.status === 401) return;    // the account block logged out
     showError($("error"), error.status === 403 ? "This account is not an admin (role 1)." : `Could not load ${tab}: ${error.message}`);
@@ -1170,42 +1191,29 @@ const load = async (trace = "") => {
   }
 };
 const openTab = tab => {
-  current = TABS.includes(tab) ? tab : "memory";
+  current = TABS.includes(tab) ? tab : "users";
   writeStore({ tab: current });
-  $("tabNote").innerHTML = TAB_NOTES[current] || ""; $("tabNote").hidden = !TAB_NOTES[current];    // the Database tab says its scope in its info box instead
   document.querySelectorAll("#tabs .tab").forEach(button => button.classList.toggle("active", button.dataset.tab === current));
-  $("hoursSelect").hidden = !["requests", "errors"].includes(current);
-  $("view").innerHTML = `<div class="info">Loading ${current}...</div>`;
+  $("view").innerHTML = '<div class="loading">Loading...</div>';
   loading = false;
   load();
 };
 $("tabs").addEventListener("click", e => { const button = e.target.closest("[data-tab]"); if (button) openTab(button.dataset.tab) });
 $("refreshBtn").addEventListener("click", () => load());
-$("hoursSelect").addEventListener("change", e => { writeStore({ hours: Number(e.target.value) }); load() });
-$("view").addEventListener("click", e => { const button = e.target.closest("[data-trace]"); if (button) load(button.dataset.trace) });
+$("view").addEventListener("click", e => { const b = e.target.closest("[data-group]"); if (b && b.getAttribute("aria-pressed") !== "true") { CHART_GROUP[current] = b.dataset.group; load() } });    // a chart's Day / Week / Month, for this tab only
 // the clipboard API first; where a browser or an embedded view refuses it (no HTTPS, no permission), a hidden text box and the copy command
 const copyText = async (text, message) => {
   const copied = await navigator.clipboard?.writeText(text).then(() => true, () => false) || (() => { const box = Object.assign(document.createElement("textarea"), { value: text }); box.style.cssText = "position:fixed;opacity:0"; document.body.append(box); box.select(); let ok = false; try { ok = document.execCommand("copy") } catch {} box.remove(); return ok })();
   toast(copied ? message : "Could not copy", !copied);
-  return copied;
 };
-// the master database's URL (password hidden as ***) in parts, for the line and its dialog
-const dbParts = url => { try { const u = new URL(String(url).replace(/^postgres(ql)?:\/\//i, "http://")); return { user: decodeURIComponent(u.username), password: !!u.password, host: u.hostname, port: u.port || "5432", db: decodeURIComponent(u.pathname.replace(/^\//, "")) } } catch { return null } };
-// the DB line under the page name (el.dataset.url: the URL, password hidden): a click (or Enter) opens a dialog with its parts in a table (user, password as dots, host, port,
-// database), then the connection string with a copy icon (copied without the password, so a client asks for it); the same in Monitor, Analytics and PgWeb
-const dbLine = el => {
-  el.tabIndex = 0; el.setAttribute("role", "button"); el.setAttribute("aria-haspopup", "dialog");
-  el.addEventListener("click", () => {
-    const url = el.dataset.url, p = url && dbParts(url);
-    if (!p) return;
-    Page.dialog({ title: "Master DB", body: Page.kv([["User", he(p.user || "—")], ["Password", p.password ? "••••••" : "—"], ["Host", he(p.host)], ["Port", he(p.port)], ["Database", he(p.db || "—")]])
-      + `<div class="db-url-row"><code class="db-url">${he(url)}</code><button type="button" class="db-copy" id="dbUrlCopy" aria-label="Copy the connection string, without the password"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div>`,
-      on: { dbUrlCopy: () => copyText(url.replace(/:[^:@/]*@/, "@"), "Connection string copied") } });
-  });
-  el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click() } });
-};
-dbLine($("subtitle"));
-$("view").addEventListener("click", e => { if (e.target.closest("[data-copy-request]") && upgradeRequest) copyText(upgradeRequest, "Request copied: paste it to DevOps") });
+$("view").addEventListener("click", e => {
+  const trace = e.target.closest("[data-trace]");
+  if (trace) return load(trace.dataset.trace);
+  if (e.target.closest("[data-copy-request]") && upgradeRequest) return copyText(upgradeRequest, "Request copied: paste it to DevOps");
+  const go = e.target.closest("[data-go]");
+  if (go) listOpen(go.dataset.go);
+});
+$("view").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".tile[data-go]")) { e.preventDefault(); listOpen(e.target.dataset.go) } });
 $("view").addEventListener("input", e => {
   if (!e.target.matches("[data-filter]")) return;
   const text = e.target.value.trim().toLowerCase();
@@ -1215,7 +1223,6 @@ $("view").addEventListener("input", e => {
 const pageOpen = () => {
   const store = readStore();
   $("appView").hidden = false;
-  $("hoursSelect").value = String([1, 24, 168].includes(store.hours) ? store.hours : 24);
   openTab(store.tab);
 };
 Page.start();

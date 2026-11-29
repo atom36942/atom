@@ -126,3 +126,14 @@ class StaticTests(unittest.TestCase):
     def test_page_path_rejects_unsafe_names(self):
         for name in ("", "../static/api", "api.html", "a/b", "Api", None):
             with self.subTest(name=name): self.assertIsNone(func_app_static_page_path(name=name, directories=(self.atom, self.project)))
+
+
+class PageIndependenceTests(unittest.TestCase):
+    def test_no_page_links_to_another(self):
+        """Each page in static/ stands alone: it never links or points to another page."""
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+        import re
+        for name in sorted(os.listdir(root)):
+            if not name.endswith(".html"): continue
+            with open(os.path.join(root, name)) as file: text = file.read()
+            with self.subTest(page=name): self.assertEqual(sorted(set(re.findall(r"/page/(\w+)", text)) - {name[:-5]}), [])

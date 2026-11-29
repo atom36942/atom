@@ -65,10 +65,11 @@ Rules:
 Defaults:
 - Scale to 100× today's data: one SQL statement per screen read, an index for every filter and sort, aggregates in SQL, streamed exports, batched resumable scripts ([backend.md](docs/backend.md#scale-and-speed-defaults-a-project-keeps-working-at-100-todays-data)).
 - Thin route in `router_extend/<f>.py` → logic in `function_extend/<f>.py` (`func_<f>_*`); files named after the feature in every folder ([extend.md](docs/extend.md)).
+- One path, one method (startup stops otherwise): the path names the API (its `config_api` entry, its `log_api` row), the action is in the path, the method only says how it is called: `/user/user-read` and `/user/user-delete`, never GET and DELETE on `/users`.
 - Paths `/<feature>/<thing>-<verb>`; use Atom's generic routes (`/private/object-read`, `/my/object-*`, and the admin object routes granted by id for selected users' create, read, update, delete on the tables in `admin_*`) before writing one ([auth-permission.md](docs/auth-permission.md#admin-routes-one-id-each)).
 - Roles: 1 is Atom's admin; a project's users start at 2, each new kind takes the next number.
 - Scripts: `# type`, `# command`, `# info`, then `# import`, `# config`, `# setting`, `# logic`, `# main` ([backend.md](docs/backend.md#scripts)).
-- Postgres is the base: background work that must not be lost goes on Atom's Postgres queue (`func_producer(queue="postgres")` from the project's own route, run by its own `script_extend/consumer_<feature>` through `func_run_broker`); Redis, RabbitMQ, Kafka or Celery only when Postgres can't keep up ([queue.md](docs/queue.md)).
+- Postgres is the base: background work that must not be lost goes on Atom's Postgres queue (`func_producer(broker="postgres")` from the project's own route, run by its own `script_extend/consumer_<feature>` through `func_run_broker`); Redis, RabbitMQ, Kafka or Celery only when Postgres can't keep up ([queue.md](docs/queue.md)).
 
 ## Front end ([frontend.md](docs/frontend.md))
 Atom is a backend: a page's look, layout, words and build are the project's own (a family of apps keeps its shared look in its `docs_extend/`). Atom sets only how a page works with it.
@@ -77,7 +78,7 @@ Enforced:
 - A page is `static_extend/<name>.html` or `static_extend/<name>/index.html`, served at `/page/<name>`; its other files at `/static/<path>`, linked by full path (Atom stamps `?v=`).
 - A page calls Atom's and the project's routes by their full `config_api` path, written whole: values only after `?`, or as `${...}` where the route has `{name}`. `config_api` is the source of truth: when a route is renamed or removed, the page changes to the new path in `CHANGELOG.md`, never `config_api` to suit the page.
 
-Defaults (the working code: `static/analytics.html`, the full flow, and `static/monitor.html`, the smallest; copy it or write your own):
+Defaults (the working code: `static/monitor.html` and `static/api.html`; copy it or write your own):
 - Escape data before `innerHTML`; nothing secret in a URL; hiding a button is not access control (`config_api` refuses).
 - Each page is standalone: one localStorage key and one IndexedDB database named after it; logout clears both, in every tab.
 - Login with the page's one role (`/auth/login-username-password`), then `/my/profile` and its user check; renew with `/my/token-refresh` before expiry; a refused renewal or a deactivated or deleted account logs out with a plain message.

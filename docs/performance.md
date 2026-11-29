@@ -81,7 +81,7 @@ The `config_api` middleware in `main.py` is plain ASGI (`app.add_middleware(midd
 
 ## 8. Uvicorn Access Log
 
-uvicorn prints one console line per request by default. Atom already records every request in `log_api` (path, status, IP, timing, error), so `python main.py` turns that line off with `config_is_uvicorn_access_log = False`. In an A/B load test on one worker with uvicorn's default log level (2 alternating rounds), `/info` went from 5,010 to 6,558 req/s (+31%), `/public/object-read` from 2,543 to 2,876 (+13%) and `/my/object-read` from 2,999 to 3,356 (+12%); `/info` p50 fell from 9.6 to 7.5 ms. Startup and error messages still print. Set it to `True` while debugging to watch requests in the console. When starting with `uvicorn main:app` directly, add `--no-access-log` yourself.
+uvicorn prints one console line per request by default. Atom already records every request in `log_api` (route id, status, IP, timing, error), so `python main.py` turns that line off with `config_is_uvicorn_access_log = False`. In an A/B load test on one worker with uvicorn's default log level (2 alternating rounds), `/info` went from 5,010 to 6,558 req/s (+31%), `/public/object-read` from 2,543 to 2,876 (+13%) and `/my/object-read` from 2,999 to 3,356 (+12%); `/info` p50 fell from 9.6 to 7.5 ms. Startup and error messages still print. Set it to `True` while debugging to watch requests in the console. When starting with `uvicorn main:app` directly, add `--no-access-log` yourself.
 
 ## 9. Owner Index and JSON Encoding
 

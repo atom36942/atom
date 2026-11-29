@@ -14,6 +14,7 @@ How a page works with Atom: the routes it calls, the login and token flow, stora
 - One page per app; state such as a tab goes in the query (`/page/<name>?tab=<tab>`), not a sub-path. Pages never share CSS or JS files, so each changes on its own path.
 - Calls that don't need each other's result go out together (`Promise.all`); one screen task, one route.
 - No script or style from another site: the page works without outside servers. A viewport meta tag, so it works on a phone.
+- Minimal but explicit: no helper sentences under titles or numbers (a user reads a figure, a hover tip explains); every title names exactly what it shows ("Database URL", "Users with role 2"), never a bare word. Every dialog closes only with the × at the top right of its header (and Escape); its footer holds only actions (Cancel next to the action it cancels), never a Close, Done or OK button. A page links to no other page. Every text, number, search and password field shows a × while it has text (left of the eye in a password field); login labels sit inside their fields and move up once a field has focus or text, and no field takes the focus on load.
 
 ## Login and token (Defaults: Atom's own pages do exactly this)
 - **Storage**: one localStorage key named after the page (never a general name like `token` or `user`: apps share `localhost` in development and may share a domain), holding one JSON object `{v, token, user, info, synced_at, ...}`. `token` is exactly what `/auth/login-*` and `/my/token-refresh` return: `{access_token, refresh_token, access_token_expires_at, refresh_token_expires_at}` (unix seconds). `user` is `GET /my/profile`, the only copy of the user. `info` is what the page uses of `GET /info`. `v` is the layout version: a different `v` keeps the token and user and drops the rest. Larger data (option lists, cached results) in an IndexedDB database of the same name; memory for what is on screen.
@@ -37,7 +38,7 @@ How a page works with Atom: the routes it calls, the login and token flow, stora
 - IndexedDB holds only bounded reference data (option lists, labels, totals); memory caches are bounded (newest N).
 
 ## Reference code
-Atom's own pages (`static/`) implement all of the above and are synced into every project: `static/analytics.html` (the full flow: one-role login, renewal, the IndexedDB cache with a timed refresh, cursor lists, the export limit) and `static/monitor.html` (the smallest: the same flow without a cache). A page may copy their code or write its own; their look is Atom's, not a standard.
+Atom's own pages (`static/`) implement all of the above and are synced into every project: `static/monitor.html` (one-role login, renewal, live reads, a cursor list in a dialog) and `static/api.html` (the IndexedDB cache with a timed refresh). A page may copy their code or write its own; their look is Atom's, not a standard.
 
 Each logged-in Atom page carries five blocks, identical in every Atom page (`tests/test_page_auth.py` fails when a copy differs): theme (`<!-- ==== atom page: theme ==== -->`, in `<head>`), look (`/* ==== atom page: look ==== */`, first in `<style>`), account (`/* ==== atom page: account ==== */`, first in `<script>`, after `PAGE`), account header (`<!-- ==== atom page: account header ==== -->`) and dialogs (`<!-- ==== atom page: dialogs ==== -->`, end of `<body>`).
 
@@ -47,7 +48,6 @@ Each logged-in Atom page carries five blocks, identical in every Atom page (`tes
 
 | Page | `PAGE` | Its data in IndexedDB |
 | :--- | :--- | :--- |
-| Analytics | `key: "analytics", role: 1, loginRequired: true, idb: true` | `reference`: schema, `/info`, row estimates, settings; `analytics`: each section's saved cards |
 | Monitor | `key: "monitor", role: 1, loginRequired: true, idb: false` | none (every tab reads live) |
 | API | `key: "api", role: null, loginRequired: false, idb: true` | `openapi`: `/openapi.json` |
 | Message | `key: "message", role: null, loginRequired: true, idb: false` | none (messages are live) |
