@@ -2,18 +2,13 @@
 
 Atom provides a powerful, high-performance generic CRUD engine that operates across any PostgreSQL table without requiring individual repetitive boilerplate handlers.
 
-Endpoints are split into **[tiers](about.md#tiers)** (`/my/*`, `/public/*`, `/private/*`, `/admin/*`) backed by strict schema validation, ownership guards, and batch limit controls.
+Endpoints are split into **[tiers](tier.md)** (`/my/*`, `/public/*`, `/private/*`, `/admin/*`) backed by strict schema validation, ownership guards, and batch limit controls.
 
 ---
 
 ## 1. Access Tiers
 
-| Tier | Base Path | Target Audience | Ownership Enforcement |
-| :--- | :--- | :--- | :--- |
-| **User** | `/my/object-*` | Authenticated users | Create stamps the creator; read, update, and delete default to creator ownership and accept an operation-approved `ownership_column`. |
-| **Public** | `/public/object-*` | Anonymous / Unauthenticated | All rows. |
-| **Private** | `/private/object-*` | Any logged-in user | All rows, read only. |
-| **Admin** | `/admin/object-*` | Root and users granted the route's id | Any row. |
+Each table route belongs to a tier: `/my/object-*` (own rows), `/public/object-*` (no login, all rows), `/private/object-*` (any logged-in user, all rows, read only), `/admin/object-*` (users granted the route, any row). In full: [tier.md](tier.md).
 
 Each schema's `control` lists the tables each tier may use per action (`"tier": {"public": {"read": ["task"]}, "my": {"create": ["task"]}, "admin": {"read": ["*"]}}`); a table not listed is refused with 403, `/admin` included, and so is every table of a database without a schema ([control](config.md#control)). `["*"]` (every table of the database) is allowed only in the admin lists. A `relation=` read needs the same tier's `read` on every joined table.
 

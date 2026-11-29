@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [33.0.1] - 2026-11-29
+
+**Docs:**
+- **[tier.md](docs/tier.md)**: the route path in order (index, auth, my, public, private, admin), the four tiers and what each allows, opening a table to a tier, hiding columns per tier, and which tier to pick. `about.md`, `crud.md`, `config.md`, `auth-permission.md`, `AGENTS.md` and the readme link to it.
+
 ## [33.0.0] - 2026-11-29
 
 **Upgrade (projects must change):**

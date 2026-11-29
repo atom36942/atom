@@ -429,7 +429,7 @@ A route reads a token column as `request.state.user["company_id"]` (a change rea
 
 #### `control`
 
-One per database, in four parts, in this order: `global` (the whole database), `table` (numbers per table), `row` (database guards on rows) and `tier` (which tables each [tier](about.md#tiers) may use). Tier lists name tables of that database: in the `table` part, or made outside Atom. `table` and `row` name only tables of the `table` part (tables Atom manages). Every part and key is optional: a key left out is an empty list or map, and a switch left out takes its default, so a schema without `control` gets the three switches on and no table open to any tier, admin included. A flat key of Atom before 33.0.0 stops startup naming its place (`control.my_read moved in Atom 33.0.0 to control.tier.my.read (control has the parts global, table, row and tier)`).
+One per database, in four parts, in this order: `global` (the whole database), `table` (numbers per table), `row` (database guards on rows) and `tier` (which tables each [tier](tier.md) may use). Tier lists name tables of that database: in the `table` part, or made outside Atom. `table` and `row` name only tables of the `table` part (tables Atom manages). Every part and key is optional: a key left out is an empty list or map, and a switch left out takes its default, so a schema without `control` gets the three switches on and no table open to any tier, admin included. A flat key of Atom before 33.0.0 stops startup naming its place (`control.my_read moved in Atom 33.0.0 to control.tier.my.read (control has the parts global, table, row and tier)`).
 
 ```python
 "control": {

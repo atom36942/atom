@@ -62,7 +62,7 @@ async def func_api_my_product_create(*, request: Request):
     app_state = request.app.state
 ```
 
-The route groups are `index`, `auth`, `my`, `public`, `private`, and `admin`; `my`, `public`, `private` and `admin` are the [tiers](about.md#tiers).
+The route groups are `index`, `auth`, `my`, `public`, `private`, and `admin`; `my`, `public`, `private` and `admin` are the [tiers](tier.md).
 
 ### 4. Accept parameters with `func_request_param_read`
 

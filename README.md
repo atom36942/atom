@@ -146,7 +146,8 @@ Then open a pull request against `main`. Details: [CONTRIBUTING.md](https://gith
 |  | [auth-totp](docs/auth-totp.md) | Two-factor login with an authenticator app (TOTP) |
 |  | [auth-oidc](docs/auth-oidc.md) | Sign in with Google, Microsoft or any OIDC provider |
 |  | [user-management](docs/user-management.md) | Add, edit, deactivate, delete, restore and invite an app's users |
-| Data | [crud](docs/crud.md) | Create, read, update, delete any table: filters, paging |
+| Data | [tier](docs/tier.md) | The route path (index, auth, my, public, private, admin) and the four tiers that open tables |
+|  | [crud](docs/crud.md) | Create, read, update, delete any table: filters, paging |
 |  | [crud-search](docs/crud-search.md) | Search words in text, ranked by relevance (Postgres) |
 |  | [crud-vector](docs/crud-vector.md) | Find rows by meaning with AI embeddings (pgvector) |
 |  | [ownership](docs/ownership.md) | Users read and change only the rows they own |

@@ -44,7 +44,7 @@ curl -X PUT "$BASE_URL/admin/object-update?table=task" -H "Authorization: Bearer
 curl -X POST "$BASE_URL/admin/object-delete" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"table": "task", "ids": [7]}'
 ```
 
-Which tier for which need: own rows only `/my/object-*` (no grant); every logged-in user reads `/private/object-read` (the table in `control.tier.private.read`); selected users act on anyone's rows: the admin route's id (every table in its `control.tier.admin` list); a business rule (only some columns, a check across tables, a side effect): a project route with its own id.
+Which tier for which need ([tier.md](tier.md)): own rows only `/my/object-*` (no grant); every logged-in user reads `/private/object-read` (the table in `control.tier.private.read`); selected users act on anyone's rows: the admin route's id (every table in its `control.tier.admin` list); a business rule (only some columns, a check across tables, a side effect): a project route with its own id.
 
 ## A project route
 
