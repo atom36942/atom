@@ -74,12 +74,16 @@ dialog.dlg:has(.kv-group){max-height:min(640px,calc(100vh - 32px))}    /* My pro
 dialog.dlg input,dialog.dlg select{width:100%;height:var(--control-h);margin:0;padding:0 12px;font-family:var(--font);font-size:var(--fs);color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:var(--radius);box-shadow:none}
 dialog.dlg input:focus,dialog.dlg select:focus{outline:none;border-color:var(--accent)}
 dialog.dlg input:disabled{color:var(--muted);background:rgba(var(--hl),.02)}
-/* the × in every editable text field of a dialog (inputClears): on the right, only while the field has text; the text colour, so dark on light and light on dark */
+/* the × in every editable text field (inputClears): on the right, only while the field has text; the text colour, so dark on light and light on dark */
 .input-clear-wrap{position:relative;display:flex;width:100%;min-width:0}    /* the field's own width: the wrap takes it, the field fills it (flex: no line gap under it) */
 .input-clear-wrap:has(>.kv-input){max-width:260px}
-dialog.dlg .input-clear-wrap>input{flex:1 1 auto;width:100%;max-width:none;padding-right:36px}
+.input-clear-wrap>input{flex:1 1 auto;width:100%;min-width:0;padding-right:34px}
+dialog.dlg .input-clear-wrap>input{max-width:none;padding-right:36px}
+input[type="search"]::-webkit-search-cancel-button{display:none}
+.pw-wrap .input-clear{right:34px}.pw-wrap .input-clear-wrap>input,dialog.dlg .pw-wrap .input-clear-wrap>input{padding-right:64px}    /* a password field: the × left of the eye */    /* the browser's own ×: this page's × replaces it */
 button.input-clear{position:absolute;top:50%;right:6px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text);opacity:.75;cursor:pointer}
 button.input-clear:hover{opacity:1;background:rgba(var(--hl),.1)}
+button.input-clear.search,button.input-clear.search:hover:not(:disabled){color:var(--danger);opacity:1;background:none}    /* a search box's ×: red in both themes, no fill on hover */
 button.input-clear[hidden]{display:none}
 button.input-clear svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 dialog.dlg .pw-wrap input{padding-right:40px}
@@ -100,7 +104,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .field-help{margin:0;color:var(--muted);font-size:var(--fs-small)}
 .pw-wrap{position:relative;display:flex}
 .pw-wrap input{flex:1;padding-right:40px}
-.pw-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.pw-eye{position:absolute;right:2px;z-index:1;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .pw-eye:hover:not(:disabled){background:none;color:var(--text)}
 .pw-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .kv-btn{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -128,6 +132,14 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .kv-group-head>.kv-group{margin:0;color:var(--text);font-size:var(--fs);font-weight:600}
 .kv-section>.kv{border:0;border-radius:0;background:transparent}    /* a group's caption right over its card; the dialog's gap separates the groups */    /* a small caption over a group of rows (My profile: Account, Access, Profile) */
 .kv-group:first-child{margin-top:0}
+/* My profile's tabs, in the dialog's header: the title on the left as in every dialog, Account and Profile small and centred on the title's line, the chosen one underlined; one pane shows at a time */
+.dlg-head{position:relative}
+.dlg-head>.pf-tabs{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:2px}    /* on the title's line, in the header's middle */
+.pf-tabs button{height:30px;padding:0 9px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--dlg-head-sub);font-size:12px;font-weight:600;letter-spacing:.01em}
+.pf-tabs button[aria-selected="true"]{color:var(--dlg-head-ink);border-bottom-color:var(--dlg-head-ink)}
+.pf-tabs button:hover:not(:disabled){background:none;color:var(--dlg-head-ink)}
+.pf-pane{display:grid;gap:14px}
+.pf-pane[hidden]{display:none}
 .sync-progress{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .sync-fill{height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .3s ease}
 .sync-status{margin:0;color:var(--muted)}
@@ -164,9 +176,8 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-intro h1{margin:16px 0;font-family:Georgia,"Times New Roman",serif;font-size:38px;font-weight:600;line-height:1.15}
 .login-intro>p{margin:0 0 28px;color:var(--muted);font-size:15px;max-width:520px}
 .login-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.login-feature{display:flex;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.login-feature{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 .login-feature strong{display:block;font-size:14px;font-weight:600}
-.login-feature p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .feature-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:rgba(43,108,176,.18);color:var(--brand-ink)}
 .feature-icon svg,.login-input>svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .login-card{border:1px solid var(--line-strong);border-radius:12px;background:var(--card);box-shadow:0 20px 50px rgba(0,0,0,.45);overflow:hidden}
@@ -174,13 +185,18 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-body{display:grid;gap:16px;padding:20px 26px 26px}
 .login-body .field{grid-template-columns:none;padding:0;border:0}
 .login-input{position:relative;display:flex;align-items:center}
-.login-input>svg{position:absolute;left:11px;color:var(--muted);pointer-events:none}
+.login-input>svg{position:absolute;left:11px;z-index:1;color:var(--muted);pointer-events:none}    /* above the field's × wrap */
 .login-input input{width:100%;padding-left:36px}
 .login-input.pw-wrap input{padding-right:40px}
 .login-btn{width:100%;height:45px;margin-top:6px;border-radius:var(--radius);font-size:14px;border:none;background:var(--brand);color:#fff;font-weight:600}
 .login-card input{height:45px;border-radius:var(--radius);font-size:14px}    /* the apps' login card: 45px fields and button with the 8px corners, 14px text; label 8px over its field, 16px between fields, 22px to the button */
 .login-card .field{gap:8px}
 .login-card .field label{font-size:13px}
+/* the login fields: the label sits inside the field and moves up, small, once the field has focus or text (so it never disappears) */
+.login-card .login-input>label{position:absolute;left:36px;top:50%;z-index:1;transform:translateY(-50%);font-size:14px;font-weight:400;color:var(--muted);pointer-events:none;transition:top .15s,font-size .15s}
+.login-card .login-input:has(input:focus,input:not(:placeholder-shown))>label{top:13px;font-size:11px;font-weight:600}
+.login-card .login-input input{height:50px;padding-top:16px}
+.login-card .login-input input::placeholder{color:transparent}
 .login-card .dlg-head{padding:16px 20px}
 .login-card .dlg-head h3{font-size:17px}
 .login-btn:hover:not(:disabled){background:#2c5282;border:none}
@@ -188,7 +204,6 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 /* Settings: one row per setting, each a choice of a few options (Theme: Dark, Light, System; Density: Comfortable, Compact) */
 .setting-row{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px}
 .setting-row strong{display:block;font-weight:600}
-.setting-row p{margin:2px 0 0;color:var(--muted);font-size:var(--fs-small)}
 .choices{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:4px;padding:4px;border-radius:var(--radius);background:var(--panel)}
 dialog.dlg .choices button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-weight:600}
 dialog.dlg .choices button:hover:not(:disabled){background:transparent;color:var(--text);border-color:transparent}
@@ -198,7 +213,7 @@ dialog.dlg .choices button[aria-checked="true"]{background:var(--card);border-co
 :root{--delete:#dc3545;--card-pad:22px}
 body{height:100vh;overflow:hidden;display:flex;flex-direction:column}
 /* this page's own buttons size themselves */
-.icon-btn,.view-btn,.copy-endpoint-btn,.endpoint-curl-btn,.clear-api-btn,.clear-input-btn,.remove-btn,.toggle-mode-btn,.link-btn,.tag-filter{height:auto;font-weight:inherit}
+.icon-btn,.view-btn,.copy-endpoint-btn,.endpoint-curl-btn,.clear-input-btn,.remove-btn,.toggle-mode-btn,.link-btn,.tag-filter{height:auto;font-weight:inherit}
 ::-webkit-scrollbar{width:6px;height:6px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:rgba(var(--hl),.15);border-radius:3px}
@@ -212,14 +227,14 @@ body{height:100vh;overflow:hidden;display:flex;flex-direction:column}
 .container{width:100%;max-width:min(98vw,calc(var(--master-shell-width,98vw) + 64px));margin:10px auto;padding:10px;height:calc(100vh - 20px);display:flex;flex-direction:column;box-sizing:border-box;flex-shrink:0}
 .card{background:var(--card);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);border:1px solid rgba(var(--hl),.05);flex:1;display:flex;flex-direction:column;min-height:0;box-sizing:border-box;align-self:center;width:100%}
 .modal-header.app-header{padding:8px var(--card-pad)}
+.modal-header.app-header h3{flex-direction:column;align-items:flex-start;gap:0;line-height:1.2}
+.modal-header.app-header .atom-ver{margin-top:1px;line-height:1.2}    /* the version under the page name, as on every Atom page; the pair no taller than the buttons */
 .modal-actions.app-actions{gap:6px}
 .modal-body.app-body{padding:var(--card-pad);max-height:none;flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .search-row{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;margin-bottom:var(--card-pad);flex-shrink:0}
 .header-search{position:relative;display:flex;align-items:center;background:var(--field);border:1px solid var(--line);border-radius:6px;box-sizing:border-box;height:42px;padding:2px 10px;gap:6px;transition:border-color .2s;flex:1 1 320px;min-width:280px}
 .header-search:focus-within{border-color:var(--accent)}
 #apiInfoSearch{padding:4px 24px 4px 6px;font-size:15px;font-weight:600;color:var(--danger);background:transparent;border:none;flex:1;min-width:60px;height:100%;outline:none;border-radius:0;box-shadow:none}
-.clear-api-btn{flex:none;padding:0 4px;background:none;border:none;color:var(--danger);font-size:21px;font-weight:700;line-height:1;cursor:pointer;display:none}
-.clear-api-btn.show{display:block}
 .modal-card.app-panel{flex:1;display:flex;flex-direction:column;min-height:0;margin-bottom:0;width:var(--master-shell-width,100%);max-width:100%;align-self:center}
 .app-panel>.modal-card-body{padding:0;flex:1;display:flex;flex-direction:column;min-height:0}
 
@@ -287,22 +302,20 @@ button:disabled[data-tip]{pointer-events:none}    /* the hover tooltip finds dis
 .master-table-wrap{flex:1;min-height:0;overflow:auto;opacity:0;transition:opacity .2s ease-in-out;width:var(--master-shell-width,100%);max-width:100%}
 .master-table-wrap.ready{opacity:1}
 #apiInfoTbl{table-layout:auto;width:var(--master-table-width,100%);min-width:var(--master-table-width,100%);border-collapse:collapse;font-size:13px;margin:0}
-#apiInfoTbl th{background:var(--panel);padding:10px 12px;text-align:left;font-weight:600;color:var(--accent);border-bottom:1px solid rgba(var(--hl),.1);font-size:12px;white-space:nowrap;letter-spacing:.5px;position:sticky;top:0;z-index:1}
+#apiInfoTbl th{background:var(--panel);padding:10px 12px;text-align:left;font-weight:600;color:var(--text);border-bottom:1px solid rgba(var(--hl),.1);font-size:12px;white-space:nowrap;letter-spacing:.5px;position:sticky;top:0;z-index:1}
 #apiInfoTbl td{padding:10px 12px;color:var(--text);border-bottom:1px solid rgba(var(--hl),.05);font-size:13px;vertical-align:top;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 #apiInfoTbl th:first-child,#apiInfoTbl td:first-child{padding-left:24px}
 #apiInfoTbl tr[data-i]:hover{background:rgba(var(--hl),.04)}
 #apiInfoTbl .col-id,#apiInfoTbl .col-method{width:1%;text-align:center}
 #apiInfoTbl .col-path{text-align:left}
+#apiInfoTbl td.col-path{font-weight:600}    /* the path is the row's name: a little bolder, as the first text column of every table */
 #apiInfoTbl.tight td.col-path{white-space:normal;overflow-wrap:anywhere}
 #apiInfoTbl .col-run{width:1%;min-width:64px;text-align:center;padding-right:20px}
 #apiInfoTbl .col-access,#apiInfoTbl .col-rate,#apiInfoTbl .col-cache{width:1%;white-space:nowrap}
 #apiInfoTbl td.col-id{color:var(--muted);font-variant-numeric:tabular-nums}
 #apiInfoTbl td.col-rate,#apiInfoTbl td.col-cache{color:var(--muted);font-size:12px}
-.access{font-size:12px;font-weight:600;color:var(--muted)}
-.access-token{color:var(--text)}
-.access-role{color:var(--accent)}
-.access-perm{color:#d69e2e}
-.access-off{color:var(--muted);text-decoration:line-through}
+.access{font-size:12px;font-weight:600;color:var(--text)}
+.access-off{color:var(--muted);text-decoration:line-through}    /* the words say Token, Role or Permission; only a route that is off stands apart */
 #apiInfoTbl .table-message{padding:20px;color:var(--muted);text-align:center;cursor:default}
 #apiInfoTbl .table-message.error{color:var(--delete)}
 .method-badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;min-width:32px;text-align:center;text-transform:uppercase}
@@ -366,7 +379,7 @@ select.row-val{padding-right:64px}
 .resp-view{display:none}
 .resp-view.active{display:block}
 .resp-pre{padding:20px;margin:0;font-size:13px;font-family:var(--mono);color:var(--text);white-space:pre-wrap;word-break:break-all;background:none;border:none;line-height:1.5}
-.view-empty{padding:50px;text-align:center;color:var(--muted);font-style:italic;line-height:1.6}
+.view-empty{padding:50px;text-align:center;color:var(--muted);line-height:1.6}
 .jk{color:#7ec8e3}
 .js{color:#98c379}
 .jn{color:#d19a66}
@@ -395,7 +408,7 @@ select.row-val{padding-right:64px}
 .tree-val{color:var(--text);word-break:break-all}
 .tree-content{display:none}
 .tree-content.show{display:block}
-.tree-summary{font-size:11px;color:var(--muted);font-style:italic;margin-left:8px}
+.tree-summary{font-size:11px;color:var(--muted);margin-left:8px}
 .chart{padding:24px}
 .chart-row{margin-bottom:12px}
 .chart-head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px}
@@ -411,19 +424,18 @@ select.row-val{padding-right:64px}
 .grid-tbl-root{min-width:100%}
 .grid-tbl th,.grid-tbl td{border-right:1px solid rgba(var(--hl),.06);border-bottom:1px solid rgba(var(--hl),.06);padding:calc(var(--cell-y) - 2px) 10px;text-align:left;vertical-align:top;white-space:nowrap}
 .grid-tbl th:last-child,.grid-tbl td:last-child{border-right:none}
-.grid-tbl th{background:var(--panel);font-weight:600;color:var(--accent);font-size:12px;letter-spacing:.5px;position:relative;user-select:none}
+.grid-tbl th{background:var(--panel);font-weight:600;color:var(--text);font-size:12px;letter-spacing:.5px;position:relative;user-select:none}
 .grid-tbl-root>thead>tr>th{position:sticky;top:0;z-index:2}
 .grid-tbl td{color:var(--text)}
-.grid-tbl>tbody>tr:nth-child(even)>td{background:rgba(var(--hl),.015)}
 .grid-tbl .grid-key{width:1%;white-space:nowrap}
-.grid-tbl td.grid-key{color:var(--accent);font-weight:600}
+.grid-tbl td.grid-key{color:var(--text);font-weight:600}
 .grid-tbl td.grid-nest{padding:4px 6px}
 .grid-tbl td.grid-nest .grid-tbl{border:1px solid var(--line)}
 .grid-cell{display:flex;align-items:center;gap:6px}
 .grid-cell-text{display:inline-block;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;font-family:var(--mono);font-size:12px}
 .cell-expand-btn{padding:2px;flex-shrink:0;margin-left:auto}
 .grid-kv>tbody>tr>td>.grid-cell>.grid-cell-text{flex:1;max-width:none;min-width:120px;contain:inline-size}
-.nested-toggle{cursor:pointer;font-size:11px;color:var(--accent);margin:2px 2px 4px;display:inline-block;padding:2px 6px;background:rgba(var(--hl),.05);border-radius:4px}
+.nested-toggle{cursor:pointer;font-size:11px;color:var(--text);margin:2px 2px 4px;display:inline-block;padding:2px 6px;background:rgba(var(--hl),.05);border-radius:4px}
 .col-resizer{width:4px;height:100%;position:absolute;right:0;top:0;cursor:col-resize;background:rgba(var(--hl),.03);z-index:10;transition:background .2s}
 .col-resizer:hover,.col-resizer.dragging{background:var(--accent)}
 
@@ -441,7 +453,7 @@ select.row-val{padding-right:64px}
 .param-info .modal-card{margin-bottom:0}
 .param-regex{background:rgba(0,0,0,.2);padding:12px 16px;border-radius:8px;border:1px solid rgba(var(--hl),.05);font-family:var(--mono);color:var(--accent);font-size:13px;word-break:break-all;line-height:1.5}
 .param-desc{color:var(--text);font-size:14px;line-height:1.6;word-break:break-word;overflow-wrap:anywhere}
-.param-empty{color:var(--muted);font-style:italic;text-align:center;padding:20px}
+.param-empty{color:var(--muted);text-align:center;padding:20px}
 
 /* ==== info modal ==== */
 .info-content>.modal-body{max-height:none;display:flex;flex-direction:column;gap:10px}
@@ -452,7 +464,6 @@ select.row-val{padding-right:64px}
 .info-property-label{opacity:.6;flex:0 0 145px;min-width:0}
 .info-link{color:var(--primary);text-decoration:none;font-weight:600}
 #baseUrl{color:var(--accent);font-weight:600;letter-spacing:.5px;min-width:0;word-break:break-all}
-#pathFilterTotal{font-weight:500;color:var(--muted)}
 #apiInfoTags{padding:16px;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
 .tag-group{display:flex;flex-wrap:wrap;gap:8px;width:100%;min-width:0;max-width:100%}
 .tag-filter{display:inline-block;padding:4px 10px;font-size:11px;font-weight:600;border-radius:12px;background:rgba(var(--hl),.05);color:var(--muted);cursor:pointer;transition:all .2s;border:1px solid transparent}
@@ -541,7 +552,6 @@ select.row-val{padding-right:64px}
   .modal-header h3{min-width:0;line-height:1.35;word-break:break-word}
   .modal-actions{gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:58%}
   .icon-btn{padding:7px;min-width:34px;min-height:34px}
-  .login-indicator{padding:6px 10px}
   .modal-body,.paste-body{padding:14px;max-height:none;overflow-y:auto}
   .modal-card{border-radius:10px;margin-bottom:12px}
   .modal-card-header{height:auto;min-height:40px;padding:8px 10px;gap:8px}
@@ -580,7 +590,7 @@ select.row-val{padding-right:64px}
   .modal-card-header{padding:8px}
   .json-type-selector{flex:1 1 100%;width:100%}
 }
-.atom-ver{margin-left:6px;font-size:11px;font-weight:400;letter-spacing:0;color:var(--muted);opacity:.7;vertical-align:middle}
+.atom-ver{display:block;margin-top:2px;font-size:11px;font-weight:400;line-height:1.4;letter-spacing:0;color:var(--muted);opacity:.7}    /* the version, under the page name */
 </style>
 </head>
 <body>
@@ -598,7 +608,7 @@ select.row-val{padding-right:64px}
     <div class="modal-header app-header">
       <h3>API<span class="atom-ver"></span></h3>
       <div class="modal-actions app-actions">
-        <button type="button" class="icon-btn" id="infoToggleBtn" data-icon="info" data-size="18" data-tip="Info (D)"></button>
+        <button type="button" class="icon-btn" id="infoToggleBtn" data-icon="info" data-size="18" data-tip="API info (D)"></button>
         <button type="button" class="icon-btn" id="pasteCurlToggleBtn" data-icon="curl" data-size="18" data-tip="Paste cURL"></button>
         <!-- ==== atom page: account header ==== -->
         <div class="atom-account">
@@ -619,8 +629,7 @@ select.row-val{padding-right:64px}
     <div class="modal-body app-body">
       <div class="search-row">
         <div class="header-search">
-          <input type="text" id="apiInfoSearch" placeholder="Search APIs..." autocomplete="off" spellcheck="false" />
-          <button type="button" id="apiInfoSearchClear" class="clear-api-btn" data-tip="Clear search">×</button>
+          <input type="text" id="apiInfoSearch" placeholder="Search APIs" autocomplete="off" spellcheck="false" />
         </div>
         <span id="apiInfoCount" class="search-count" aria-live="polite"></span>
       </div>
@@ -635,7 +644,7 @@ select.row-val{padding-right:64px}
 <div id="apiRunnerModal" class="modal">
   <div class="modal-content runner-content">
     <div class="modal-header">
-      <h3>API Runner</h3>
+      <h3>Run API</h3>
       <div class="modal-actions">
         <button type="button" class="btn btn-danger compact" id="stopRequestBtn" hidden>Stop</button>
         <button type="submit" class="btn btn-primary compact" id="subBtn" form="apiForm" data-tip="Run (Ctrl/⌘+Enter)"><div class="spinner"></div><span id="subBtnIcon" class="btn-icon" data-icon="play" data-size="14"></span><span id="subBtnText">Run</span></button>
@@ -645,7 +654,7 @@ select.row-val{padding-right:64px}
     <div class="modal-body runner-body">
       <div class="modal-card card-fixed">
         <div class="modal-card-header"><div id="runnerPathHeader"></div></div>
-        <div id="runnerAdhocBanner" class="adhoc-banner" hidden>Ad-hoc cURL: this path is not part of the OpenAPI spec. The request will be executed exactly as pasted, and the response will not be saved to the API table.</div>
+        <div id="runnerAdhocBanner" class="adhoc-banner" hidden>Ad-hoc cURL</div>
         <div class="modal-card-body">
           <form id="apiForm">
             <div class="section-group" id="hSec"><div class="section-label">Headers <button type="button" id="addH" class="add-btn-small" data-tip="Add header">+</button></div><div id="hCont" class="dynamic-container"></div></div>
@@ -693,7 +702,7 @@ select.row-val{padding-right:64px}
 <div id="wsRunnerModal" class="modal">
   <div class="modal-content narrow-content">
     <div class="modal-header">
-      <h3>WebSocket Runner</h3>
+      <h3>WebSocket</h3>
       <div class="modal-actions"><button type="button" class="icon-btn" id="wsRunnerCloseBtn" data-icon="close" data-size="24" data-tip="Close"></button></div>
     </div>
     <div class="modal-body">
@@ -701,7 +710,7 @@ select.row-val{padding-right:64px}
       <div class="ws-row"><input type="text" id="wsUrlIn" readonly><button id="wsConnBtn" type="button" class="btn btn-primary">Connect</button></div>
       <div class="ws-send">
         <div class="section-label">Send Message</div>
-        <div class="ws-row tight"><input type="text" id="wsMsgIn" placeholder="Type a message..."><button type="button" id="wsSendBtn" class="btn btn-primary">Send</button></div>
+        <div class="ws-row tight"><input type="text" id="wsMsgIn" placeholder="Type a message"><button type="button" id="wsSendBtn" class="btn btn-primary">Send</button></div>
       </div>
       <div class="modal-card" id="wsBox">
         <div class="resp-header"><span>Connection Logs <span id="wsCode"></span></span><button type="button" class="icon-btn" id="wsLogsClearBtn" data-icon="trash" data-tip="Clear logs"></button></div>
@@ -715,7 +724,7 @@ select.row-val{padding-right:64px}
 <div id="apiDetailModal" class="modal">
   <div class="modal-content detail-content">
     <div class="modal-header">
-      <h3 id="apiDetailTitle">API Response</h3>
+      <h3 id="apiDetailTitle">Response</h3>
       <div class="modal-actions">
         <button type="button" class="icon-btn view-toggle" id="apiDetailTreeBtn" data-icon="list" data-size="20" data-tip="Tree view"></button>
         <button type="button" class="icon-btn view-toggle" id="apiDetailTableBtn" data-icon="table" data-size="20" data-tip="Table view"></button>
@@ -733,22 +742,22 @@ select.row-val{padding-right:64px}
 <div id="infoModal" class="modal">
   <div class="modal-content info-content">
     <div class="modal-header">
-      <h3>Info</h3>
+      <h3>API info</h3>
       <div class="modal-actions"><button type="button" class="icon-btn" id="infoCloseBtn" data-icon="close" data-size="24" data-tip="Close"></button></div>
     </div>
     <div class="modal-body">
       <div class="modal-card">
-        <div class="modal-card-header"><h4>GENERAL INFORMATION</h4></div>
+        <div class="modal-card-header"><h4>General</h4></div>
         <div class="modal-card-body">
           <div class="info-list">
-            <div class="info-property"><span class="info-property-label">Base URL:</span><span id="baseUrl"></span></div>
-            <div class="info-property"><span class="info-property-label">OpenAPI Specification:</span><a class="info-link" href="/openapi.json" target="_blank">/openapi.json</a></div>
-            <div class="info-property"><span class="info-property-label">API CSV Catalog:</span><a class="info-link" href="#" id="catalogCsvLink" title="Export CSV catalog (E)">Download CSV Catalog</a></div>
+            <div class="info-property"><span class="info-property-label">Base URL</span><span id="baseUrl"></span></div>
+            <div class="info-property"><span class="info-property-label">OpenAPI Specification</span><a class="info-link" href="/openapi.json" target="_blank">/openapi.json</a></div>
+            <div class="info-property"><span class="info-property-label">API CSV Catalog</span><a class="info-link" href="#" id="catalogCsvLink" title="Export CSV catalog (E)">Download CSV</a></div>
           </div>
         </div>
       </div>
       <div class="modal-card tags-card">
-        <div class="modal-card-header"><h4>Path Tags <span id="pathFilterTotal"></span></h4></div>
+        <div class="modal-card-header"><h4>Tags</h4></div>
         <div class="modal-card-body" id="apiInfoTags"></div>
       </div>
     </div>
@@ -759,7 +768,7 @@ select.row-val{padding-right:64px}
 <div id="pasteCurlModal" class="modal">
   <div class="modal-content paste-content">
     <div class="modal-header">
-      <h3>Paste cURL Runner</h3>
+      <h3>Paste cURL</h3>
       <div class="modal-actions">
         <input type="file" id="pasteCurlFileInput" accept=".txt,.sh,.curl,text/plain" hidden>
         <button type="button" class="btn btn-upload compact" id="pasteCurlUploadBtn" data-tip="Upload a cURL file (.txt, .sh)"><span class="btn-icon" data-icon="upload" data-size="14"></span><span>Upload File</span></button>
@@ -772,7 +781,7 @@ select.row-val{padding-right:64px}
         <div class="paste-label"><span>cURL Command</span><span id="pasteCurlFileBadge" class="file-badge" hidden></span></div>
         <button type="button" class="link-btn" id="pasteCurlBodyUploadBtn" data-tip="Choose a text file"><span class="btn-icon" data-icon="upload" data-size="12"></span><span>Upload .txt file</span></button>
       </div>
-      <textarea id="pasteCurlInput" placeholder="Paste cURL…" spellcheck="false"></textarea>
+      <textarea id="pasteCurlInput" placeholder="Paste cURL" spellcheck="false"></textarea>
       <div id="pasteCurlError" class="paste-error" hidden></div>
     </div>
   </div>
@@ -782,7 +791,7 @@ select.row-val{padding-right:64px}
 <div id="paramInfoModal" class="modal">
   <div class="modal-content param-info-content">
     <div class="modal-header">
-      <h3 id="paramInfoTitle">Parameter Configuration</h3>
+      <h3 id="paramInfoTitle">Parameter</h3>
       <div class="modal-actions">
         <button type="button" class="icon-btn" id="paramInfoCopyBtn" data-icon="copy" data-size="20" data-tip="Copy details"></button>
         <button type="button" class="icon-btn" id="paramInfoCloseBtn" data-icon="close" data-size="24" data-tip="Close"></button>
@@ -800,9 +809,9 @@ select.row-val{padding-right:64px}
     <form class="login-card" id="loginForm" novalidate>
       <div class="dlg-head"><div><h3 id="loginTitle">Login</h3><p class="dlg-sub" id="loginSub"></p></div><button type="button" class="dlg-x" id="loginClose" aria-label="Close" data-tip="Close"></button></div>
       <div class="login-body">
-        <div class="field" id="loginRoleField"><label for="loginRole">Role</label><input id="loginRole" inputmode="numeric" autocomplete="off"></div>
-        <div class="field"><label for="loginUsername">Username</label><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v3"/></svg><input id="loginUsername" autocomplete="username" maxlength="120"></span></div>
-        <div class="field"><label for="loginPassword">Password</label><span class="login-input pw-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><input id="loginPassword" type="password" autocomplete="current-password" maxlength="120"><button type="button" class="pw-eye" id="loginEye" aria-label="Show password" data-tip="Show password"></button></span></div>
+        <div class="field" id="loginRoleField"><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/></svg><input id="loginRole" inputmode="numeric" autocomplete="off" placeholder=" "><label for="loginRole">Role</label></span></div>
+        <div class="field"><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v3"/></svg><input id="loginUsername" autocomplete="username" maxlength="120" placeholder=" "><label for="loginUsername">Username</label></span></div>
+        <div class="field"><span class="login-input pw-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><input id="loginPassword" type="password" autocomplete="current-password" maxlength="120" placeholder=" "><label for="loginPassword">Password</label><button type="button" class="pw-eye" id="loginEye" aria-label="Show password" data-tip="Show password"></button></span></div>
         <div class="error-box" id="loginError" hidden></div>
         <button type="submit" class="login-btn" id="loginBtn">Login</button>
       </div>
@@ -810,9 +819,8 @@ select.row-val{padding-right:64px}
   </div>
 </section>
 <dialog class="dlg" id="blockedDialog" aria-labelledby="blockedTitle">
-  <div class="dlg-head"><div><h3 id="blockedTitle"></h3></div></div>
+  <div class="dlg-head"><div><h3 id="blockedTitle"></h3></div><button type="button" class="dlg-x" id="blockedClose" aria-label="Close" data-tip="Close"></button></div>
   <div class="dlg-body"><p class="confirm-text" id="blockedText"></p></div>
-  <div class="dlg-actions"><button type="button" class="primary" id="blockedOk">OK</button></div>
 </dialog>
 <dialog class="dlg" id="atomDialog" aria-labelledby="atomTitle">
   <div class="dlg-head"><div><h3 id="atomTitle"></h3><p class="dlg-sub" id="atomSub" hidden></p></div><button type="button" class="dlg-x" id="atomClose" aria-label="Close" data-tip="Close"></button></div>
@@ -838,7 +846,7 @@ const PAGE = { key: "api", title: "API", role: null, loginRequired: false, idb: 
 // Identical in every Atom page that logs in (docs/frontend.md, Reference code); the page sets PAGE just above this block and calls Page.start() last. A test checks the copies match.
 // localStorage[PAGE.key] = {v, token, user, info, synced_at, ...the page's choices}; IndexedDB database PAGE.key, store "cache", records {name, user_id, saved_at, data} (pages with PAGE.idb).
 // Logged in means a valid token object; the user comes from GET /my/profile and is checked on every sync; Sync runs every 3 hours and from the account menu; logout clears everything in every tab.
-// Without a login: a page that needs one shows the login page (PAGE.intro: {heading, text, features: [[svg paths, title, line], ...]}); a page with PAGE.login opens its own login instead (API: the runner).
+// Without a login: a page that needs one shows the login page (PAGE.intro: {heading, text, features: [[svg paths, title], ...]}); a page with PAGE.login opens its own login instead (API: the runner).
 const Page = (() => {
   const STORAGE_KEY = PAGE.key, STORAGE_VERSION = 1, IDB_STORE = "cache", IDB_VERSION = 2, SYNC_EVERY_MS = 3 * 3600 * 1000;
   const EXPIRED = "Your session has expired. Please log in again.";
@@ -889,28 +897,35 @@ const Page = (() => {
   el("toast").addEventListener("mouseleave", () => { if (el("toast").matches(":popover-open")) toastWait() });
   let dialogOn = {}, dialogLocked = false, formResolve = null;
   // dialog({title, sub, body, actions, on: {buttonId: handler}}): a title, an optional subtitle, a body and actions only when there is something to do
-  // a × on the right of every editable text field in a dialog, shown while it has text: it empties the field and keeps the focus (password fields have their eye; locked fields and text areas get none)
+  // a × on the right of every editable text field on the page (login, dialogs, search, the page's own fields, added later too), shown while it has text: it empties
+  // the field and keeps the focus (in a password field it sits left of the eye; locked fields and text areas get none)
   const inputClears = root => {
-    for (const input of root.querySelectorAll('input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="url"]')) {
-      if (input.disabled || input.readOnly || input.closest(".input-clear-wrap")) continue;
+    for (const input of root.querySelectorAll('input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="url"],input[type="search"],input[type="number"],input[type="password"]')) {
+      if (input.disabled || input.readOnly || input.closest(".input-clear-wrap") || input.parentElement?.querySelector(":scope > .clear-input-btn")) continue;    // already has its own × (the API page's parameter rows)
       const wrap = document.createElement("span"), button = document.createElement("button");
       wrap.className = "input-clear-wrap";
       input.replaceWith(wrap);
       button.type = "button";
-      button.className = "input-clear";
+      button.className = input.type === "search" || /search|filter/i.test(`${input.placeholder} ${input.getAttribute("aria-label") || ""}`) ? "input-clear search" : "input-clear";    // a search box's × is red, the same on every page
       button.ariaLabel = "Clear";
       button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
       wrap.append(input, button);
       const show = () => { button.hidden = !input.value };
       button.addEventListener("click", () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); input.focus() });
       input.addEventListener("input", show);
+      input.addEventListener("focus", show);    // a value set by the page's code shows its × once the field is used
       show();
     }
   };
-  const dialog = ({ title, sub = "", body = "", actions = "", on = {} }) => {
+  inputClears(document.body);
+  new MutationObserver(changes => { for (const change of changes) for (const node of change.addedNodes) if (node.nodeType === 1 && !node.matches(".input-clear-wrap")) inputClears(node.matches("input") ? node.parentNode : node) }).observe(document.body, { childList: true, subtree: true });
+  const dialog = ({ title, head = "", sub = "", body = "", actions = "", on = {} }) => {    // head: extra markup centred in the header, beside the title (My profile's tabs)
     formResolve?.(false);    // a form still waiting is answered "no" when the dialog shows something else
     formResolve = null;
+    el("atomDialog").style.height = "";    // only My profile keeps a fixed height
     el("atomTitle").textContent = title;
+    el("atomDialog").querySelector(".dlg-head>.pf-tabs")?.remove();
+    if (head) el("atomClose").insertAdjacentHTML("beforebegin", head);
     el("atomSub").textContent = sub;
     el("atomSub").hidden = !sub;
     el("atomBody").innerHTML = body + '<div class="error-box" id="atomError" hidden></div>';
@@ -941,7 +956,7 @@ const Page = (() => {
   });
   const confirm = (title, text, ok = "OK", danger = false) => form({ title, body: `<p class="confirm-text">${esc(text)}</p>`, ok, tone: danger ? "danger" : "primary" });
   // the row list of My profile, Sync and any record view, as in the apps: icon and label left, value right, one line between rows
-  const KV_ICONS = { Name: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', Username: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/>', Email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', Mobile: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', Created: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>', "Job title": '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>', City: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', Country: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', About: '<path d="M4 6h16M4 11h16M4 16h10"/>', Role: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/>', Permissions: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>', ID: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>', Password: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', "Local storage": '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13"/><path d="M7 16.5h.01"/>', IndexedDB: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>' };
+  const KV_ICONS = { Gender: '<circle cx="12" cy="9" r="5"/><path d="M12 14v7M9 18h6"/>', "Date of birth": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', "Profile pic": '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>', Website: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', Address: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', State: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>', "Postal code": '<path d="M4 7h16v12H4z"/><path d="M8 11h8M8 15h5"/>', Language: '<path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-6 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/>', "Time zone": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', Currency: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5a3 3 0 0 0-3-1.5c-1.7 0-3 .9-3 2s1.3 1.8 3 2 3 .9 3 2-1.3 2-3 2a3 3 0 0 1-3-1.5M12 6v2M12 16v2"/>', X: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', LinkedIn: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Facebook: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Instagram: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', GitHub: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', YouTube: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Behance: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Name: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', Username: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/>', Email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', Mobile: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', Created: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>', "Job title": '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>', City: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', Country: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', About: '<path d="M4 6h16M4 11h16M4 16h10"/>', Role: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/>', Permissions: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>', ID: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>', Password: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', "Local storage": '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13"/><path d="M7 16.5h.01"/>', IndexedDB: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>' };
   const kv = rows => `<div class="kv">${rows.map(([label, html]) => `<div class="kv-row"><span class="kv-label">${KV_ICONS[label] ? `<svg viewBox="0 0 24 24" aria-hidden="true">${KV_ICONS[label]}</svg>` : ""}${esc(label)}</span><span class="kv-value">${html}</span></div>`).join("")}</div>`;
   const eyeToggle = (input, button) => {
     const draw = () => { const shown = input.type === "text"; button.innerHTML = shown ? ICON.eyeOff : ICON.eye; button.ariaLabel = shown ? "Hide password" : "Show password" };
@@ -1004,12 +1019,12 @@ const Page = (() => {
   };
   // sync: new token, the user, the settings (/info), then the page's data (PAGE.refresh); synced_at when it finishes. step(i) names the step for the Sync dialog
   const syncSteps = () => ["Renewing login…", "Loading your profile…", "Loading settings…", ...(PAGE.refresh ? ["Downloading data…"] : [])];
-  // GET /info (public) → info = {int_mapping, export_limit}: labels and settings come from the server, never from the page
+  // GET /info (public) → info = {int_mapping, export_limit, options}: labels, settings and My profile's pick lists (country, currency, language, timezone) come from the server, never from the page
   const infoLoad = async (session = sessionId) => {
     const response = await fetch("/info"), body = await response.json().catch(() => ({}));
     if (!response.ok || body.status !== 1) throw new Error("Sync failed. Please try again.");
     if (session !== sessionId) return;    // logged out while it downloaded: nothing is saved
-    save({ info: { int_mapping: body.message.int_mapping || {}, export_limit: Number(body.message.export_limit) || 0 } });
+    save({ info: { int_mapping: body.message.int_mapping || {}, export_limit: Number(body.message.export_limit) || 0, options: Object.fromEntries(["country", "currency", "language", "timezone"].map(key => [key, body.message.options?.[key] || []])) } });
   };
   // the settings and the page's data, one download at a time (a page with no cache yet calls it too): /info, PAGE.refresh, then synced_at, then PAGE.onSynced
   // sessionId changes at every logout, so a download that finishes after one saves nothing
@@ -1053,7 +1068,7 @@ const Page = (() => {
   // logout and every forced logout: forget the key and the cache, close dialogs, show the login with a plain sentence
   // a blocked account (refused by Atom, or its profile deactivated or deleted): the login page, then the "Account deactivated" / "Account deleted" dialog over it until OK
   const logOut = (message = "") => { sessionId++; forgetAll(); const refused = accountRefused; showOut(refused ? "" : message); if (refused) blockedShow(refused) };
-  const blockedShow = text => { el("blockedTitle").textContent = BLOCKED_TITLE[text] || "Account blocked"; el("blockedText").textContent = text; if (!el("blockedDialog").open) el("blockedDialog").showModal(); el("blockedOk").focus() };
+  const blockedShow = text => { el("blockedTitle").textContent = BLOCKED_TITLE[text] || "Account blocked"; el("blockedText").textContent = text; if (!el("blockedDialog").open) el("blockedDialog").showModal(); el("blockedClose").focus() };
   const initials = name => {
     const words = String(name || "").split("@")[0].split(/[\s._-]+/).filter(Boolean);
     return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
@@ -1090,7 +1105,7 @@ const Page = (() => {
     el("loginBadge").textContent = "Atom";    // the badge over the heading: these are Atom's pages
     el("loginHeading").textContent = intro.heading || PAGE.title;
     el("loginText").textContent = intro.text || "";
-    el("loginFeatures").innerHTML = (intro.features || []).map(([icon, title, text]) => `<div class="login-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><div><strong>${esc(title)}</strong><p>${esc(text)}</p></div></div>`).join("");
+    el("loginFeatures").innerHTML = (intro.features || []).map(([icon, title]) => `<div class="login-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><strong>${esc(title)}</strong></div>`).join("");
     el("loginSub").textContent = PAGE.role != null ? `For role ${PAGE.role} accounts` : "For any role";
     el("loginRoleField").hidden = PAGE.role != null;
     if (PAGE.role != null) el("loginRole").value = PAGE.role;
@@ -1098,8 +1113,7 @@ const Page = (() => {
     el("loginPassword").value = "";
     el("loginError").textContent = message;
     el("loginError").hidden = !message;
-    loginShow();
-    (el("loginUsername").value ? el("loginPassword") : el("loginUsername")).focus();
+    loginShow();    // no field takes the focus: each label stays inside its field until clicked
   };
   const loginSubmit = async event => {
     event.preventDefault();
@@ -1140,32 +1154,73 @@ const Page = (() => {
   // My profile is the whole user, in the users row's order, in four cards: Account (ID, Created: fixed), Login details (Username, Password), Access (Role, Permissions: set by
   // an admin) and Profile (the columns below). Only two things change, each from the pencil in its own card: the password (Update password) and the Profile columns (Edit profile).
   const profileGroup = (title, rows, action = "") => `<div class="kv-section"><div class="kv-group-head"><p class="kv-group">${title}</p>${action}</div>${kv(rows)}</div>`;    // a caption (and its card's pencil) over its own card
-  const profileHead = u => profileGroup("Account", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])
+  const profileHead = u => profileGroup("Identity", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])
     + profileGroup("Login details", [["Username", usernameCell(u)], ["Password", `<span class="cell"><span>••••••••</span><button type="button" class="kv-btn" id="passwordEdit" aria-label="Change password" data-tip="Change password">${ICON.pencil}</button></span>`]])
     + profileGroup("Access", [["Role", roleText(u.role)], ["Permissions", permissionsCell(u)]]);
-  // Profile: the users columns a user changes without OTP: [column, label, max length]; Email and Mobile are
-  // the contact ones (email_secondary, mobile_secondary): the login email and mobile need an OTP and are not here. Edit sends only what changed (PUT /my/user-update).
-  const PROFILE = [["name", "Name", 120], ["job_title", "Job title", 120], ["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20], ["city", "City", 120], ["country", "Country", 120], ["about", "About", 500]];
-  const PROFILE_CHECK = { email_secondary: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Email must look like name@example.com"], mobile_secondary: [/^\+?[0-9][0-9 -]{5,19}$/, "Mobile must be 6-20 digits (spaces, dashes and a leading + allowed)"] };    // the same rules as users.email_secondary / mobile_secondary regex in config_postgres_schema_master
-  const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
-  const profileOpen = () => { const u = read().user || {}; dialog({ title: "My profile", body: profileHead(u) + profileGroup("Profile", PROFILE.map(([key, label]) => [label, dash(u[key])]), `<button type="button" class="kv-btn" id="profileEdit" aria-label="Edit profile" data-tip="Edit profile">${ICON.pencil}</button>`), on: { profileEdit: profileEditOpen, passwordEdit: passwordOpen } }) };
-  const profileEditOpen = () => {
-    const u = read().user || {};
-    // its own dialog, only the Profile rows, each value an input (the label stays on the left); Cancel and Save return to My profile
-    dialog({ title: "Edit profile",
-      body: kv([...PROFILE.map(([key, label, max]) => [label, key === "about" ? `<textarea class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${max}" rows="3">${esc(u[key] ?? "")}</textarea>` : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${max}" value="${esc(u[key] ?? "")}"${key === "email_secondary" ? ' type="email"' : key === "mobile_secondary" ? ' type="tel"' : ""}>`])]),
-      actions: '<button type="button" id="profileCancel">Cancel</button><button type="button" class="primary" id="profileSave">Save</button>',
-      on: { profileCancel: profileOpen, profileSave: profileSaveRun } });
-    el("pf-name").focus();
+  // Profile: the users columns a user changes without OTP, in cards: [card, [[column, label, kind]]]; kind is a max length (text), "date", "gender" (a choice of
+  // users.gender's int_mapping from /info: 1 Male, 2 Female), or a /info options list (country, currency, language, timezone: a pick list of the standard codes). Email and Mobile are the contact ones (email_secondary, mobile_secondary): the login email and mobile need an OTP
+  // and are not here. Each card has its own pencil and edits only its fields; Save sends only what changed (PUT /my/user-update).
+  const PROFILE = [
+    ["Personal details", [["name", "Name", 120], ["gender", "Gender", "gender"], ["date_of_birth", "Date of birth", "date"], ["avatar_url", "Profile pic", 500]]],
+    ["Contact", [["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20], ["website", "Website", 500]]],
+    ["Location", [["country", "Country", "country"], ["state", "State", 120], ["city", "City", 120], ["postal_code", "Postal code", 20], ["address", "Address", 500]]],
+    ["Social", [["x_url", "X", 500], ["linkedin_url", "LinkedIn", 500], ["facebook_url", "Facebook", 500], ["instagram_url", "Instagram", 500], ["github_url", "GitHub", 500], ["youtube_url", "YouTube", 500], ["behance_url", "Behance", 500]]],
+    ["Preferences", [["language", "Language", "language"], ["timezone", "Time zone", "timezone"], ["currency", "Currency", "currency"]]],
+    ["About", [["about", "About", 500]]],
+  ];
+  const LINK_CHECK = [/^https?:\/\/\S+$/, "Must be a link starting with https://"];
+  const PROFILE_CHECK = { email_secondary: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Email must look like name@example.com"], mobile_secondary: [/^\+?[0-9][0-9 -]{5,19}$/, "Mobile must be 6-20 digits (spaces, dashes and a leading + allowed)"],
+    avatar_url: LINK_CHECK, website: LINK_CHECK, x_url: LINK_CHECK, linkedin_url: LINK_CHECK, facebook_url: LINK_CHECK, instagram_url: LINK_CHECK, github_url: LINK_CHECK, youtube_url: LINK_CHECK, behance_url: LINK_CHECK };    // the same rules as the users columns' regex in config_postgres_schema_master
+  const genderLabels = () => read().info?.int_mapping?.master?.users?.gender || {};
+  const LISTS = ["country", "currency", "language", "timezone"];
+  // a list's choices as [stored value, shown text]: Hindi (hi), INR · Indian Rupee, Asia/Kolkata, India
+  const listChoices = kind => (read().info?.options?.[kind] || []).map(item => typeof item === "string" ? [item, item] : [item.code, kind === "currency" ? item.code + " · " + item.name : item.name + " (" + item.code + ")"]);
+  const profileValue = (key, kind, u) => {
+    if (u[key] == null || u[key] === "") return "-";
+    if (kind === "gender") return esc(genderLabels()[String(u[key])] || String(u[key]));
+    if (LISTS.includes(kind)) return esc(listChoices(kind).find(([value]) => value === u[key])?.[1] || u[key]);
+    return dash(u[key]);
   };
-  const profileSaveRun = async () => {
+  const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
+  // My profile in two tabs: Account (ID, login details, access: the same in every project) and Profile (the editable cards, which a project may add to).
+  // The dialog keeps the Account tab's height on both, so switching never resizes it; a long Profile scrolls inside.
+  const profileOpen = (tab = "account") => {
+    const u = read().user || {}, on = { passwordEdit: passwordOpen, pfTabAccount: () => profileTab("account"), pfTabProfile: () => profileTab("profile") };
+    const cards = PROFILE.map(([card, fields], i) => { on[`profileEdit${i}`] = () => profileEditOpen(i); return profileGroup(card, fields.map(([key, label, kind]) => [label, profileValue(key, kind, u)]), `<button type="button" class="kv-btn" id="profileEdit${i}" aria-label="Edit ${card.toLowerCase()}" data-tip="Edit ${card.toLowerCase()}">${ICON.pencil}</button>`) }).join("");
+    dialog({ title: "My profile",
+      head: `<span class="pf-tabs" role="tablist"><button type="button" role="tab" id="pfTabAccount">Account</button><button type="button" role="tab" id="pfTabProfile">Profile</button></span>`,
+      body: `<div class="pf-pane" id="pfAccount">${profileHead(u)}</div><div class="pf-pane" id="pfProfile">${cards}</div>`,
+      on });
+    profileTab("account"); el("atomDialog").style.height = `${el("atomDialog").offsetHeight}px`;    // the Account tab's height, for both
+    profileTab(tab);
+  };
+  const profileTab = tab => {
+    for (const [name, pane, button] of [["account", "pfAccount", "pfTabAccount"], ["profile", "pfProfile", "pfTabProfile"]]) {
+      el(pane).hidden = name !== tab; el(button).setAttribute("aria-selected", String(name === tab));
+    }
+  };
+  // one card's fields in their own dialog, each value an input (the label stays on the left); Cancel and Save return to the Profile tab
+  const listSelect = (key, label, kind, value) => { const choices = listChoices(kind); if (value && !choices.some(([code]) => code === value)) choices.unshift([value, value]); return `<select class="kv-input" id="pf-${key}" aria-label="${label}"><option value="">-</option>${choices.map(([code, text]) => `<option value="${esc(code)}"${code === value ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>` };    // the user's own value stays even if a project's list drops it
+  const profileField = (key, label, kind, value) => LISTS.includes(kind) ? (listChoices(kind).length ? listSelect(key, label, kind, value) : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="120" value="${esc(value ?? "")}">`) : kind === "gender" ? `<select class="kv-input" id="pf-${key}" aria-label="${label}"><option value="">-</option>${Object.entries(genderLabels()).map(([code, name]) => `<option value="${esc(code)}"${String(value ?? "") === code ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>`
+    : kind === "date" ? `<input class="kv-input" id="pf-${key}" type="date" aria-label="${label}" value="${esc(value ?? "")}">`
+    : key === "about" ? `<textarea class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${kind}" rows="3">${esc(value ?? "")}</textarea>`
+    : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${kind}" value="${esc(value ?? "")}"${key === "email_secondary" ? ' type="email"' : key === "mobile_secondary" ? ' type="tel"' : PROFILE_CHECK[key] === LINK_CHECK ? ' type="url" placeholder="https://"' : ""}>`;
+  const profileEditOpen = i => {
+    const u = read().user || {}, [card, fields] = PROFILE[i];
+    dialog({ title: `Edit ${card.toLowerCase()}`,
+      body: kv(fields.map(([key, label, kind]) => [label, profileField(key, label, kind, u[key])])),
+      actions: '<button type="button" id="profileCancel">Cancel</button><button type="button" class="primary" id="profileSave">Save</button>',
+      on: { profileCancel: () => profileOpen("profile"), profileSave: () => profileSaveRun(i) } });
+    el(`pf-${fields[0][0]}`).focus();
+  };
+  const profileSaveRun = async i => {
     const u = read().user || {}, changes = {};
-    for (const [key] of PROFILE) { const value = el(`pf-${key}`).value.trim() || null; if (value !== (u[key] ?? null)) changes[key] = value }
+    for (const [key, , kind] of PROFILE[i][1]) { const raw = el(`pf-${key}`).value.trim(), value = raw === "" ? null : kind === "gender" ? Number(raw) : raw; if (value !== (u[key] ?? null)) changes[key] = value }
     const failed = Object.entries(changes).find(([key, value]) => value && PROFILE_CHECK[key] && !PROFILE_CHECK[key][0].test(value));
     if (failed) return dialogError(PROFILE_CHECK[failed[0]][1]);
-    if (!Object.keys(changes).length) { profileOpen(); return toast("No changes") }
+    if (!Object.keys(changes).length) { profileOpen("profile"); return toast("No changes") }
     el("profileSave").disabled = true;
-    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify(changes) }); save({ user: await api("/my/profile") }); showIn(); profileOpen(); toast("Profile updated") }
+    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify(changes) }); save({ user: await api("/my/profile") }); showIn(); profileOpen("profile"); toast("Profile updated") }
     catch (failure) { dialogError(failure.message); if (el("profileSave")) el("profileSave").disabled = false }
   };
   // Update password: Atom's rule, 6-120 characters without spaces (PUT /my/user-update)
@@ -1173,7 +1228,7 @@ const Page = (() => {
     dialog({ title: "Update password",
       body: '<div class="field"><label for="pwNew">New password</label><span class="pw-wrap"><input id="pwNew" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwNewEye" aria-label="Show password" data-tip="Show password"></button></span></div><div class="field"><label for="pwConfirm">Confirm new password</label><span class="pw-wrap"><input id="pwConfirm" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwConfirmEye" aria-label="Show password" data-tip="Show password"></button></span></div><p class="field-help">6–120 characters, no spaces.</p>',
       actions: '<button type="button" id="pwCancel">Cancel</button><button type="button" class="primary" id="pwSave">Update password</button>',
-      on: { pwCancel: profileOpen, pwSave: passwordSave } });
+      on: { pwCancel: () => profileOpen(), pwSave: passwordSave } });
     eyeToggle(el("pwNew"), el("pwNewEye")); eyeToggle(el("pwConfirm"), el("pwConfirmEye"));
     el("pwNew").focus();
   };
@@ -1189,16 +1244,16 @@ const Page = (() => {
   /* -- Settings: one row per setting, each a choice of a few options, applied at once and saved in this page's localStorage key ("settings", removed at logout) -- */
   // Theme: Dark (the default), Light, or System (the computer's mode); Density: Comfortable (the default) or Compact. The theme block applies them.
   const SETTINGS = [
-    { key: "theme", label: "Theme", help: "System follows your computer's light or dark mode.", options: [["dark", "Dark", '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'], ["light", "Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'], ["system", "System", '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']] },
-    { key: "density", label: "Density", help: "Compact fits more rows on the screen.", options: [["comfortable", "Comfortable", '<path d="M4 6h16M4 12h16M4 18h16"/>'], ["compact", "Compact", '<path d="M4 5h16M4 9h16M4 13h16M4 17h16"/>']] },
+    { key: "theme", label: "Theme", options: [["dark", "Dark", '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'], ["light", "Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'], ["system", "System", '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']] },
+    { key: "density", label: "Density", options: [["comfortable", "Comfortable", '<path d="M4 6h16M4 12h16M4 18h16"/>'], ["compact", "Compact", '<path d="M4 5h16M4 9h16M4 13h16M4 17h16"/>']] },
   ];
   const settingValue = setting => window.atomSettings.get(setting.key, setting.options.map(([option]) => option));
   const settingsDraw = () => { for (const b of el("atomDialog").querySelectorAll("[data-option]")) b.setAttribute("aria-checked", String(settingValue(SETTINGS[b.dataset.setting]) === b.dataset.option)) };
   const settingChoose = (setting, option) => { window.atomSettings.set(setting.key, option); settingsDraw() };
   const settingsOpen = () => {
-    dialog({ title: "Settings", sub: "Saved in this browser",
-      body: SETTINGS.map((setting, index) => `<div class="setting-row"><div><strong id="setting-${setting.key}">${setting.label}</strong><p>${setting.help}</p></div><div class="choices" role="radiogroup" aria-labelledby="setting-${setting.key}">${setting.options.map(([option, label, icon]) => `<button type="button" role="radio" data-setting="${index}" data-option="${option}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join("")}</div></div>`).join(""),
-      actions: '<button type="button" class="primary" id="settingsDone">Done</button>', on: { settingsDone: dialogClose } });
+    dialog({ title: "Settings",
+      body: SETTINGS.map((setting, index) => `<div class="setting-row"><div><strong id="setting-${setting.key}">${setting.label}</strong></div><div class="choices" role="radiogroup" aria-labelledby="setting-${setting.key}">${setting.options.map(([option, label, icon]) => `<button type="button" role="radio" data-setting="${index}" data-option="${option}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join("")}</div></div>`).join(""),
+    });
     settingsDraw();
     el("atomDialog").querySelector('[aria-checked="true"]')?.focus();
   };
@@ -1208,10 +1263,10 @@ const Page = (() => {
   const usedText = n => n ? `Used, ${n} item${n === 1 ? "" : "s"}` : "Not used";
   const syncOpen = async () => {
     const store = read(), local = Object.keys(store).length, records = await cacheCount();
-    dialog({ title: "Sync", sub: `${store.synced_at ? `Last synced ${agoText(store.synced_at)}` : "Never synced"} (auto sync every 3 hours)`,
+    dialog({ title: "Sync", sub: `${store.synced_at ? `Last synced ${agoText(store.synced_at)}` : "Never synced"}`,
       body: kv([["Local storage", usedText(local)], ["IndexedDB", usedText(records)]]) + '<div class="sync-progress" id="syncProgress" hidden><div class="sync-fill" id="syncFill"></div></div><p class="sync-status" id="syncStatus" role="status"></p>',
-      actions: '<button type="button" id="syncClose">Close</button><button type="button" class="primary" id="syncNow">Sync now</button>',
-      on: { syncClose: dialogClose, syncNow } });
+      actions: '<button type="button" class="primary" id="syncNow">Sync now</button>',
+      on: { syncNow } });
   };
   const syncNow = async () => {
     const steps = syncSteps();
@@ -1242,8 +1297,9 @@ const Page = (() => {
     el("loginClose").addEventListener("click", loginHide);
     el("loginForm").addEventListener("submit", loginSubmit);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && loginShown() && !PAGE.loginRequired && !document.querySelector("dialog[open]")) loginHide() });    // only the card (API) closes; a page that needs a login keeps it
-    el("blockedOk").addEventListener("click", () => el("blockedDialog").close());
-    el("blockedDialog").addEventListener("cancel", e => e.preventDefault());    // only OK closes it
+    el("blockedClose").innerHTML = ICON.x;
+    el("blockedClose").addEventListener("click", () => el("blockedDialog").close());
+    el("blockedDialog").addEventListener("cancel", e => e.preventDefault());    // only the × closes it
     eyeToggle(el("loginPassword"), el("loginEye"));
     el("atomClose").innerHTML = el("loginClose").innerHTML = ICON.x;
     el("atomClose").addEventListener("click", dialogClose);
@@ -1707,12 +1763,12 @@ const ResponseView = {
     else if (type === "headers") UI("headersPre").innerHTML = highlight(JSON.stringify(this.state.headers || {}, null, 2));
     else if (type === "table") {
       const html = fmtGrid(getResponseTableData(data));
-      UI("viewTable").innerHTML = html || '<div class="view-empty">Table view not available for this response type.<br>Please use <b>Tree View</b> or <b>Raw View</b> for detailed inspection.</div>';
+      UI("viewTable").innerHTML = html || '<div class="view-empty">No table view for this response</div>';
       const table = UI("viewTable").querySelector("table");
       if (table) addColumnResizers(table);
     } else if (type === "chart") {
       const rows = data?.message;
-      if (!Array.isArray(rows)) { UI("viewChart").innerHTML = '<div class="view-empty">Chart view not available</div>'; return }
+      if (!Array.isArray(rows)) { UI("viewChart").innerHTML = '<div class="view-empty">No chart view for this response</div>'; return }
       const maxVal = Math.max(...rows.map(x => Number(x.value) || 0)) || 1;
       UI("viewChart").innerHTML = `<div class="chart">${rows.map(x => `<div class="chart-row"><div class="chart-head"><span class="muted">${he(x.item)}</span><b>${he(x.value)}</b></div><div class="chart-bar"><div class="chart-fill" style="width:${(Number(x.value) || 0) / maxVal * 100}%"></div></div></div>`).join("")}</div>`;
     }
@@ -1787,9 +1843,9 @@ const openApiCurlModal = command => {
   showModal("apiDetailModal");
 };
 const showInfoModal = (k, pattern, desc) => {
-  UI("paramInfoTitle").innerHTML = `Configuration Detail: <span class="param-key">${he(k)}</span>`;
+  UI("paramInfoTitle").innerHTML = `Parameter <span class="param-key">${he(k)}</span>`;
   const card = (title, html) => `<div class="modal-card"><div class="modal-card-header"><h4>${title}</h4></div><div class="modal-card-body">${html}</div></div>`;
-  UI("paramInfoBody").innerHTML = `<div class="param-info">${pattern ? card("Regex Pattern", `<div class="param-regex">${he(pattern)}</div>`) : ""}${desc ? card("Description", `<div class="param-desc">${he(desc)}</div>`) : ""}${!pattern && !desc ? '<div class="param-empty">No additional configuration details available.</div>' : ""}</div>`;
+  UI("paramInfoBody").innerHTML = `<div class="param-info">${pattern ? card("Regex Pattern", `<div class="param-regex">${he(pattern)}</div>`) : ""}${desc ? card("Description", `<div class="param-desc">${he(desc)}</div>`) : ""}${!pattern && !desc ? '<div class="param-empty">No data</div>' : ""}</div>`;
   showModal("paramInfoModal");
 };
 
@@ -1820,7 +1876,6 @@ const renderApiInfoTags = () => {
   COMMANDS.forEach(c => getPathTags(c.p).forEach(t => { counts[t] = (counts[t] || 0) + 1 }));
   const tags = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const searchVal = UI("apiInfoSearch").value;
-  UI("pathFilterTotal").textContent = `(${tags.length})`;
   UI("apiInfoTags").innerHTML = `<div class="tag-group">${tags.map(([t, count]) => `<span class="tag-filter${searchVal === t ? " active" : ""}" data-tag="${he(t)}">${he(t)}<span class="tag-filter-count">(${count})</span></span>`).join("")}</div>`;
 };
 // size the catalog to its longest path; CSS reads these variables
@@ -1883,7 +1938,6 @@ const renderApiInfoTable = () => {
 };
 const setSearch = value => {
   if (UI("apiInfoSearch").value !== value) UI("apiInfoSearch").value = value;
-  UI("apiInfoSearchClear").classList.toggle("show", !!value);
   renderApiInfoTags();
   renderApiInfoTable();
 };
@@ -1931,7 +1985,7 @@ function setupLayoutPreview() {
   const host = d.createElement("section");
   host.className = "split-runner-host";
   host.setAttribute("aria-label", "API runner");
-  host.innerHTML = '<div id="splitEmpty" class="split-empty">Select an API to configure a request.</div>';
+  host.innerHTML = '<div id="splitEmpty" class="split-empty">Select an API</div>';
   workspace.append(host);
   ["apiRunnerModal", "wsRunnerModal"].forEach(id => {
     const runner = UI(id);
@@ -2372,7 +2426,6 @@ const setupEventListeners = () => {
   });
   addEventListener("resize", debounce(applyMasterTableLayout, 120));
   UI("apiInfoSearch").addEventListener("input", e => setSearch(e.target.value));
-  UI("apiInfoSearchClear").addEventListener("click", () => setSearch(""));
   UI("apiInfoTags").addEventListener("click", e => { const tag = e.target.closest(".tag-filter"); if (tag) toggleApiTag(tag.dataset.tag) });
   UI("apiInfoTbl").addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (tr) openCommand(Number(tr.dataset.i)) });
   UI("infoToggleBtn").addEventListener("click", () => showModal("infoModal"));

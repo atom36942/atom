@@ -1,11 +1,11 @@
-"""Atom's pages that log in (Admin, Monitor, API, Message) follow one page standard (docs/frontend.md, Reference code): each page carries the same four blocks,
+"""Atom's pages that log in (Monitor, API, Message) follow one page standard (docs/frontend.md, Reference code): each page carries the same four blocks,
 copied unchanged (look CSS, account script, account header, dialogs), and only sets PAGE above the account script. A new page or project copies the blocks."""
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = {name: (ROOT / "static" / f"{name}.html").read_text() for name in ("analytics", "monitor", "api", "message")}
+PAGES = {name: (ROOT / "static" / f"{name}.html").read_text() for name in ("monitor", "api", "message")}
 BLOCKS = {
     "theme": r"<!-- ==== atom page: theme ==== -->.*?<!-- ==== end atom page: theme ==== -->",
     "look": r"/\* ==== atom page: look ==== \*/.*?/\* ==== end atom page: look ==== \*/",
@@ -15,7 +15,6 @@ BLOCKS = {
 }
 # what each page sets in PAGE: key (its localStorage key and IndexedDB database), role (null: any role), whether it needs a login, whether it keeps IndexedDB data
 SETTINGS = {
-    "analytics": 'key: "analytics", title: "Analytics", role: 1, loginRequired: true, idb: true',
     "monitor": 'key: "monitor", title: "Monitor", role: 1, loginRequired: true, idb: false',
     "api": 'key: "api", title: "API", role: null, loginRequired: false, idb: true',
     "message": 'key: "message", title: "Message", role: null, loginRequired: true, idb: false',
@@ -27,8 +26,8 @@ def block(page, name):
     return [re.sub(r"\n[ \t]+", "\n", text) for text in found]    # the indentation where a page places the block does not count
 
 
-ACCOUNT = block("analytics", "account")[0]
-LOOK = block("analytics", "look")[0]
+ACCOUNT = block("monitor", "account")[0]
+LOOK = block("monitor", "look")[0]
 
 
 class PageStandardTests(unittest.TestCase):
@@ -89,13 +88,15 @@ class PageStandardTests(unittest.TestCase):
         self.assertNotIn('"1 (admin)"', ACCOUNT)
 
     def test_the_account_words(self):
-        for words in ('title: "My profile"', 'title: "Edit profile"', 'title: "Update password"', 'profileGroup("Login details", [["Username", usernameCell(u)], ["Password"', "6–120 characters, no spaces.</p>", '"Use 6–120 characters, no spaces"', '"Passwords don\'t match"',
-                      'toast("Password updated")', 'title: "Logout?"', "Are you sure you want to logout?", '"Never synced"} (auto sync every 3 hours)`', '"Everything is up to date."',
+        for words in ('title: "My profile"', 'title: `Edit ${card.toLowerCase()}`', 'title: "Update password"', 'profileGroup("Login details", [["Username", usernameCell(u)], ["Password"', "6–120 characters, no spaces.</p>", '"Use 6–120 characters, no spaces"', '"Passwords don\'t match"',
+                      'toast("Password updated")', 'title: "Logout?"', "Are you sure you want to logout?", '"Never synced"}`', '"Everything is up to date."',
                       '"Sync failed. Please try again."', '"Renewing login…"', '"Loading your profile…"', '"Loading settings…"', '"Downloading data…"', '"/my/user-update"', "const initials = name =>"):
             with self.subTest(words=words): self.assertIn(words, ACCOUNT)
         self.assertNotIn("Logged out", ACCOUNT)    # logout shows no message
-        self.assertNotIn(">Login details</button>", block("analytics", "account header")[0], "Login details is a card in My profile, not a menu item")
-        header = block("analytics", "account header")[0]
+        for closer in (">Close</button>", ">Done</button>", ">OK</button>"):    # only the header's × closes a dialog
+            with self.subTest(closer=closer): self.assertNotIn(closer, ACCOUNT + block("monitor", "dialogs")[0])
+        self.assertNotIn(">Login details</button>", block("monitor", "account header")[0], "Login details is a card in My profile, not a menu item")
+        header = block("monitor", "account header")[0]
         for label in (">My profile</button>", ">Logout</button>", ">Sync</button>", ">Log in</button>"):
             with self.subTest(label=label): self.assertIn(label, header)
 
@@ -103,22 +104,22 @@ class PageStandardTests(unittest.TestCase):
     def test_the_login_and_account_flow_of_the_projects_pages(self):
         # the login page (intro and card; only the card where no login is needed), the role fixed when the page has one, Sync in the account menu,
         # My profile as four cards (Account, Login details, Access, Profile; the password and Profile each changed from their card's pencil), a × in every editable dialog field, the role as "1 (Admin)", a blocked account told in its own dialog
-        dialogs, header = block("analytics", "dialogs")[0], block("analytics", "account header")[0]
-        for part in ('id="loginPage"', 'id="loginIntro"', 'id="loginFeatures"', 'class="login-btn" id="loginBtn">Login</button>', 'id="blockedDialog"', 'id="blockedOk">OK</button>', 'id="permissionsDialog"'):
+        dialogs, header = block("monitor", "dialogs")[0], block("monitor", "account header")[0]
+        for part in ('id="loginPage"', 'id="loginIntro"', 'id="loginFeatures"', 'class="login-btn" id="loginBtn">Login</button>', 'id="blockedDialog"', 'id="blockedClose"', 'id="permissionsDialog"'):
             with self.subTest(part=part): self.assertIn(part, dialogs)
         self.assertNotIn("loginDialog", dialogs)
         # My profile's Permissions (Access card): a ✓ that lists ID and Name in its own dialog, a ✗ when there are none
-        account = block("analytics", "account")[0]
+        account = block("monitor", "account")[0]
         for part in ('["Permissions", permissionsCell(u)]', 'class="permissions-open"', 'class="permissions-none"', "int_mapping?.master?.users?.permissions"):
             with self.subTest(part=part): self.assertIn(part, account)
         self.assertIn('class="account-item" id="syncBtn"', header)
         self.assertNotIn("sync-btn", header)
         for part in ('el("loginPage").classList.toggle("card-only", !full)', 'el("loginRoleField").hidden = PAGE.role != null', '`For role ${PAGE.role} accounts`',
-                     'profileGroup("Account", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])', 'profileGroup("Access", [["Role", roleText(u.role)], ["Permissions", permissionsCell(u)]])', 'id="profileEdit" aria-label="Edit profile"', 'inputClears(el("atomBody"))', '["job_title", "Job title", 120], ["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20]', 
+                     'profileGroup("Identity", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])', 'profileGroup("Access", [["Role", roleText(u.role)], ["Permissions", permissionsCell(u)]])', 'id="profileEdit${i}" aria-label="Edit ${card.toLowerCase()}"', 'inputClears(el("atomBody"))', '["Contact", [["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20], ["website", "Website", 500]]]', 
                      'if (value !== (u[key] ?? null)) changes[key] = value', 'api("/my/user-update", { method: "PUT", body: JSON.stringify(changes) })',
                      '`${role} (${label})`', '"Account deactivated"', '"Account deleted"', "`${PAGE.title} access is unavailable.`"):
             with self.subTest(part=part): self.assertIn(part, ACCOUNT)
-        for page in ("analytics", "monitor", "message"):
+        for page in ("monitor", "message"):
             with self.subTest(page=page): self.assertRegex(PAGES[page], r"const PAGE = \{[^\n]*intro: \{ heading: ")
 
 
@@ -128,7 +129,7 @@ class PageThemeTests(unittest.TestCase):
         for token in ("--bg:#0b0d10", "--danger:#f87171", "--hl:255,255,255", "--font:", "--fs:13px", "--fs-title:15px"):
             with self.subTest(token=token): self.assertIn(token, LOOK)
         self.assertRegex(LOOK, r':root\[data-theme="light"\]\{--bg:#f5f7fa;[^}]*--hl:15,23,42;[^}]*color-scheme:light\}')
-        theme = re.search(BLOCKS["theme"], PAGES["analytics"], re.S).group(0)
+        theme = re.search(BLOCKS["theme"], PAGES["monitor"], re.S).group(0)
         for part in ('get("theme", ["dark", "light", "system"])', 'get("density", ["comfortable", "compact"])', 'matchMedia("(prefers-color-scheme: dark)")', "root.dataset.theme", "root.dataset.density", "key = root.dataset.storageKey", "stored().settings?.[name]", 'addEventListener("storage"'):
             with self.subTest(part=part): self.assertIn(part, theme)
         for page, text in PAGES.items():
@@ -137,8 +138,8 @@ class PageThemeTests(unittest.TestCase):
                 self.assertRegex(text, rf'<html lang="en" data-storage-key="{page}"( data-default-theme="light")?>')    # the theme is kept in the page's own key: the same as PAGE.key; Tickets, a team's page like the apps', starts light
                 self.assertIn(f'const PAGE = {{ key: "{page}"', text)
                 self.assertNotRegex(text, r"rgba\(255, ?255, ?255,(?!\.8\)|\.14\))")    # overlays use --hl; only the close button on the filled header stays white
-        self.assertIn('id="settingsBtn" role="menuitem"', block("analytics", "account header")[0])
-        for part in ('title: "Settings", sub: "Saved in this browser"', 'options: [["dark", "Dark"', '["light", "Light"', '["system", "System"', 'options: [["comfortable", "Comfortable"', '["compact", "Compact"', 'role="radiogroup"', "window.atomSettings.set(setting.key, option)"):
+        self.assertIn('id="settingsBtn" role="menuitem"', block("monitor", "account header")[0])
+        for part in ('title: "Settings",', 'options: [["dark", "Dark"', '["light", "Light"', '["system", "System"', 'options: [["comfortable", "Comfortable"', '["compact", "Compact"', 'role="radiogroup"', "window.atomSettings.set(setting.key, option)"):
             with self.subTest(part=part): self.assertIn(part, ACCOUNT)    # the first option of each setting is its default: Dark, Comfortable
         self.assertIn("localStorage.removeItem(STORAGE_KEY) } catch {} window.atomSettings?.apply()", ACCOUNT)    # logout removes the whole key, settings too, and the page is back on its defaults at once
         self.assertIn(':root[data-density="compact"]{--control-h:28px;--cell-y:4px}', LOOK)

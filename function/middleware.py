@@ -9,7 +9,6 @@ import sys
 import time
 import traceback
 from typing import Any
-from urllib.parse import parse_qsl
 from urllib.parse import urlencode
 import asyncpg
 import httpx
@@ -348,13 +347,6 @@ def func_middleware_check_token_verify(*, request: Request, token_verify: dict, 
     value = request.headers.get(name) if where == "header" else request.query_params.get(name)
     if not value or not hmac.compare_digest(str(value).encode(), str(secret).encode()): raise func_api_error(message="invalid token", status_code=403)
 
-def func_middleware_log_query_params(*, query_params: Any) -> str:
-    """Keep routine query metadata while redacting credentials and opaque payloads."""
-    items = query_params.multi_items() if hasattr(query_params, "multi_items") else parse_qsl(str(query_params), keep_blank_values=True)
-    sensitive = re.compile(r"password|passwd|secret|token|authorization|credential|api.?key|access.?key|signature|(?:^|_)(?:otp|code|dsn|sql|url|urls|filter|payload|question|sig)(?:$|_)", re.IGNORECASE)
-    return urlencode([(key, "[REDACTED]" if sensitive.search(key) else value) for key, value in items])
-
-
 def _redact_error_message(message):
     message = re.sub(r"(\b[a-z][a-z0-9+.-]*://)[^/\s@]+@", r"\1[REDACTED]@", message, flags=re.IGNORECASE)
     message = re.sub(r"\bBearer\s+[^\s,;]+", "Bearer [REDACTED]", message, flags=re.IGNORECASE)
@@ -425,6 +417,7 @@ async def func_middleware_api_response_error(*, exception: Exception, is_traceba
         sentry_sdk.capture_exception(exception, tags={"request_id": request_id} if request_id else None)
     return error_msg, responses.JSONResponse(status_code=status_code, content={"status": 0, "message": error_msg})
 
+LOG_QUERY_SECRET = re.compile(r"password|passwd|secret|token|authorization|credential|api.?key|access.?key|signature|(?:^|_)(?:otp|code|dsn|sql|url|urls|filter|payload|question|sig)(?:$|_)", re.IGNORECASE)    # query keys that may carry credentials or whole payloads: their values are redacted
 LOG_DETAIL_SECRET = re.compile(r"password|passwd|secret|token|authorization|cookie|credential|api.?key|access.?key|signature|(?:^|[_-])(?:otp|sig)(?:$|[_-])", re.IGNORECASE)
 LOG_DETAIL_JSON_FIELD = re.compile(r'("((?:[^"\\]|\\.)*)"\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*)')
 LOG_DETAIL_XML_FIELD = re.compile(r"(<([\w.:-]+)[^>]*>)([^<]*)(</\2>)")
@@ -483,7 +476,7 @@ def func_middleware_log_detail_body(*, body: bytearray, size: int, content_type:
 
 def func_middleware_log_detail_row(*, request: Request, detail: dict) -> dict:
     """The detail columns of one log_api row: the full query string and request and response headers (secret names always masked: a few keys, no cost), the request and response bodies."""
-    query_param = urlencode([(key, "[REDACTED]" if LOG_DETAIL_SECRET.search(key) else value) for key, value in request.query_params.multi_items()])
+    query_param = urlencode([(key, "[REDACTED]" if LOG_QUERY_SECRET.search(key) else value) for key, value in request.query_params.multi_items()])
     return {"query_param": query_param, "request_header": func_middleware_log_detail_header(headers=request.headers.items()), "response_header": detail["response_header"], "request_body": func_middleware_log_detail_body(body=detail["request"], size=detail["request_size"], content_type=detail["request_type"], is_text=func_middleware_log_detail_is_text(content_type=detail["request_type"]), max_bytes=detail["max_bytes"], is_mask=detail["is_mask"]), "response_body": func_middleware_log_detail_body(body=detail["response"], size=detail["response_size"], content_type=detail["response_type"], is_text=detail["is_response_text"], max_bytes=detail["max_bytes"], is_mask=detail["is_mask"])}
 
 def func_middleware_api_user_check_fill(*, config_api: dict, config_api_global_user_check_deleted: str | None, config_api_global_user_check_deactivated: str | None) -> dict:
@@ -502,17 +495,27 @@ def func_middleware_api_template_read(*, config_api: dict) -> list:
     return [(compile_path(route)[0], route) for route in config_api if "{" in route]
 
 def func_middleware_api_config(*, config_api: dict, path: str, cache_config_api_template: list) -> dict:
-    """This request's config_api entry: the exact path first (one dict lookup), else the first route with path parameters that matches (/page/analytics → /page/{name}), else {} (not a route)."""
+    """This request's config_api entry: the exact path first (one dict lookup), else the first route with path parameters that matches (/page/monitor → /page/{name}), else {} (not a route)."""
     api_cfg = config_api.get(path)
     if api_cfg is not None: return api_cfg
     for pattern, route in cache_config_api_template:
         if pattern.match(path): return config_api[route]
     return {}
 
-async def func_middleware_log_api_write(*, app_state: Any, request: Request, response_type: str, status_code: int | None, start: float, error: str | None, detail: dict | None = None) -> None:
-    """Buffer one log_api row for a finished request; skipped when read-only or no log_api database, and write errors are counted, never raised."""
+def func_middleware_log_ip(*, request: Request) -> str | None:
+    """The client IP for log_api.ip_address (inet): the address when it is one, else None (a test client or a Unix socket names no address; one bad value would fail the whole buffered batch)."""
+    value = func_middleware_client_ip(request=request)
+    try: return str(ipaddress.ip_address(value)) if value else None
+    except ValueError: return None
+
+LOG_METHOD = {"GET": 1, "POST": 2, "PUT": 3, "PATCH": 4, "DELETE": 5}    # log_api.method's codes (its int_mapping in config.py)
+LOG_RESPONSE_TYPE = {"direct": 1, "cache_set": 2, "cache_hit": 3, "background": 4, "error": 5}    # log_api.response_type's codes (its int_mapping in config.py)
+
+async def func_middleware_log_api_write(*, app_state: Any, request: Request, api_id: int, response_type: str, status_code: int | None, start: float, error: str | None, detail: dict | None = None) -> None:
+    """Buffer one log_api row for a finished request to a config_api route: its id (the path's name comes from /info's int_mapping), method and response type as codes, status, time, IP, error and request id;
+    the query string, headers and bodies only with config_is_log_api_detail. Skipped when read-only or no log_api database; write errors are counted, never raised."""
     if app_state.config_is_read_only or not getattr(app_state, "client_postgres_log_api", None): return
-    try: await app_state.func_postgres_create(client_postgres=app_state.client_postgres_log_api, client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=app_state.cache_postgres_schema_dict.get(app_state.cache_log_api_database, {}), buffer_postgres=app_state.buffer_postgres_log_api, buffer_rows_max=app_state.config_buffer_rows_max, buffer_full_mode="drop_oldest", runtime_error_count=app_state.runtime_error_count, is_trusted=True, column_regex=app_state.func_column_regex(app_state=app_state, table="log_api", connection=app_state.cache_log_api_database), buffer_limit=app_state.func_buffer_limit(app_state=app_state, table="log_api", connection=app_state.cache_log_api_database), mode="buffer", table="log_api", connection=app_state.cache_log_api_database, obj_list=[{"created_by_id": request.state.user.get("id") if getattr(request.state, "user", None) else None, "response_type": response_type, "ip_address": func_middleware_client_ip(request=request), "path": request.scope["path"], "method": request.method, "query_param": func_middleware_log_query_params(query_params=request.query_params), "status_code": status_code, "response_time_ms": int((time.perf_counter() - start) * 1000), "error": error, "request_id": getattr(request.state, "request_id", None)} | (func_middleware_log_detail_row(request=request, detail=detail) if detail is not None else {})])
+    try: await app_state.func_postgres_create(client_postgres=app_state.client_postgres_log_api, client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=app_state.cache_postgres_schema_dict.get(app_state.cache_log_api_database, {}), buffer_postgres=app_state.buffer_postgres_log_api, buffer_rows_max=app_state.config_buffer_rows_max, buffer_full_mode="drop_oldest", runtime_error_count=app_state.runtime_error_count, is_trusted=True, column_regex=app_state.func_column_regex(app_state=app_state, table="log_api", connection=app_state.cache_log_api_database), buffer_limit=app_state.func_buffer_limit(app_state=app_state, table="log_api", connection=app_state.cache_log_api_database), mode="buffer", table="log_api", connection=app_state.cache_log_api_database, obj_list=[{"created_by_id": request.state.user.get("id") if getattr(request.state, "user", None) else None, "api_id": api_id, "method": LOG_METHOD.get(request.method), "response_type": LOG_RESPONSE_TYPE[response_type], "ip_address": func_middleware_log_ip(request=request), "status_code": status_code, "response_time_ms": int((time.perf_counter() - start) * 1000), "error": error, "request_id": getattr(request.state, "request_id", None)} | (func_middleware_log_detail_row(request=request, detail=detail) if detail is not None else {})])
     except Exception as e: func_runtime_error_record(runtime_error_count=app_state.runtime_error_count, key="log_api_write", error=e, print_every=100)
     return
 

@@ -75,7 +75,7 @@ class WebhookTests(unittest.TestCase):
         async def run(payload):
             try: await webhook.func_webhook_deliver(client_postgres=pool, client_http=http, payload=payload, timeout_sec=5)
             except Exception as e: return e
-        return webhook.func_queue_postgres_job_take(client_postgres=pool, channel="webhook_deliver", run=run, retry_max=retry_max, retry_wait_sec=60)
+        return webhook.func_queue_postgres_job_take(client_postgres=pool, task="webhook_deliver", run=run, retry_max=retry_max, retry_wait_sec=60)
 
     def test_admin_creates_a_webhook_and_sees_its_secret_once(self):
         with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=URL)):

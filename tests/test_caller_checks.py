@@ -83,3 +83,13 @@ class BufferIntervalConfigCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OnePathOneMethodTests(unittest.TestCase):
+    def test_a_path_with_two_methods_stops_startup(self):
+        app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+        app.state.config_api, app.state.config_uvicorn_workers, app.state.config_webhook_verify_scheme = {"/user": {"id": 900, "auth": []}}, 1, config.config_webhook_verify_scheme
+        app.add_api_route("/user", lambda: 1, methods=["GET"])
+        func_check_api_config(app=app)
+        app.add_api_route("/user", lambda: 1, methods=["DELETE"])
+        with self.assertRaisesRegex(Exception, "/user has more than one method \\(DELETE, GET\\): one path, one method"): func_check_api_config(app=app)

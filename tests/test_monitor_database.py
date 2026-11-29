@@ -1,25 +1,12 @@
-"""The monitor names the master database as host / database for the page header, never with the user or password; its upgrade check turns the server's counters into a verdict and what to ask DevOps for."""
+"""The monitor's upgrade check turns the server's counters into a verdict and what to ask DevOps for."""
 import unittest
 from datetime import datetime
 
-from function.monitor import func_monitor_database_name
 from function.monitor import func_monitor_database_upgrade
 
 INFO = {"name": "app", "host": "db.example.com", "connections": 10, "max_connections": 100, "size_bytes": 2 * 1024 ** 3}
-STATS = {"blks_hit": 10 ** 7, "blks_read": 1000, "temp_bytes": 0, "deadlocks": 0, "stats_reset": datetime(2026, 11, 1), "stats_age_sec": 10 * 86400, "shared_buffers_bytes": 128 * 1024 ** 2, "work_mem_bytes": 4 * 1024 ** 2, "net_bytes": 0, "server_bytes": 2 * 1024 ** 3}
+STATS = {"blks_hit": 10 ** 7, "blks_read": 1000, "temp_bytes": 0, "deadlocks": 0, "stats_reset": datetime(2026, 11, 1), "stats_age_sec": 10 * 86400, "shared_buffers_bytes": 128 * 1024 ** 2, "work_mem_bytes": 4 * 1024 ** 2, "net_bytes": 0}
 WAL = {"wal_bytes": 10 * 1024 ** 3, "age_sec": 10 * 86400, "max_wal_bytes": 1024 ** 3, "checkpoint_timeout_sec": 300}
-
-
-class MonitorDatabaseTests(unittest.TestCase):
-    def test_host_and_database_only(self):
-        self.assertEqual(func_monitor_database_name(url="postgresql://user:secret@localhost:5432/postgres"), "localhost / postgres")
-        self.assertEqual(func_monitor_database_name(url="postgresql://user:secret@db.example.com:6432/app?sslmode=require"), "db.example.com:6432 / app")
-        self.assertNotIn("secret", func_monitor_database_name(url="postgresql://user:secret@h/app"))
-
-    def test_unset_or_unreadable_is_empty(self):
-        for url in (None, "", "not a url"):
-            with self.subTest(url=url): self.assertEqual(func_monitor_database_name(url=url), "")
-
 
 
 class MonitorDatabaseUpgradeTests(unittest.TestCase):
@@ -35,7 +22,7 @@ class MonitorDatabaseUpgradeTests(unittest.TestCase):
         self.assertEqual((result["actions"], result["request"]), ([], ""))
 
     def test_data_size_is_information_only(self):
-        result = self.check(server_bytes=500 * 1024 ** 3, net_bytes=20 * 1024 ** 3)    # large and growing fast: still no disk verdict, the disk size is not visible
+        result = self.check(size_bytes=500 * 1024 ** 3, net_bytes=20 * 1024 ** 3)    # large and growing fast: still no disk verdict, the disk size is not visible
         self.assertEqual((self.status(result, "Data size"), result["verdict"], result["actions"]), ("unknown", "ok", []))
         self.assertEqual(result["signals"][0]["value"], "500 GB")
 

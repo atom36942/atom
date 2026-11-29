@@ -50,22 +50,23 @@ async def func_api_my_api_usage(*, request: Request):
     app_state = request.app.state
     oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "days", "type": "int", "required": True}])
     if not app_state.client_postgres_log_api: raise app_state.func_api_error(message="API logging is off (config_is_log_api)", status_code=503)
-    sql = "SELECT path AS api, count(*) FROM log_api WHERE created_at >= NOW() - ($1 * INTERVAL '1 day') AND created_by_id=$2 GROUP BY path LIMIT 1000;"
+    sql = "SELECT api_id, count(*) FROM log_api WHERE created_at >= NOW() - ($1 * INTERVAL '1 day') AND created_by_id=$2 GROUP BY api_id ORDER BY count DESC LIMIT 1000;"
     async with app_state.client_postgres_log_api.acquire() as conn:
         records = await conn.fetch(sql, oq["days"], request.state.user["id"])
-        obj_list = [dict(r) for r in records]
+    names = app_state.func_config_api_names(config_api=app_state.config_api)    # api_id -> the route's path
+    obj_list = [{"api_id": r["api_id"], "api": names.get(r["api_id"]), "count": r["count"]} for r in records]
     return {"status": 1, "message": obj_list}
 
 @router.post("/my/object-create")
 async def func_api_my_object_create(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"], "default": "now"}, {"name": "queue", "type": "str", "allowed": app_state.config_queue_services}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"], "default": "now"}, {"name": "broker", "type": "str", "allowed": app_state.config_queue_brokers}])
     obj_list = await app_state.func_extract_request_object_list(request=request)
     app_state.func_check_batch_limit(app_state=app_state, items=obj_list)
     app_state.func_object_access(app_state=app_state, connection=request.state.connection, table=oq["table"], group="my", action="create", obj_list=obj_list)
     app_state.func_check_table_column_exists(app_state=app_state, cache_postgres_schema=request.state.cache_postgres_schema, table=oq["table"], column="created_by_id", purpose="ownership tracking")
     obj_list = app_state.func_attach_user_audit_fields(request=request, obj_list=obj_list, field="created_by_id")
-    if oq["queue"]: return {"status": 1, "message": await app_state.func_producer(queue=oq["queue"], client_celery_producer=app_state.client_celery_producer, client_kafka_producer=app_state.client_kafka_producer, client_rabbitmq_producer=app_state.client_rabbitmq_producer, client_redis_producer=app_state.client_redis_dict.get("queue"), client_postgres=app_state.client_postgres_dict.get("master"), channel="object_create", payload={"mode": oq["mode"], "table": oq["table"], "obj_list": obj_list, "connection": request.state.connection})}
+    if oq["broker"]: return {"status": 1, "message": await app_state.func_producer(broker=oq["broker"], client_celery_producer=app_state.client_celery_producer, client_kafka_producer=app_state.client_kafka_producer, client_rabbitmq_producer=app_state.client_rabbitmq_producer, client_redis_producer=app_state.client_redis_dict.get("queue"), client_postgres=app_state.client_postgres_dict.get("master"), task="object_create", payload={"mode": oq["mode"], "table": oq["table"], "obj_list": obj_list, "connection": request.state.connection})}
     return {"status": 1, "message": await app_state.func_postgres_create(client_postgres=request.state.client_postgres, client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=request.state.cache_postgres_schema, buffer_postgres=app_state.buffer_postgres_create, buffer_rows_max=app_state.config_buffer_rows_max, buffer_full_mode="reject", column_regex=app_state.func_column_regex(app_state=app_state, table=oq["table"], connection=request.state.connection), buffer_limit=app_state.func_buffer_limit(app_state=app_state, table=oq["table"], connection=request.state.connection), mode=oq["mode"], table=oq["table"], obj_list=obj_list, connection=request.state.connection)}
 
 @router.get("/my/object-read")
@@ -94,7 +95,7 @@ async def func_api_my_object_read_export(*, request: Request):
 @router.put("/my/object-update")
 async def func_api_my_object_update(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ownership_column", "type": "str", "allowed": app_state.cache_ownership_column_update, "default": "created_by_id"}, {"name": "queue", "type": "str", "allowed": app_state.config_queue_services}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ownership_column", "type": "str", "allowed": app_state.cache_ownership_column_update, "default": "created_by_id"}, {"name": "broker", "type": "str", "allowed": app_state.config_queue_brokers}])
     app_state.func_check_table_not_users(table=oq["table"])
     obj_list = await app_state.func_extract_request_object_list(request=request)
     app_state.func_check_batch_limit(app_state=app_state, items=obj_list)
@@ -103,7 +104,7 @@ async def func_api_my_object_update(*, request: Request):
     obj_list = app_state.func_attach_user_audit_fields(request=request, obj_list=obj_list, field="updated_by_id")
     created_by_id = request.state.user["id"]
     app_state.func_check_table_column_exists(app_state=app_state, cache_postgres_schema=request.state.cache_postgres_schema, table=oq["table"], column=oq["ownership_column"], purpose="ownership tracking")
-    if oq["queue"]: return {"status": 1, "message": await app_state.func_producer(queue=oq["queue"], client_celery_producer=app_state.client_celery_producer, client_kafka_producer=app_state.client_kafka_producer, client_rabbitmq_producer=app_state.client_rabbitmq_producer, client_redis_producer=app_state.client_redis_dict.get("queue"), client_postgres=app_state.client_postgres_dict.get("master"), channel="object_update", payload={"table": oq["table"], "obj_list": obj_list, "created_by_id": created_by_id, "ownership_column": oq["ownership_column"], "connection": request.state.connection})}
+    if oq["broker"]: return {"status": 1, "message": await app_state.func_producer(broker=oq["broker"], client_celery_producer=app_state.client_celery_producer, client_kafka_producer=app_state.client_kafka_producer, client_rabbitmq_producer=app_state.client_rabbitmq_producer, client_redis_producer=app_state.client_redis_dict.get("queue"), client_postgres=app_state.client_postgres_dict.get("master"), task="object_update", payload={"table": oq["table"], "obj_list": obj_list, "created_by_id": created_by_id, "ownership_column": oq["ownership_column"], "connection": request.state.connection})}
     return {"status": 1, "message": await app_state.func_postgres_update(client_postgres=request.state.client_postgres, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=request.state.cache_postgres_schema, column_regex=app_state.func_column_regex(app_state=app_state, table=oq["table"], connection=request.state.connection), table=oq["table"], obj_list=obj_list, created_by_id=created_by_id, ownership_column=oq["ownership_column"], client_postgres_conn=None)}
 
 @router.put("/my/user-update")
@@ -186,6 +187,15 @@ async def func_api_my_message_thread(*, request: Request):
     async with app_state.client_postgres_dict.get("master").acquire() as conn:
         await conn.execute("UPDATE message SET read_at=now() WHERE created_by_id=$1 AND received_by_id=$2 AND read_at IS NULL;", oq["user_id"], user_one_id)
     return {"status": 1, "message": {"obj_list": [dict(r) for r in rows[:limit]], "after": app_state.func_page_after_next(keys=keys, rows=rows, limit=limit)}}
+
+@router.delete("/my/message-delete-thread")
+async def func_api_my_message_delete_thread(*, request: Request):
+    app_state = request.app.state
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "user_id", "type": "int", "required": True}])
+    app_state.func_object_access(app_state=app_state, connection=request.state.connection, table="message", group="my", action="delete_all")
+    async with request.state.client_postgres.acquire() as conn:
+        deleted_count = await conn.fetchval("WITH deleted AS (DELETE FROM message WHERE (created_by_id=$1 AND received_by_id=$2) OR (created_by_id=$2 AND received_by_id=$1) RETURNING 1) SELECT COUNT(*) FROM deleted;", request.state.user["id"], oq["user_id"])
+    return {"status": 1, "message": {"deleted_count": deleted_count}}
 
 @router.post("/my/object-create-mongodb")
 async def func_api_my_object_create_mongodb(*, request: Request):

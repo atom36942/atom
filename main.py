@@ -122,11 +122,11 @@ def middleware(asgi_app):
         app_state = scope["app"].state
         receive = app_state.func_middleware_body_limit(scope=scope, receive=receive, config_request_body_max_kb=app_state.config_request_body_max_kb, config_request_form_max_kb=app_state.config_request_form_max_kb)
         api_cfg = app_state.func_middleware_api_config(config_api=app_state.config_api, path=scope["path"], cache_config_api_template=app_state.cache_config_api_template)
-        # api log: config_api routes (is_log_api: False skips one, e.g. /pgweb); other paths (static files, favicon, 404s) only with config_is_log_api_all; config_is_log_api_detail adds headers and JSON bodies
-        is_log_api = api_cfg.get("is_log_api", True) if api_cfg else app_state.config_is_log_api_all
+        # api log: config_api routes only, by id (is_log_api: False skips one, e.g. /pgweb); config_is_log_api_detail adds the query string, headers and text bodies
+        is_log_api = bool(api_cfg) and api_cfg.get("is_log_api", True)
         receive, detail = app_state.func_middleware_log_detail_start(scope=scope, receive=receive, config_log_api_detail_max_kb=app_state.config_log_api_detail_max_kb, config_is_log_api_detail_mask=app_state.config_is_log_api_detail_mask) if is_log_api and app_state.config_is_log_api_detail else (receive, None)
         request = Request(scope, receive)
-        start, error, response_type, request.state.user = time.perf_counter(), None, "direct_no_cache_set", {}
+        start, error, response_type, request.state.user = time.perf_counter(), None, "direct", {}
         request.state.request_id = app_state.func_middleware_request_id(headers=request.headers)
         sent, capture = {"status": None, "is_started": False}, None
         async def send_wrapped(message):
@@ -175,10 +175,10 @@ def middleware(asgi_app):
             response = await app_state.func_middleware_api_cache(mode="get", path=path, query_params=query_params, cache=cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, is_gzip_accepted="gzip" in request.headers.get("accept-encoding", ""))
             # execution
             if response:
-                response_type = "cache_response"
+                response_type = "cache_hit"
                 await response(scope, receive, send_wrapped)
             elif app_state.func_query_bool_parse(query_params.get("is_background"), default=False):
-                response_type = "background_added"
+                response_type = "background"
                 response = await app_state.func_middleware_api_background(scope=scope, body_bytes=await request.body())
                 await response(scope, receive, send_wrapped)
             else:
@@ -187,7 +187,7 @@ def middleware(asgi_app):
                 await asgi_app(scope, receive, send_wrapped)
                 if capture is not None and sent["status"] == 200:
                     await app_state.func_middleware_api_cache(mode="set", path=path, query_params=query_params, response=Response(content=b"".join(capture), status_code=200), cache=cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, cache_api_response_bytes=app_state.cache_api_response_bytes, config_api_cache_inmemory_max_kb=app_state.config_api_cache_inmemory_max_kb)
-                    response_type = "direct_cache_set"
+                    response_type = "cache_set"
         # error
         except Exception as e:
             response_type = "error"
@@ -195,9 +195,9 @@ def middleware(asgi_app):
             # an error after the response started cannot replace it; it is still logged below
             if not sent["is_started"]: await response(scope, receive, send_wrapped)
         # form close (a background request closes its own when the task ends)
-        if response_type != "background_added": await app_state.func_request_form_close(request=request)
+        if response_type != "background": await app_state.func_request_form_close(request=request)
         # api log buffer, written after the response was sent
-        if is_log_api: await app_state.func_middleware_log_api_write(app_state=app_state, request=request, response_type=response_type, status_code=sent["status"], start=start, error=error, detail=detail)
+        if is_log_api: await app_state.func_middleware_log_api_write(app_state=app_state, request=request, api_id=api_cfg.get("id"), response_type=response_type, status_code=sent["status"], start=start, error=error, detail=detail)
     return run
 app.add_middleware(middleware)
 

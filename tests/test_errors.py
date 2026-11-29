@@ -30,11 +30,11 @@ async def status_of(error):
 class BrokerConfigTests(unittest.TestCase):
     def test_consumer_without_its_broker_url_stops_with_the_setting_to_add(self):
         settings = {"config_redis_url_queue": None, "config_rabbitmq_url": None, "config_kafka_url": None, "config_celery_url": None}
-        for queue, key in (("redis", "config_redis_url_queue"), ("rabbitmq", "config_rabbitmq_url"), ("kafka", "config_kafka_url"), ("celery", "config_celery_url")):
-            with self.subTest(queue=queue), self.assertRaisesRegex(Exception, f"{queue} consumer needs {key}: set it in .env"):
-                func_run_broker(queue=queue, channel="c", broker_settings=settings, setup_callback=None, execute_callback=None)
-        with self.assertRaisesRegex(Exception, "invalid queue: sqs"):
-            func_run_broker(queue="sqs", channel="c", broker_settings=settings, setup_callback=None, execute_callback=None)
+        for broker, key in (("redis", "config_redis_url_queue"), ("rabbitmq", "config_rabbitmq_url"), ("kafka", "config_kafka_url"), ("celery", "config_celery_url")):
+            with self.subTest(broker=broker), self.assertRaisesRegex(Exception, f"{broker} consumer needs {key}: set it in .env"):
+                func_run_broker(broker=broker, task="c", broker_settings=settings, setup_callback=None, execute_callback=None)
+        with self.assertRaisesRegex(Exception, "invalid broker: sqs"):
+            func_run_broker(broker="sqs", task="c", broker_settings=settings, setup_callback=None, execute_callback=None)
 
 
 class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
@@ -77,8 +77,8 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_clients_are_server_errors(self):
         for label, coro in [
             ("postgres", lambda: func_postgres_query_runner_read(client_postgres=None, config_query_runner_read_limit=10, sql="SELECT 1")),
-            ("redis queue", lambda: func_producer(queue="redis", client_celery_producer=None, client_kafka_producer=None,
-                                                  client_rabbitmq_producer=None, client_redis_producer=None, channel="c", payload={})),
+            ("redis queue", lambda: func_producer(broker="redis", client_celery_producer=None, client_kafka_producer=None,
+                                                  client_rabbitmq_producer=None, client_redis_producer=None, task="c", payload={})),
         ]:
             with self.subTest(label):
                 status, body = await self.raised(coro())

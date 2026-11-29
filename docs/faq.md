@@ -163,7 +163,7 @@ If the API needs authentication, roles, rate limiting, or caching, also add its 
 <details>
 <summary><strong>How do I check request logs?</strong></summary>
 
-Every request is recorded in the **`log_api`** table. The row includes the path, HTTP method, response status, execution time, authenticated user, and any captured error, making it the first place to look when an endpoint behaves unexpectedly.
+Every request to a `config_api` route is recorded in the **`log_api`** table: the route's id (`api_id`), method, response status, execution time, authenticated user, IP and any captured error, stored as small codes. The Monitor page's Log API tab reads it with the names filled in.
 
 Use an admin SQL read query to inspect the newest requests:
 
@@ -171,7 +171,7 @@ Use an admin SQL read query to inspect the newest requests:
 SELECT * FROM log_api ORDER BY id DESC LIMIT 50;
 ```
 
-Filter by fields such as `path`, `status`, or `user_id` when investigating a specific route or user. For ongoing production monitoring, forward application errors to Sentry and use `log_api` for request-level detail.
+Filter by `api_id` (the route's `config_api` id), `status_code` or `created_by_id` when investigating a specific route or user. For ongoing production monitoring, forward application errors to Sentry and use `log_api` for request-level detail.
 
 </details>
 
@@ -400,7 +400,7 @@ Other data loaded once: define `func_extend` in `function_extend/`. Atom calls i
 <details>
 <summary><strong>Where do failed background jobs go?</strong></summary>
 
-A job that still fails after `config_queue_retry_max` retries is kept in `<channel>_failed` in its broker (a Redis list, a RabbitMQ queue, a Kafka topic or a Celery queue), with the payload, the attempt count and the error.
+A job that still fails after `config_queue_retry_max` retries is kept in `<task>_failed` in its broker (a Redis list, a RabbitMQ queue, a Kafka topic or a Celery queue), with the payload, the attempt count and the error.
 
 Inspect the error, correct the underlying data or service problem, and replay only the jobs you have verified are safe. Be careful with non-idempotent operations: blindly replaying a partially completed create or external call can produce duplicates.
 
@@ -466,7 +466,7 @@ To restore access, clear `deactivated_at` and refresh the relevant caches with `
 Create endpoints support two ways to move work off the request path:
 
 - Add `?is_background=true` for an in-process background task. This is simple and fast, but the task can be lost if the API process stops. Boolean query flags use `true`/`false`; legacy `1`/`0` values remain accepted for compatibility.
-- Add `?queue=redis` (or another configured queue mode) to publish the payload for a separate worker. This is the better choice for durable, scalable, or slow workloads.
+- Add `?broker=redis` (or another configured broker) to publish the payload for a separate worker. This is the better choice for durable, scalable, or slow workloads.
 
 Make sure the selected queue client is configured and its consumer process is running before publishing jobs. Design handlers to be idempotent so retries cannot create duplicates, and watch `<channel>_failed` for jobs that failed for good. See [Object Queues](queue.md) for object API details and [Background Workers](queue.md) for broader worker patterns.
 
@@ -644,7 +644,7 @@ Pending groups are flushed when they reach the table's buffer limit, approximate
 
 Use buffering for high-volume, low-urgency records where delayed visibility and possible loss during a crash or forced shutdown are acceptable. Use `mode=now` when the caller needs the inserted ID, must read the row immediately, or requires database persistence before success is returned.
 
-`mode=buffer` is process-local batching, not a durable queue. For broker-backed asynchronous work, use the supported `queue` parameter and keep queued creates on their default `mode=now`; combining `queue` with `mode=buffer` can leave records only in consumer memory. See [PostgreSQL Buffers](database.md) and [Object Queues](queue.md#queue-versus-modebuffer).
+`mode=buffer` is process-local batching, not a durable queue. For broker-backed asynchronous work, use the supported `broker` parameter and keep queued creates on their default `mode=now`; combining `queue` with `mode=buffer` can leave records only in consumer memory. See [PostgreSQL Buffers](database.md) and [Object Queues](queue.md#queue-versus-modebuffer).
 
 </details>
 
@@ -780,7 +780,7 @@ Also review automatic schema controls and remove or protect example data/routes 
 <details>
 <summary><strong>How can a user see their API usage?</strong></summary>
 
-Call `GET /my/api-usage?days=30` with the user's bearer token. It always reads the log database (the one whose schema has `log_api`). The required `days` parameter defines the reporting window, and the response groups the authenticated user's `log_api` records by API path with a request count for each. This can support an account dashboard or basic usage troubleshooting.
+Call `GET /my/api-usage?days=30` with the user's bearer token. It always reads the log database (the one whose schema has `log_api`). The required `days` parameter defines the reporting window, and the response groups the authenticated user's `log_api` records by API (`api_id` and its path, `api`) with a request count for each. This can support an account dashboard or basic usage troubleshooting.
 
 Because request logs are buffered, the newest calls may not appear until the buffer is flushed. Treat this as operational usage information rather than a billing-grade meter: define explicit retention, aggregation, timezone, and idempotency rules before using it for quotas or invoices. For platform-wide reporting, query `log_api` through an authorized admin workflow or export it to your observability system.
 

@@ -23,27 +23,27 @@ QUEUE_POSTGRES_INSERT = "WITH job AS (INSERT INTO queue_job (task, payload) VALU
 QUEUE_POSTGRES_TAKE = "SELECT id, payload, attempt FROM queue_job WHERE task = $1 AND status = 1 AND run_at <= now() ORDER BY run_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
 QUEUE_POSTGRES_POLL_SEC = 1
 
-async def func_producer(*, queue: str, client_celery_producer: Any, client_kafka_producer: Any, client_rabbitmq_producer: Any, client_redis_producer: Any, channel: str, payload: dict, client_postgres: Any = None) -> Any:
-    """Send payload to channel on queue: postgres (a queue_job row; returns its id), redis, rabbitmq, kafka or celery, each with its own client."""
-    allowed_queue_services = ["postgres", "redis", "rabbitmq", "kafka", "celery"]
-    if not queue: raise Exception("invalid queue format: queue missing")
-    if queue not in allowed_queue_services: raise Exception(f"invalid queue: {queue}. allowed: {allowed_queue_services}")
-    if queue == "postgres":
+async def func_producer(*, broker: str, client_celery_producer: Any, client_kafka_producer: Any, client_rabbitmq_producer: Any, client_redis_producer: Any, task: str, payload: dict, client_postgres: Any = None) -> Any:
+    """Send payload for task on broker: postgres (a queue_job row; returns its id), redis, rabbitmq, kafka or celery, each with its own client."""
+    allowed_brokers = ["postgres", "redis", "rabbitmq", "kafka", "celery"]
+    if not broker: raise Exception("invalid broker format: broker missing")
+    if broker not in allowed_brokers: raise Exception(f"invalid broker: {broker}. allowed: {allowed_brokers}")
+    if broker == "postgres":
         if not client_postgres: raise func_api_error(message="postgres client missing", status_code=500)
-        return await client_postgres.fetchval(QUEUE_POSTGRES_INSERT, channel, orjson.dumps(payload).decode())    # the notify wakes the channel's consumers when the insert commits
-    if queue == "celery":
+        return await client_postgres.fetchval(QUEUE_POSTGRES_INSERT, task, orjson.dumps(payload).decode())    # the notify wakes the task's consumers when the insert commits
+    if broker == "celery":
         if not client_celery_producer: raise func_api_error(message="celery producer not initialized", status_code=500)
-        return (await asyncio.to_thread(client_celery_producer.send_task, channel, kwargs=payload, queue=channel)).id
-    if queue == "rabbitmq":
+        return (await asyncio.to_thread(client_celery_producer.send_task, task, kwargs=payload, queue=task)).id
+    if broker == "rabbitmq":
         import aio_pika
         if not client_rabbitmq_producer: raise func_api_error(message="rabbitmq producer not initialized", status_code=500)
-        return await client_rabbitmq_producer.default_exchange.publish(aio_pika.Message(body=orjson.dumps(payload), delivery_mode=aio_pika.DeliveryMode.PERSISTENT), routing_key=channel)
-    if queue == "kafka":
+        return await client_rabbitmq_producer.default_exchange.publish(aio_pika.Message(body=orjson.dumps(payload), delivery_mode=aio_pika.DeliveryMode.PERSISTENT), routing_key=task)
+    if broker == "kafka":
         if not client_kafka_producer: raise func_api_error(message="kafka producer not initialized", status_code=500)
-        return await client_kafka_producer.send_and_wait(channel, orjson.dumps(payload))
-    if queue == "redis":
+        return await client_kafka_producer.send_and_wait(task, orjson.dumps(payload))
+    if broker == "redis":
         if not client_redis_producer: raise func_api_error(message="redis producer not initialized", status_code=500)
-        return await client_redis_producer.lpush(channel, orjson.dumps({"payload": payload, "attempt": 0}))
+        return await client_redis_producer.lpush(task, orjson.dumps({"payload": payload, "attempt": 0}))
     return None
 
 def func_queue_retry_wait_sec(*, attempt: int, retry_wait_sec: float) -> float:
@@ -61,58 +61,58 @@ async def func_queue_redis_lock_release(*, client: Any, key: str, token: str) ->
     """Delete the consumer lock only if this consumer still owns it (one atomic step)."""
     return bool(await client.eval(REDIS_LOCK_RELEASE, 1, key, token))
 
-async def func_queue_redis_recover(*, client: Any, channel: str) -> int:
-    """Put back on the queue the jobs a stopped consumer was running: a job stays in <channel>_processing until it is done. Oldest first."""
+async def func_queue_redis_recover(*, client: Any, task: str) -> int:
+    """Put back on the queue the jobs a stopped consumer was running: a job stays in <task>_processing until it is done. Oldest first."""
     moved = 0
-    while await client.lmove(f"{channel}_processing", channel, "LEFT", "RIGHT"): moved += 1
+    while await client.lmove(f"{task}_processing", task, "LEFT", "RIGHT"): moved += 1
     return moved
 
-async def func_queue_redis_job_finish(*, client: Any, channel: str, raw: bytes, error: Exception | None, retry_max: int, retry_wait_sec: float = 2) -> str:
-    """After a Redis job, in one transaction (a job is never in two lists): done → removed from <channel>_processing; failed → back on the queue with attempt + 1 after func_queue_retry_wait_sec (the job stays in <channel>_processing meanwhile), or to <channel>_failed once it has been retried retry_max times. Returns done, retry or failed."""
+async def func_queue_redis_job_finish(*, client: Any, task: str, raw: bytes, error: Exception | None, retry_max: int, retry_wait_sec: float = 2) -> str:
+    """After a Redis job, in one transaction (a job is never in two lists): done → removed from <task>_processing; failed → back on the queue with attempt + 1 after func_queue_retry_wait_sec (the job stays in <task>_processing meanwhile), or to <task>_failed once it has been retried retry_max times. Returns done, retry or failed."""
     try: job = orjson.loads(raw)
     except orjson.JSONDecodeError: job = {"payload": raw.decode("utf-8", "replace"), "attempt": retry_max}    # unreadable: straight to failed
     attempt = job.get("attempt", 0) + 1
     outcome = "done" if error is None else "retry" if attempt <= retry_max else "failed"
     if outcome == "retry": await asyncio.sleep(func_queue_retry_wait_sec(attempt=attempt, retry_wait_sec=retry_wait_sec))
     async with client.pipeline(transaction=True) as pipe:
-        pipe.lrem(f"{channel}_processing", 1, raw)
-        if outcome == "retry": pipe.lpush(channel, orjson.dumps({"payload": job.get("payload"), "attempt": attempt}))
-        if outcome == "failed": pipe.lpush(f"{channel}_failed", orjson.dumps({"payload": job.get("payload"), "attempt": attempt, "error": f"{type(error).__name__}: {error}", "failed_at": datetime.now(UTC).isoformat()}))
+        pipe.lrem(f"{task}_processing", 1, raw)
+        if outcome == "retry": pipe.lpush(task, orjson.dumps({"payload": job.get("payload"), "attempt": attempt}))
+        if outcome == "failed": pipe.lpush(f"{task}_failed", orjson.dumps({"payload": job.get("payload"), "attempt": attempt, "error": f"{type(error).__name__}: {error}", "failed_at": datetime.now(UTC).isoformat()}))
         await pipe.execute()
     return outcome
 
-async def func_queue_rabbitmq_job_finish(*, rabbitmq_channel: Any, channel: str, message: Any, error: Exception | None, retry_max: int, retry_wait_sec: float = 2) -> str:
-    """After a RabbitMQ job: done → acknowledged; failed → published again with x-attempt + 1 after func_queue_retry_wait_sec (unacknowledged meanwhile), or to <channel>_failed once retried retry_max times, then acknowledged. Returns done, retry or failed."""
+async def func_queue_rabbitmq_job_finish(*, rabbitmq_channel: Any, task: str, message: Any, error: Exception | None, retry_max: int, retry_wait_sec: float = 2) -> str:
+    """After a RabbitMQ job: done → acknowledged; failed → published again with x-attempt + 1 after func_queue_retry_wait_sec (unacknowledged meanwhile), or to <task>_failed once retried retry_max times, then acknowledged. Returns done, retry or failed."""
     import aio_pika
     attempt = int((message.headers or {}).get("x-attempt", 0)) + 1
     outcome = "done" if error is None else "retry" if attempt <= retry_max else "failed"
     if outcome == "retry": await asyncio.sleep(func_queue_retry_wait_sec(attempt=attempt, retry_wait_sec=retry_wait_sec))
     if outcome != "done":
         headers = {"x-attempt": attempt, **({"x-error": f"{type(error).__name__}: {error}"[:1000]} if outcome == "failed" else {})}
-        await rabbitmq_channel.default_exchange.publish(aio_pika.Message(body=message.body, headers=headers, delivery_mode=aio_pika.DeliveryMode.PERSISTENT), routing_key=channel if outcome == "retry" else f"{channel}_failed")
+        await rabbitmq_channel.default_exchange.publish(aio_pika.Message(body=message.body, headers=headers, delivery_mode=aio_pika.DeliveryMode.PERSISTENT), routing_key=task if outcome == "retry" else f"{task}_failed")
     await message.ack()    # after the republish: a crash in between runs the job again rather than losing it
     return outcome
 
-async def func_queue_kafka_job_finish(*, producer: Any, channel: str, message: Any, error: Exception | None, retry_max: int, retry_wait_sec: float = 2) -> str:
-    """After a Kafka job: failed → produced again with header x-attempt + 1 after func_queue_retry_wait_sec, or to topic <channel>_failed once retried retry_max times; the batch's offsets are committed after every job in it is finished. Returns done, retry or failed."""
+async def func_queue_kafka_job_finish(*, producer: Any, task: str, message: Any, error: Exception | None, retry_max: int, retry_wait_sec: float = 2) -> str:
+    """After a Kafka job: failed → produced again with header x-attempt + 1 after func_queue_retry_wait_sec, or to topic <task>_failed once retried retry_max times; the batch's offsets are committed after every job in it is finished. Returns done, retry or failed."""
     attempt = int(dict(message.headers or ()).get("x-attempt", b"0")) + 1
     outcome = "done" if error is None else "retry" if attempt <= retry_max else "failed"
     if outcome == "retry": await asyncio.sleep(func_queue_retry_wait_sec(attempt=attempt, retry_wait_sec=retry_wait_sec))
     if outcome != "done":
         headers = [("x-attempt", str(attempt).encode()), *([("x-error", f"{type(error).__name__}: {error}"[:1000].encode())] if outcome == "failed" else [])]
-        await producer.send_and_wait(channel if outcome == "retry" else f"{channel}_failed", message.value, headers=headers)
+        await producer.send_and_wait(task if outcome == "retry" else f"{task}_failed", message.value, headers=headers)
     return outcome
 
-def func_queue_celery_job_finish(*, app: Any, task: Any, channel: str, payload: dict, error: Exception, retry_max: int, retry_wait_sec: float = 2) -> str:
-    """After a failed Celery job: retried by Celery after func_queue_retry_wait_sec (task.retry raises), or sent to queue <channel>_failed once retried retry_max times. Returns failed."""
-    if task.request.retries < retry_max: raise task.retry(exc=error, countdown=func_queue_retry_wait_sec(attempt=task.request.retries + 1, retry_wait_sec=retry_wait_sec), max_retries=retry_max)
-    app.send_task(channel, kwargs=payload, queue=f"{channel}_failed", headers={"x-attempt": task.request.retries + 1, "x-error": f"{type(error).__name__}: {error}"[:1000]})
+def func_queue_celery_job_finish(*, app: Any, celery_task: Any, task: str, payload: dict, error: Exception, retry_max: int, retry_wait_sec: float = 2) -> str:
+    """After a failed Celery job: retried by Celery after func_queue_retry_wait_sec (celery_task.retry raises), or sent to queue <task>_failed once retried retry_max times. Returns failed."""
+    if celery_task.request.retries < retry_max: raise celery_task.retry(exc=error, countdown=func_queue_retry_wait_sec(attempt=celery_task.request.retries + 1, retry_wait_sec=retry_wait_sec), max_retries=retry_max)
+    app.send_task(task, kwargs=payload, queue=f"{task}_failed", headers={"x-attempt": celery_task.request.retries + 1, "x-error": f"{type(error).__name__}: {error}"[:1000]})
     return "failed"
 
-async def func_queue_postgres_job_take(*, client_postgres: Any, channel: str, run: callable, retry_max: int, retry_wait_sec: float = 2) -> str | None:
-    """Take channel's oldest due job and run it (run(payload) returns its error or None), holding the row's lock in one transaction until it is finished: done → deleted; failed → waiting again with attempt + 1 and run_at func_queue_retry_wait_sec later, or status 2 (failed) with its error once retried retry_max times. A consumer that stops mid-job rolls back, so the job is taken again. Returns done, retry or failed, or None when no job is due."""
+async def func_queue_postgres_job_take(*, client_postgres: Any, task: str, run: callable, retry_max: int, retry_wait_sec: float = 2) -> str | None:
+    """Take task's oldest due job and run it (run(payload) returns its error or None), holding the row's lock in one transaction until it is finished: done → deleted; failed → waiting again with attempt + 1 and run_at func_queue_retry_wait_sec later, or status 2 (failed) with its error once retried retry_max times. A consumer that stops mid-job rolls back, so the job is taken again. Returns done, retry or failed, or None when no job is due."""
     async with client_postgres.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow(QUEUE_POSTGRES_TAKE, channel)
+        row = await conn.fetchrow(QUEUE_POSTGRES_TAKE, task)
         if not row: return None
         error = await run(row["payload"])
         attempt = row["attempt"] + 1
@@ -122,20 +122,20 @@ async def func_queue_postgres_job_take(*, client_postgres: Any, channel: str, ru
         else: await conn.execute("UPDATE queue_job SET attempt = $2, status = 2, error = $3, updated_at = now() WHERE id = $1", row["id"], attempt, f"{type(error).__name__}: {error}"[:1000])
         return outcome
 
-def func_run_broker(*, queue: str, channel: str, broker_settings: dict, setup_callback: callable, execute_callback: callable, concurrency: int = 10, retry_max: int = 3, retry_wait_sec: float = 2, stop_wait_sec: int = 60):
-    if not channel: raise Exception("channel name required")
-    url_key = {"postgres": "config_postgres_url_master", "redis": "config_redis_url_queue", "rabbitmq": "config_rabbitmq_url", "kafka": "config_kafka_url", "celery": "config_celery_url"}.get(queue)
-    if not url_key: raise Exception(f"invalid queue: {queue}; use postgres, redis, rabbitmq, kafka or celery")
-    if not broker_settings.get(url_key): raise Exception(f"{queue} consumer needs {url_key}: set it in .env")
+def func_run_broker(*, broker: str, task: str, broker_settings: dict, setup_callback: callable, execute_callback: callable, concurrency: int = 10, retry_max: int = 3, retry_wait_sec: float = 2, stop_wait_sec: int = 60):
+    if not task: raise Exception("task name required")
+    url_key = {"postgres": "config_postgres_url_master", "redis": "config_redis_url_queue", "rabbitmq": "config_rabbitmq_url", "kafka": "config_kafka_url", "celery": "config_celery_url"}.get(broker)
+    if not url_key: raise Exception(f"invalid broker: {broker}; use postgres, redis, rabbitmq, kafka or celery")
+    if not broker_settings.get(url_key): raise Exception(f"{broker} consumer needs {url_key}: set it in .env")
     _run_counter = count(1)
-    if queue == "celery":
+    if broker == "celery":
         from celery import Celery
         app = Celery("atom", broker=broker_settings.get("config_celery_url"), backend=broker_settings.get("config_celery_url"))
         app.conf.update(worker_prefetch_multiplier=1, task_acks_late=True, task_reject_on_worker_lost=True)
         setup_data, worker_loop = None, None    # opened by the first job
-        def run_async(task, *args, **kwargs):
+        def run_async(celery_task, *args, **kwargs):
             n = next(_run_counter)
-            print(f"task started #{n}: {channel}", flush=True)
+            print(f"task started #{n}: {task}", flush=True)
             nonlocal worker_loop, setup_data
             payload = kwargs.get("payload", {}) if "payload" in kwargs else kwargs
             if not worker_loop:
@@ -144,15 +144,15 @@ def func_run_broker(*, queue: str, channel: str, broker_settings: dict, setup_ca
                 setup_data = worker_loop.run_until_complete(setup_callback())
             try:
                 worker_loop.run_until_complete(execute_callback(payload, *setup_data))
-                print(f"task completed #{n}: {channel}", flush=True)
+                print(f"task completed #{n}: {task}", flush=True)
                 return
             except Exception as e:
-                print(f"task failed #{n}: {channel} error: {str(e)}", flush=True)
-                func_queue_celery_job_finish(app=app, task=task, channel=channel, payload=payload, error=e, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
+                print(f"task failed #{n}: {task} error: {str(e)}", flush=True)
+                func_queue_celery_job_finish(app=app, celery_task=celery_task, task=task, payload=payload, error=e, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
                 raise
-        @app.task(name=channel, bind=True)
+        @app.task(name=task, bind=True)
         def celery_task(self, *args, **kwargs): return run_async(self, *args, **kwargs)
-        app.worker_main(argv=["worker", "--loglevel=info", "--pool=solo", "-Q", channel, "-n", f"celery_{channel}@%h"])    # solo: one process running the asyncio loop; the prefork pool fails every task on Python 3.14
+        app.worker_main(argv=["worker", "--loglevel=info", "--pool=solo", "-Q", task, "-n", f"celery_{task}@%h"])    # solo: one process running the asyncio loop; the prefork pool fails every task on Python 3.14
         return
     async def async_runner():
         setup_data = await setup_callback()
@@ -163,103 +163,103 @@ def func_run_broker(*, queue: str, channel: str, broker_settings: dict, setup_ca
             """Run one job; returns its error, or None when it succeeded."""
             try:
                 await execute_callback(payload_read(raw), *setup_data)
-                print(f"task completed #{n}: {channel}", flush=True)
+                print(f"task completed #{n}: {task}", flush=True)
                 return None
             except Exception as e:
-                print(f"task failed #{n}: {channel} error: {str(e)}", flush=True)
+                print(f"task failed #{n}: {task} error: {str(e)}", flush=True)
                 return e
         def job_start(coroutine):
-            task = asyncio.create_task(coroutine)
-            running.add(task)
-            task.add_done_callback(running.discard)
+            job_task = asyncio.create_task(coroutine)
+            running.add(job_task)
+            job_task.add_done_callback(running.discard)
         # SIGTERM (a deploy, a scale-down) or Ctrl+C: take no new job, let the running ones finish, then exit; a second signal exits at once
         stopping = asyncio.Event()
         def on_stop_signal():
             if stopping.is_set(): os._exit(1)
-            print(f"{queue} consumer stopping on {channel}: no new jobs, waiting up to {stop_wait_sec} s for {len(running)} running", flush=True)
+            print(f"{broker} consumer stopping on {task}: no new jobs, waiting up to {stop_wait_sec} s for {len(running)} running", flush=True)
             stopping.set()
         for stop_signal in (signal.SIGTERM, signal.SIGINT):
             with contextlib.suppress(NotImplementedError, RuntimeError): asyncio.get_running_loop().add_signal_handler(stop_signal, on_stop_signal)    # Windows has no loop signal handlers
         async def jobs_finish():
             if running: await asyncio.wait(set(running), timeout=stop_wait_sec)    # a job still running after that runs again on the next start
         try:
-            if queue == "postgres":
+            if broker == "postgres":
                 import asyncpg
                 url = broker_settings.get("config_postgres_url_master")
                 pool = await func_client_postgres(dsn=url, min_size=1, max_size=concurrency)    # one connection per running job: it holds the job's lock
                 listener = await asyncpg.connect(url)
                 wake = {"event": asyncio.Event()}
                 def on_notify(connection, pid, name, payload):
-                    if payload != channel: return
+                    if payload != task: return
                     event, wake["event"] = wake["event"], asyncio.Event()    # a fresh event per notify: a worker that looked before it never misses it
                     event.set()
                 await listener.add_listener(QUEUE_POSTGRES_NOTIFY, on_notify)
-                print(f"postgres consumer started on {channel}", flush=True)
+                print(f"postgres consumer started on {task}", flush=True)
                 async def postgres_run(raw):
                     n = next(_run_counter)
-                    print(f"task started #{n}: {channel}", flush=True)
+                    print(f"task started #{n}: {task}", flush=True)
                     return await run_job(n, raw, orjson.loads)
                 async def worker():
                     while not stopping.is_set():
                         event = wake["event"]
-                        if await func_queue_postgres_job_take(client_postgres=pool, channel=channel, run=postgres_run, retry_max=retry_max, retry_wait_sec=retry_wait_sec) is None:
+                        if await func_queue_postgres_job_take(client_postgres=pool, task=task, run=postgres_run, retry_max=retry_max, retry_wait_sec=retry_wait_sec) is None:
                             with contextlib.suppress(TimeoutError): await asyncio.wait_for(event.wait(), QUEUE_POSTGRES_POLL_SEC)    # a notify, or a retry's run_at coming due
                 try:
                     for _ in range(concurrency): job_start(worker())
                     await stopping.wait()
                     await jobs_finish()
-                    for task in list(running): task.cancel()    # still running after stop_wait_sec: rolled back, taken again on the next start
+                    for job_task in list(running): job_task.cancel()    # still running after stop_wait_sec: rolled back, taken again on the next start
                     await asyncio.gather(*running, return_exceptions=True)
                 finally:
                     await listener.close()
                     await pool.close()
-            elif queue == "redis":
+            elif broker == "redis":
                 import redis.asyncio as redis
                 client = redis.Redis.from_pool(redis.ConnectionPool.from_url(broker_settings.get("config_redis_url_queue"))) if broker_settings.get("config_redis_url_queue") else None
-                lock_key, lock_token = f"{channel}_consumer", secrets.token_hex(8)    # one Redis consumer per channel: a second one waits as a standby
+                lock_key, lock_token = f"{task}_consumer", secrets.token_hex(8)    # one Redis consumer per task: a second one waits as a standby
                 while not await client.set(lock_key, lock_token, nx=True, ex=60):
-                    print(f"redis consumer waiting: another consumer runs {channel}", flush=True)
+                    print(f"redis consumer waiting: another consumer runs {task}", flush=True)
                     await asyncio.sleep(10)
                 async def lock_keep():
                     while not stopping.is_set():
                         await asyncio.sleep(20)
                         if not await func_queue_redis_lock_keep(client=client, key=lock_key, token=lock_token, ttl_sec=60):    # this consumer was stalled for over 60 s and a standby took over: two must not run at once
-                            print(f"redis consumer lost {channel} to another consumer: no new jobs, finishing the {len(running)} running", flush=True)
+                            print(f"redis consumer lost {task} to another consumer: no new jobs, finishing the {len(running)} running", flush=True)
                             stopping.set()
                 keeper = asyncio.create_task(lock_keep())
-                recovered = await func_queue_redis_recover(client=client, channel=channel)
-                print(f"redis consumer started on {channel}" + (f", {recovered} unfinished jobs put back" if recovered else ""), flush=True)
+                recovered = await func_queue_redis_recover(client=client, task=task)
+                print(f"redis consumer started on {task}" + (f", {recovered} unfinished jobs put back" if recovered else ""), flush=True)
                 async def redis_job(n, raw):
                     try:
                         error = await run_job(n, raw, lambda r: orjson.loads(r)["payload"])
-                        await func_queue_redis_job_finish(client=client, channel=channel, raw=raw, error=error, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
+                        await func_queue_redis_job_finish(client=client, task=task, raw=raw, error=error, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
                     finally: semaphore.release()
                 try:
                     while not stopping.is_set():
                         await semaphore.acquire()    # take a job only when a worker is free, so waiting jobs stay in Redis, not in memory
-                        raw = None if stopping.is_set() else await client.blmove(channel, f"{channel}_processing", 1, src="RIGHT", dest="LEFT")    # 1 s, so a stop is noticed
+                        raw = None if stopping.is_set() else await client.blmove(task, f"{task}_processing", 1, src="RIGHT", dest="LEFT")    # 1 s, so a stop is noticed
                         if raw is None:
                             semaphore.release()
                             continue
                         n = next(_run_counter)
-                        print(f"task started #{n}: {channel}", flush=True)
+                        print(f"task started #{n}: {task}", flush=True)
                         job_start(redis_job(n, raw))
                     await jobs_finish()
                 finally:
                     keeper.cancel()
                     await func_queue_redis_lock_release(client=client, key=lock_key, token=lock_token)    # released: a restart takes over at once
                     await client.aclose()
-            elif queue == "rabbitmq":
+            elif broker == "rabbitmq":
                 import aio_pika
                 conn = await aio_pika.connect_robust(broker_settings.get("config_rabbitmq_url"))
                 ch = await conn.channel()
                 await ch.set_qos(prefetch_count=concurrency)    # RabbitMQ sends at most this many unacknowledged jobs
-                rq = await ch.declare_queue(channel, durable=True)
-                await ch.declare_queue(f"{channel}_failed", durable=True)
-                print(f"rabbitmq consumer started on {channel}", flush=True)
+                rq = await ch.declare_queue(task, durable=True)
+                await ch.declare_queue(f"{task}_failed", durable=True)
+                print(f"rabbitmq consumer started on {task}", flush=True)
                 async def _execute_rmq(n, m):
                     error = await run_job(n, m.body, orjson.loads)
-                    await func_queue_rabbitmq_job_finish(rabbitmq_channel=ch, channel=channel, message=m, error=error, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
+                    await func_queue_rabbitmq_job_finish(rabbitmq_channel=ch, task=task, message=m, error=error, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
                 try:
                     async with rq.iterator() as queue_iter:
                         async def iterator_close():
@@ -268,27 +268,27 @@ def func_run_broker(*, queue: str, channel: str, broker_settings: dict, setup_ca
                         closer = asyncio.create_task(iterator_close())
                         async for msg in queue_iter:
                             n = next(_run_counter)
-                            print(f"task started #{n}: {channel}", flush=True)
+                            print(f"task started #{n}: {task}", flush=True)
                             job_start(_execute_rmq(n, msg))
                         closer.cancel()
                     await jobs_finish()
                 finally:
                     await conn.close()
-            elif queue == "kafka":
+            elif broker == "kafka":
                 from aiokafka import AIOKafkaConsumer
                 from aiokafka import AIOKafkaProducer
                 url = broker_settings.get("config_kafka_url")
                 auth = {"security_protocol": "SASL_SSL", "sasl_mechanism": "PLAIN", "sasl_plain_username": broker_settings.get("config_kafka_username"), "sasl_plain_password": broker_settings.get("config_kafka_password")} if broker_settings.get("config_kafka_username") else {}
-                consumer = AIOKafkaConsumer(channel, bootstrap_servers=url, group_id="atom", enable_auto_commit=False, **auth)    # offsets move only after a batch is finished
+                consumer = AIOKafkaConsumer(task, bootstrap_servers=url, group_id="atom", enable_auto_commit=False, **auth)    # offsets move only after a batch is finished
                 producer = AIOKafkaProducer(bootstrap_servers=url, **auth)    # retries and failed jobs
                 await consumer.start()
                 await producer.start()
-                print(f"kafka consumer started on {channel}", flush=True)
+                print(f"kafka consumer started on {task}", flush=True)
                 async def kafka_job(msg):
                     n = next(_run_counter)
-                    print(f"task started #{n}: {channel}", flush=True)
+                    print(f"task started #{n}: {task}", flush=True)
                     error = await run_job(n, msg.value, orjson.loads)
-                    await func_queue_kafka_job_finish(producer=producer, channel=channel, message=msg, error=error, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
+                    await func_queue_kafka_job_finish(producer=producer, task=task, message=msg, error=error, retry_max=retry_max, retry_wait_sec=retry_wait_sec)
                 try:
                     while not stopping.is_set():    # a batch in progress always finishes and is committed first
                         batch = await consumer.getmany(timeout_ms=1000, max_records=concurrency)    # at most concurrency jobs at once
@@ -300,7 +300,7 @@ def func_run_broker(*, queue: str, channel: str, broker_settings: dict, setup_ca
                     await consumer.stop()
                     await producer.stop()
             else:
-                print(f"unknown queue: {queue}")
+                print(f"unknown broker: {broker}")
                 sys.exit(1)
         finally:
             if client_primary: await client_primary.close()
@@ -324,25 +324,25 @@ async def func_consumer_postgres(*, context: dict, connection: str) -> tuple:
     return context["client_postgres_dict"][connection], context["cache_postgres_schema_dict"][connection]
 
 async def func_consumer_object_create(*, payload: dict, context: dict) -> Any:
-    """Channel object_create: the rows POST /my/object-create?queue=... sent, written to the database the request used (payload connection)."""
+    """Task object_create: the rows POST /my/object-create?broker=... sent, written to the database the request used (payload connection)."""
     table, connection = payload.get("table"), payload.get("connection") or "master"
     client_postgres, cache_postgres_schema = await func_consumer_postgres(context=context, connection=connection)
     return await func_postgres_create(client_postgres=client_postgres, client_postgres_conn=None, client_password_hasher=context["client_password_hasher"], cache_postgres_schema=cache_postgres_schema, connection=connection, buffer_postgres=context["buffer_postgres_create"], buffer_rows_max=context["config_buffer_rows_max"], buffer_full_mode="reject", column_regex=((context.get("cache_column_regex") or {}).get(connection) or {}).get(table) or {}, buffer_limit=((context.get("config_postgres_table_rule") or {}).get(connection) or {}).get(table, {}).get("buffer_limit") or 100, mode="now", table=table, obj_list=payload.get("obj_list"))    # always now: rows buffered in the consumer would be lost if it stopped after the job counted as done
 
 async def func_consumer_object_update(*, payload: dict, context: dict) -> Any:
-    """Channel object_update: the rows PUT /my/object-update?queue=... sent, written to the database the request used (payload connection)."""
+    """Task object_update: the rows PUT /my/object-update?broker=... sent, written to the database the request used (payload connection)."""
     client_postgres, cache_postgres_schema = await func_consumer_postgres(context=context, connection=payload.get("connection") or "master")
     return await func_postgres_update(client_postgres=client_postgres, client_postgres_conn=None, client_password_hasher=context["client_password_hasher"], cache_postgres_schema=cache_postgres_schema, column_regex=((context.get("cache_column_regex") or {}).get(payload.get("connection") or "master") or {}).get(payload.get("table")) or {}, table=payload.get("table"), obj_list=payload.get("obj_list"), created_by_id=payload.get("created_by_id"), ownership_column=payload.get("ownership_column", "created_by_id"))
 
-def func_consumer_channels() -> dict:
-    """The only place a channel name maps to the function that handles its messages; producers send on these names."""
+def func_consumer_tasks() -> dict:
+    """The only place a task name maps to the function that handles its messages; producers send on these names."""
     return {"object_create": func_consumer_object_create, "object_update": func_consumer_object_update}
 
-def func_consumer_run(*, queue: str, channel: str, broker_settings: dict, postgres_url: str, config_buffer_rows_max: int, cache_column_regex: dict = None, config_postgres_table_rule: dict = None, config_queue_concurrency: int = 10, config_queue_retry_max: int = 3, config_queue_retry_wait_sec: float = 2, postgres_url_dict: dict = None):
-    """Runs one consumer process: listens on channel through queue and hands each message to that channel's function.
+def func_consumer_run(*, broker: str, task: str, broker_settings: dict, postgres_url: str, config_buffer_rows_max: int, cache_column_regex: dict = None, config_postgres_table_rule: dict = None, config_queue_concurrency: int = 10, config_queue_retry_max: int = 3, config_queue_retry_wait_sec: float = 2, postgres_url_dict: dict = None):
+    """Runs one consumer process: listens on task through broker and hands each message to that task's function.
     postgres_url_dict ({name: url}) is every database a job may name (its request's ?connection); by default every config_postgres_url_<name> in the environment the script loaded."""
-    handler = func_consumer_channels().get(channel)
-    if not handler: raise Exception(f"unknown channel: {channel}; use one of {', '.join(func_consumer_channels())}")
+    handler = func_consumer_tasks().get(task)
+    if not handler: raise Exception(f"unknown task: {task}; use one of {', '.join(func_consumer_tasks())}")
     if not postgres_url: raise Exception("consumer needs config_postgres_url_master: set it in .env")
     async def setup():
         client_postgres = await func_client_postgres(dsn=postgres_url, min_size=1, max_size=5)
@@ -350,4 +350,4 @@ def func_consumer_run(*, queue: str, channel: str, broker_settings: dict, postgr
         return client_postgres, context    # func_run_broker closes the first item on exit
     async def execute(payload, client_postgres, context):
         return await handler(payload=payload, context=context)
-    func_run_broker(queue=queue, channel=channel, broker_settings=broker_settings, setup_callback=setup, execute_callback=execute, concurrency=config_queue_concurrency, retry_max=config_queue_retry_max, retry_wait_sec=config_queue_retry_wait_sec)
+    func_run_broker(broker=broker, task=task, broker_settings=broker_settings, setup_callback=setup, execute_callback=execute, concurrency=config_queue_concurrency, retry_max=config_queue_retry_max, retry_wait_sec=config_queue_retry_wait_sec)

@@ -1,37 +1,37 @@
-"""Queue channels: the routes send on names func_consumer_channels knows, and each consumer script listens through its own broker."""
+"""Queue tasks: the routes send on names func_consumer_tasks knows, and each consumer script listens through its own broker."""
 import re
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock
 from unittest.mock import patch
 
-from function import func_consumer_channels
+from function import func_consumer_tasks
 from function import func_consumer_run
 from function import func_consumer_object_update
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-class QueueChannelTests(unittest.TestCase):
-    def test_every_channel_a_route_sends_on_has_a_consumer(self):
-        sent = set(re.findall(r'channel="(\w+)"', (ROOT / "router" / "my.py").read_text()))
+class QueueTaskTests(unittest.TestCase):
+    def test_every_task_a_route_sends_on_has_a_consumer(self):
+        sent = set(re.findall(r'task="(\w+)"', (ROOT / "router" / "my.py").read_text()))
         self.assertEqual(sent, {"object_create", "object_update"})
-        self.assertEqual(sorted(sent - set(func_consumer_channels())), [])
+        self.assertEqual(sorted(sent - set(func_consumer_tasks())), [])
 
-    def test_channel_names_are_plain(self):
-        """A channel name says what the job does, <feature>_<verb>, with no prefix: object_create, webhook_deliver."""
-        self.assertEqual([name for name in func_consumer_channels() if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name.startswith("channel_")], [])
+    def test_task_names_are_plain(self):
+        """A task name says what the job does, <feature>_<verb>, with no prefix: object_create, webhook_deliver."""
+        self.assertEqual([name for name in func_consumer_tasks() if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name.startswith("channel_")], [])
 
-    def test_unknown_channel_stops_before_connecting(self):
-        with patch("function.queues.func_run_broker") as run_broker, self.assertRaisesRegex(Exception, "unknown channel: func_postgres_create"):
-            func_consumer_run(queue="redis", channel="func_postgres_create", broker_settings={}, postgres_url="postgresql://x", config_buffer_rows_max=1)
+    def test_unknown_task_stops_before_connecting(self):
+        with patch("function.queues.func_run_broker") as run_broker, self.assertRaisesRegex(Exception, "unknown task: func_postgres_create"):
+            func_consumer_run(broker="redis", task="func_postgres_create", broker_settings={}, postgres_url="postgresql://x", config_buffer_rows_max=1)
         run_broker.assert_not_called()
 
     def test_each_broker_script_runs_its_own_broker(self):
-        for queue in ("redis", "rabbitmq", "kafka", "celery"):
-            text = (ROOT / "script" / f"consumer_{queue}.py").read_text()
-            with self.subTest(queue=queue):
-                self.assertIn(f'queue="{queue}"', text)
+        for broker in ("redis", "rabbitmq", "kafka", "celery"):
+            text = (ROOT / "script" / f"consumer_{broker}.py").read_text()
+            with self.subTest(broker=broker):
+                self.assertIn(f'broker="{broker}"', text)
                 self.assertEqual(re.findall(r'os\.getenv\("(config_(?:redis|rabbitmq|kafka|celery)_\w+)"\)', text), re.findall(r'"(config_\w+)": ', text), "reads only the broker keys it passes")
 
 
@@ -49,7 +49,7 @@ class QueueValueTests(unittest.TestCase):
     def test_postgres_is_not_a_queue_value_on_the_object_routes(self):
         """A single create or update queued on Postgres only adds writes: ?queue= takes the brokers, the Postgres queue is for a project's own jobs."""
         import config
-        self.assertNotIn("postgres", config.config_queue_services)
+        self.assertNotIn("postgres", config.config_queue_brokers)
 
 
 if __name__ == "__main__":

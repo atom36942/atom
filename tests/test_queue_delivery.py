@@ -1,4 +1,4 @@
-"""Queue jobs are done at least once on every broker: a job counts as done only after its function returns, a failed job is retried up to retry_max times and then kept (Postgres: status 2 in queue_job; brokers: <channel>_failed), and a consumer that is killed mid-job loses nothing. Real Postgres (ATOM_TEST_POSTGRES_URL, a throwaway database), Redis (ATOM_TEST_REDIS_URL) and RabbitMQ (ATOM_TEST_RABBITMQ_URL), each consumer in its own process; Kafka and Celery with fakes."""
+"""Queue jobs are done at least once on every broker: a job counts as done only after its function returns, a failed job is retried up to retry_max times and then kept (Postgres: status 2 in queue_job; brokers: <task>_failed), and a consumer that is killed mid-job loses nothing. Real Postgres (ATOM_TEST_POSTGRES_URL, a throwaway database), Redis (ATOM_TEST_REDIS_URL) and RabbitMQ (ATOM_TEST_RABBITMQ_URL), each consumer in its own process; Kafka and Celery with fakes."""
 import asyncio
 import os
 import secrets
@@ -36,14 +36,14 @@ CONSUMER = """
 import asyncio, os, sys
 from pathlib import Path
 from function.queues import func_run_broker
-queue, channel, url_key, url, done_file = sys.argv[1:6]
+queue, task, url_key, url, done_file = sys.argv[1:6]
 async def setup(): return (None,)
 async def execute(payload, client):
     with open(done_file + ".started", "a") as file: file.write(payload["job"] + "\\n")
     if payload["job"] == "fail": raise ValueError("job failed on purpose")
     while payload["job"] == "slow" and not Path(os.environ["SLOW_GO"]).exists(): await asyncio.sleep(0.1)
     with open(done_file, "a") as file: file.write(payload["job"] + "\\n")
-func_run_broker(queue=queue, channel=channel, broker_settings={url_key: url}, setup_callback=setup, execute_callback=execute, concurrency=2, retry_max=1, retry_wait_sec=0.1)
+func_run_broker(broker=queue, task=task, broker_settings={url_key: url}, setup_callback=setup, execute_callback=execute, concurrency=2, retry_max=1, retry_wait_sec=0.1)
 """
 
 
@@ -57,11 +57,11 @@ def wait_until(check, message):
 
 class ConsumerProcess:
     """Starts and kills a consumer for one test; done jobs are written one per line to a file under tmp/."""
-    def __init__(self, test, *, queue, channel, url_key, url):
+    def __init__(self, test, *, broker, task, url_key, url):
         folder = ROOT / "tmp" / "test_queue_delivery"
         folder.mkdir(parents=True, exist_ok=True)
-        self.done_file, self.slow_go = folder / f"{channel}.done", folder / f"{channel}.go"
-        self.args = [sys.executable, "-c", CONSUMER, queue, channel, url_key, url, str(self.done_file)]
+        self.done_file, self.slow_go = folder / f"{task}.done", folder / f"{task}.go"
+        self.args = [sys.executable, "-c", CONSUMER, broker, task, url_key, url, str(self.done_file)]
         self.process = None
         test.addCleanup(self.cleanup)
 
@@ -116,7 +116,7 @@ class PostgresDeliveryTests(unittest.TestCase):
     def push(self, *jobs):
         async def run():
             pool = await asyncpg_pool(self.url)
-            try: return [await func_producer(queue="postgres", client_celery_producer=None, client_kafka_producer=None, client_rabbitmq_producer=None, client_redis_producer=None, client_postgres=pool, channel=self.channel, payload={"job": job}) for job in jobs]
+            try: return [await func_producer(broker="postgres", client_celery_producer=None, client_kafka_producer=None, client_rabbitmq_producer=None, client_redis_producer=None, client_postgres=pool, task=self.channel, payload={"job": job}) for job in jobs]
             finally: await pool.close()
         return asyncio.run(run())
 
@@ -124,7 +124,7 @@ class PostgresDeliveryTests(unittest.TestCase):
         return self.sql("SELECT payload, status, attempt, error FROM queue_job WHERE task = $1 ORDER BY id", self.channel)
 
     def consumer(self):
-        return ConsumerProcess(self, queue="postgres", channel=self.channel, url_key="config_postgres_url_master", url=self.url)
+        return ConsumerProcess(self, broker="postgres", task=self.channel, url_key="config_postgres_url_master", url=self.url)
 
     def test_the_producer_returns_the_new_job_id(self):
         ids = self.push("a", "b")
@@ -197,7 +197,7 @@ class RedisDeliveryTests(unittest.TestCase):
         return [orjson.loads(item) for item in self.redis.lrange(f"{self.channel}_failed", 0, -1)]
 
     def test_retry_then_failed_queue_and_a_killed_consumer_loses_nothing(self):
-        consumer = ConsumerProcess(self, queue="redis", channel=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
+        consumer = ConsumerProcess(self, broker="redis", task=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
         self.push("ok", "fail", "slow")
         consumer.start()
         wait_until(lambda: consumer.done() == ["ok"] and len(self.failed()) == 1 and self.redis.llen(f"{self.channel}_processing") == 1, "ok done, fail in _failed, slow running")
@@ -213,7 +213,7 @@ class RedisDeliveryTests(unittest.TestCase):
         wait_until(lambda: (self.redis.llen(self.channel), self.redis.llen(f"{self.channel}_processing")) == (0, 0), "both lists empty: a job counts as done before the consumer removes it from _processing")
 
     def test_sigterm_finishes_the_running_job_then_exits_and_frees_the_channel(self):
-        consumer = ConsumerProcess(self, queue="redis", channel=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
+        consumer = ConsumerProcess(self, broker="redis", task=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
         consumer.start()
         self.push("slow")
         wait_until(lambda: consumer.started() == ["slow"], "the slow job is running")
@@ -227,8 +227,8 @@ class RedisDeliveryTests(unittest.TestCase):
         self.assertEqual((self.redis.llen(self.channel), self.redis.llen(f"{self.channel}_processing"), self.redis.exists(f"{self.channel}_consumer")), (1, 0, 0), "the new job waits in Redis and the channel is free for a restart")
 
     def test_a_second_consumer_waits_while_one_runs(self):
-        first = ConsumerProcess(self, queue="redis", channel=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
-        second = ConsumerProcess(self, queue="redis", channel=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
+        first = ConsumerProcess(self, broker="redis", task=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
+        second = ConsumerProcess(self, broker="redis", task=self.channel, url_key="config_redis_url_queue", url=REDIS_URL)
         first.start()
         wait_until(lambda: self.redis.exists(f"{self.channel}_consumer"), "the first consumer holds the channel")
         second.start()
@@ -244,9 +244,9 @@ class RedisDeliveryTests(unittest.TestCase):
             try:
                 processing = f"{self.channel}_processing"
                 for job in (b'{"payload":{"job":1},"attempt":0}', b'{"payload":{"job":2},"attempt":0}', b"not json"): await client.lpush(processing, job)
-                outcomes = [await func_queue_redis_job_finish(client=client, channel=self.channel, raw=b'{"payload":{"job":1},"attempt":0}', error=None, retry_max=3),
-                            await func_queue_redis_job_finish(client=client, channel=self.channel, raw=b"not json", error=ValueError("bad"), retry_max=3)]
-                recovered = await func_queue_redis_recover(client=client, channel=self.channel)
+                outcomes = [await func_queue_redis_job_finish(client=client, task=self.channel, raw=b'{"payload":{"job":1},"attempt":0}', error=None, retry_max=3),
+                            await func_queue_redis_job_finish(client=client, task=self.channel, raw=b"not json", error=ValueError("bad"), retry_max=3)]
+                recovered = await func_queue_redis_recover(client=client, task=self.channel)
                 return outcomes, recovered, await client.lrange(self.channel, 0, -1), await client.llen(f"{self.channel}_failed")
             finally: await client.aclose()
         outcomes, recovered, queued, failed = asyncio.run(run())
@@ -280,7 +280,7 @@ class RedisDeliveryTests(unittest.TestCase):
             try:
                 await client.lpush(f"{self.channel}_processing", raw)
                 with patch("function.queues.asyncio.sleep", new=AsyncMock()) as sleep:
-                    outcome = await func_queue_redis_job_finish(client=client, channel=self.channel, raw=raw, error=ValueError("db down"), retry_max=3, retry_wait_sec=2)
+                    outcome = await func_queue_redis_job_finish(client=client, task=self.channel, raw=raw, error=ValueError("db down"), retry_max=3, retry_wait_sec=2)
                 return outcome, sleep.await_args.args[0], await client.lrange(self.channel, 0, -1)
             finally: await client.aclose()
         outcome, waited, queued = asyncio.run(run())
@@ -320,7 +320,7 @@ class RabbitmqDeliveryTests(unittest.TestCase):
         for name in (self.channel, f"{self.channel}_failed"): await channel.queue_delete(name)
 
     def test_retry_then_failed_queue_and_a_killed_consumer_loses_nothing(self):
-        consumer = ConsumerProcess(self, queue="rabbitmq", channel=self.channel, url_key="config_rabbitmq_url", url=RABBITMQ_URL)
+        consumer = ConsumerProcess(self, broker="rabbitmq", task=self.channel, url_key="config_rabbitmq_url", url=RABBITMQ_URL)
         self.rabbitmq(self.publish, "ok", "fail", "slow")
         consumer.start()
         wait_until(lambda: consumer.done() == ["ok"] and self.rabbitmq(self.counts)[1] == 1, "ok done, fail in _failed")
@@ -334,7 +334,7 @@ class RabbitmqDeliveryTests(unittest.TestCase):
         self.assertEqual(self.rabbitmq(self.counts), [0, 0])
 
     def test_sigterm_finishes_the_running_job_then_exits(self):
-        consumer = ConsumerProcess(self, queue="rabbitmq", channel=self.channel, url_key="config_rabbitmq_url", url=RABBITMQ_URL)
+        consumer = ConsumerProcess(self, broker="rabbitmq", task=self.channel, url_key="config_rabbitmq_url", url=RABBITMQ_URL)
         self.rabbitmq(self.publish, "slow")
         consumer.start()
         wait_until(lambda: consumer.started() == ["slow"], "the slow job is running")
@@ -359,7 +359,7 @@ class CeleryWorkerTests(unittest.TestCase):
         channel = f"atom_test_{secrets.token_hex(4)}"
         self.addCleanup(client.close)
         self.addCleanup(lambda: [client.delete(key) for key in client.scan_iter(f"*{channel}*")])
-        consumer = ConsumerProcess(self, queue="celery", channel=channel, url_key="config_celery_url", url=REDIS_URL)
+        consumer = ConsumerProcess(self, broker="celery", task=channel, url_key="config_celery_url", url=REDIS_URL)
         consumer.start()
         app = Celery("atom", broker=REDIS_URL)
         for job in ("ok", "fail"): app.send_task(channel, kwargs={"job": job}, queue=channel)
@@ -382,7 +382,7 @@ class KafkaDeliveryTests(unittest.TestCase):
             events.append(payload["job"])
             if payload["job"] == "fail": raise ValueError("job failed on purpose")
         with patch.dict(sys.modules, {"aiokafka": fake}), self.assertRaises(SystemExit):
-            func_run_broker(queue="kafka", channel="jobs", broker_settings={"config_kafka_url": "kafka:9092"}, setup_callback=setup, execute_callback=execute, retry_max=1, retry_wait_sec=0)
+            func_run_broker(broker="kafka", task="jobs", broker_settings={"config_kafka_url": "kafka:9092"}, setup_callback=setup, execute_callback=execute, retry_max=1, retry_wait_sec=0)
         self.assertEqual(fake.AIOKafkaConsumer.call_args.kwargs["enable_auto_commit"], False)
         self.assertEqual(events[-1], "commit", "committed last, once")
         self.assertEqual(events.count("commit"), 1)
@@ -393,7 +393,7 @@ class KafkaDeliveryTests(unittest.TestCase):
 
     def test_finish_done_sends_nothing(self):
         producer = MagicMock(send_and_wait=AsyncMock())
-        outcome = asyncio.run(func_queue_kafka_job_finish(producer=producer, channel="jobs", message=SimpleNamespace(value=b"{}", headers=()), error=None, retry_max=3))
+        outcome = asyncio.run(func_queue_kafka_job_finish(producer=producer, task="jobs", message=SimpleNamespace(value=b"{}", headers=()), error=None, retry_max=3))
         self.assertEqual(outcome, "done")
         producer.send_and_wait.assert_not_awaited()
 
@@ -406,14 +406,14 @@ class CeleryDeliveryTests(unittest.TestCase):
     def test_a_failed_job_is_retried_with_backoff(self):
         app = MagicMock()
         task, retry = self.task(retries=1)
-        with self.assertRaises(retry): func_queue_celery_job_finish(app=app, task=task, channel="jobs", payload={"job": 1}, error=ValueError("x"), retry_max=3)
+        with self.assertRaises(retry): func_queue_celery_job_finish(app=app, celery_task=task, task="jobs", payload={"job": 1}, error=ValueError("x"), retry_max=3)
         self.assertEqual(task.retry.call_args.kwargs["countdown"], 4, "second retry: 2 s, then doubled")
         app.send_task.assert_not_called()
 
     def test_after_the_last_retry_it_goes_to_the_failed_queue(self):
         app = MagicMock()
         task, _ = self.task(retries=3)
-        self.assertEqual(func_queue_celery_job_finish(app=app, task=task, channel="jobs", payload={"job": 1}, error=ValueError("x"), retry_max=3), "failed")
+        self.assertEqual(func_queue_celery_job_finish(app=app, celery_task=task, task="jobs", payload={"job": 1}, error=ValueError("x"), retry_max=3), "failed")
         self.assertEqual(app.send_task.call_args.kwargs["queue"], "jobs_failed")
         self.assertEqual(app.send_task.call_args.kwargs["kwargs"], {"job": 1})
         self.assertEqual(app.send_task.call_args.kwargs["headers"], {"x-attempt": 4, "x-error": "ValueError: x"})

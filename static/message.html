@@ -29,7 +29,7 @@
 </script>
 <!-- ==== end atom page: theme ==== -->
 <style>
-/* reference client for /my/message-socket; Atom's one page theme (the same palette as Admin, Monitor and API) */
+/* Atom's messaging page: the inbox on the left, the conversation on the right (/my/message-*, /private/user-read); Atom's one page theme (the same palette as Admin, Monitor and API) */
 /* ==== atom page: look ==== */
 /* Identical in every Atom page (docs/frontend.md, Reference code); a page's own styles come after this block and only add layout. A test checks the copies match. */
 :root{--bg:#0b0d10;--card:#0f1114;--panel:#1a1d23;--field:#14171c;--line:rgba(var(--hl),.08);--line-strong:rgba(var(--hl),.14);--text:#e6eef3;--muted:#9aa0a6;--primary:#38a169;--accent:#4299e1;--brand:#2b6cb0;--brand-soft:#c3dafe;--brand-ink:#90cdf4;--hl:255,255,255;--warn:#ed8936;--danger:#f87171;--font:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"SF Mono",Menlo,Consolas,monospace;--fs:13px;--fs-small:12px;--fs-title:15px;--radius:8px;--control-h:34px;--cell-y:8px;color-scheme:dark;--dlg-head-bg:var(--panel);--dlg-head-ink:var(--text);--dlg-head-sub:var(--muted);--dlg-head-line:var(--line-strong)}
@@ -75,12 +75,16 @@ dialog.dlg:has(.kv-group){max-height:min(640px,calc(100vh - 32px))}    /* My pro
 dialog.dlg input,dialog.dlg select{width:100%;height:var(--control-h);margin:0;padding:0 12px;font-family:var(--font);font-size:var(--fs);color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:var(--radius);box-shadow:none}
 dialog.dlg input:focus,dialog.dlg select:focus{outline:none;border-color:var(--accent)}
 dialog.dlg input:disabled{color:var(--muted);background:rgba(var(--hl),.02)}
-/* the × in every editable text field of a dialog (inputClears): on the right, only while the field has text; the text colour, so dark on light and light on dark */
+/* the × in every editable text field (inputClears): on the right, only while the field has text; the text colour, so dark on light and light on dark */
 .input-clear-wrap{position:relative;display:flex;width:100%;min-width:0}    /* the field's own width: the wrap takes it, the field fills it (flex: no line gap under it) */
 .input-clear-wrap:has(>.kv-input){max-width:260px}
-dialog.dlg .input-clear-wrap>input{flex:1 1 auto;width:100%;max-width:none;padding-right:36px}
+.input-clear-wrap>input{flex:1 1 auto;width:100%;min-width:0;padding-right:34px}
+dialog.dlg .input-clear-wrap>input{max-width:none;padding-right:36px}
+input[type="search"]::-webkit-search-cancel-button{display:none}
+.pw-wrap .input-clear{right:34px}.pw-wrap .input-clear-wrap>input,dialog.dlg .pw-wrap .input-clear-wrap>input{padding-right:64px}    /* a password field: the × left of the eye */    /* the browser's own ×: this page's × replaces it */
 button.input-clear{position:absolute;top:50%;right:6px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text);opacity:.75;cursor:pointer}
 button.input-clear:hover{opacity:1;background:rgba(var(--hl),.1)}
+button.input-clear.search,button.input-clear.search:hover:not(:disabled){color:var(--danger);opacity:1;background:none}    /* a search box's ×: red in both themes, no fill on hover */
 button.input-clear[hidden]{display:none}
 button.input-clear svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 dialog.dlg .pw-wrap input{padding-right:40px}
@@ -101,7 +105,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .field-help{margin:0;color:var(--muted);font-size:var(--fs-small)}
 .pw-wrap{position:relative;display:flex}
 .pw-wrap input{flex:1;padding-right:40px}
-.pw-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.pw-eye{position:absolute;right:2px;z-index:1;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .pw-eye:hover:not(:disabled){background:none;color:var(--text)}
 .pw-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .kv-btn{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -129,6 +133,14 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .kv-group-head>.kv-group{margin:0;color:var(--text);font-size:var(--fs);font-weight:600}
 .kv-section>.kv{border:0;border-radius:0;background:transparent}    /* a group's caption right over its card; the dialog's gap separates the groups */    /* a small caption over a group of rows (My profile: Account, Access, Profile) */
 .kv-group:first-child{margin-top:0}
+/* My profile's tabs, in the dialog's header: the title on the left as in every dialog, Account and Profile small and centred on the title's line, the chosen one underlined; one pane shows at a time */
+.dlg-head{position:relative}
+.dlg-head>.pf-tabs{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:2px}    /* on the title's line, in the header's middle */
+.pf-tabs button{height:30px;padding:0 9px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--dlg-head-sub);font-size:12px;font-weight:600;letter-spacing:.01em}
+.pf-tabs button[aria-selected="true"]{color:var(--dlg-head-ink);border-bottom-color:var(--dlg-head-ink)}
+.pf-tabs button:hover:not(:disabled){background:none;color:var(--dlg-head-ink)}
+.pf-pane{display:grid;gap:14px}
+.pf-pane[hidden]{display:none}
 .sync-progress{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .sync-fill{height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .3s ease}
 .sync-status{margin:0;color:var(--muted)}
@@ -165,9 +177,8 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-intro h1{margin:16px 0;font-family:Georgia,"Times New Roman",serif;font-size:38px;font-weight:600;line-height:1.15}
 .login-intro>p{margin:0 0 28px;color:var(--muted);font-size:15px;max-width:520px}
 .login-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.login-feature{display:flex;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.login-feature{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 .login-feature strong{display:block;font-size:14px;font-weight:600}
-.login-feature p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .feature-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:rgba(43,108,176,.18);color:var(--brand-ink)}
 .feature-icon svg,.login-input>svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .login-card{border:1px solid var(--line-strong);border-radius:12px;background:var(--card);box-shadow:0 20px 50px rgba(0,0,0,.45);overflow:hidden}
@@ -175,13 +186,18 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-body{display:grid;gap:16px;padding:20px 26px 26px}
 .login-body .field{grid-template-columns:none;padding:0;border:0}
 .login-input{position:relative;display:flex;align-items:center}
-.login-input>svg{position:absolute;left:11px;color:var(--muted);pointer-events:none}
+.login-input>svg{position:absolute;left:11px;z-index:1;color:var(--muted);pointer-events:none}    /* above the field's × wrap */
 .login-input input{width:100%;padding-left:36px}
 .login-input.pw-wrap input{padding-right:40px}
 .login-btn{width:100%;height:45px;margin-top:6px;border-radius:var(--radius);font-size:14px;border:none;background:var(--brand);color:#fff;font-weight:600}
 .login-card input{height:45px;border-radius:var(--radius);font-size:14px}    /* the apps' login card: 45px fields and button with the 8px corners, 14px text; label 8px over its field, 16px between fields, 22px to the button */
 .login-card .field{gap:8px}
 .login-card .field label{font-size:13px}
+/* the login fields: the label sits inside the field and moves up, small, once the field has focus or text (so it never disappears) */
+.login-card .login-input>label{position:absolute;left:36px;top:50%;z-index:1;transform:translateY(-50%);font-size:14px;font-weight:400;color:var(--muted);pointer-events:none;transition:top .15s,font-size .15s}
+.login-card .login-input:has(input:focus,input:not(:placeholder-shown))>label{top:13px;font-size:11px;font-weight:600}
+.login-card .login-input input{height:50px;padding-top:16px}
+.login-card .login-input input::placeholder{color:transparent}
 .login-card .dlg-head{padding:16px 20px}
 .login-card .dlg-head h3{font-size:17px}
 .login-btn:hover:not(:disabled){background:#2c5282;border:none}
@@ -189,36 +205,77 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 /* Settings: one row per setting, each a choice of a few options (Theme: Dark, Light, System; Density: Comfortable, Compact) */
 .setting-row{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px}
 .setting-row strong{display:block;font-weight:600}
-.setting-row p{margin:2px 0 0;color:var(--muted);font-size:var(--fs-small)}
 .choices{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:4px;padding:4px;border-radius:var(--radius);background:var(--panel)}
 dialog.dlg .choices button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-weight:600}
 dialog.dlg .choices button:hover:not(:disabled){background:transparent;color:var(--text);border-color:transparent}
 dialog.dlg .choices button[aria-checked="true"]{background:var(--card);border-color:var(--line-strong);color:var(--brand-ink)}
 .choices svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* ==== end atom page: look ==== */
-:root{--mine:#1f3a2b;--theirs:#1f2933;--error:#f87171}
-body{height:100vh;display:flex;justify-content:center}
-main{width:100%;max-width:720px;height:100vh;display:flex;flex-direction:column;padding:16px;gap:12px}
+:root{--mine:rgba(56,161,105,.14);--mine-line:rgba(56,161,105,.3)}
+body{height:100vh;height:100dvh;display:flex;justify-content:center;overflow:hidden}
+main{width:100%;max-width:1200px;height:100%;display:flex;flex-direction:column;padding:16px 24px;gap:14px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:34px}
 h1{margin:0;font-size:18px;font-weight:600}
-#messageState{align-self:center;font-size:12px;color:var(--muted)}
-#messageState.on{color:var(--primary)}
-#messageState.on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--primary);margin-right:6px}
-.actions{display:flex;align-items:center;gap:8px}
-.bar{display:flex;gap:8px;flex-wrap:wrap}
-.grow{flex:1 1 180px}
-#peer{flex:0 0 130px}
-#log{flex:1;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
-.msg{max-width:78%;padding:8px 12px;border-radius:12px;white-space:pre-wrap;word-wrap:break-word;font-size:14px}
-.msg time{display:block;font-size:11px;color:var(--muted);margin-top:2px}
-.mine{align-self:flex-end;background:var(--mine);border-bottom-right-radius:4px}
-.theirs{align-self:flex-start;background:var(--theirs);border-bottom-left-radius:4px}
-.note{align-self:center;font-size:12px;color:var(--muted);text-align:center}
-.note.error{color:var(--error)}
-#send{display:flex;gap:8px}
-#chatView{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
-#text{flex:1;resize:none;height:44px;min-height:44px;font-family:var(--font);font-size:14px}
-.atom-ver{margin-left:6px;font-size:11px;font-weight:400;letter-spacing:0;color:var(--muted);opacity:.7;vertical-align:middle}
+.atom-ver{display:block;margin-top:2px;font-size:11px;font-weight:400;line-height:1.4;letter-spacing:0;color:var(--muted);opacity:.7}    /* the version, under the page name */
+/* the inbox on the left, the open conversation on the right; one at a time on a phone */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:320px minmax(0,1fr);gap:14px}
+.card{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.card-head{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line)}
+.card-head h2{flex:1;margin:0;font-size:var(--fs-title);font-weight:600}
+.icon-btn{flex:none;display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+.icon-btn:hover:not(:disabled){border-color:transparent;background:rgba(var(--hl),.06);color:var(--text)}
+.icon-btn.danger-icon:hover:not(:disabled){background:rgba(248,113,113,.1);color:var(--danger)}
+.icon-btn svg,.msg-del svg,.blank svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.people{flex:1;overflow-y:auto;padding:6px}
+.person{display:flex;align-items:center;gap:10px;width:100%;height:auto;min-height:54px;padding:8px 10px;border:1px solid transparent;border-radius:var(--radius);background:none;font-weight:400;text-align:left}
+.person:hover:not(:disabled){border-color:transparent;background:rgba(var(--hl),.04)}
+.person[aria-current="true"],.person[aria-current="true"]:hover:not(:disabled){border-color:rgba(66,153,225,.3);background:rgba(66,153,225,.1)}
+.pic{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:rgba(43,108,176,.22);color:var(--brand-ink);font-size:12px;font-weight:700}
+.who{flex:1;display:grid;min-width:0;line-height:1.35}
+.who strong,.who span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.who strong{font-size:var(--fs);font-weight:600}
+.who span{color:var(--muted);font-size:var(--fs-small)}
+.person.unread .who span{color:var(--text)}
+.side{flex:none;display:grid;justify-items:end;gap:5px;color:var(--muted);font-size:11px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+/* New message: a fixed height, the search over the user list, which scrolls inside */
+#usersDialog{height:min(560px,calc(100vh - 32px))}
+#usersDialog .dlg-body{flex:1;min-height:0;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+#userList{margin:0 -12px;padding:0 6px}
+.more{display:block;width:calc(100% - 12px);margin:8px 6px}
+.empty{padding:28px 12px;color:var(--muted);font-size:var(--fs-small);text-align:center}
+.empty.error{color:var(--danger)}
+.pill{flex:none;display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;background:rgba(var(--hl),.06);color:var(--muted);font-size:11px;font-weight:600}
+.pill.on{background:rgba(56,161,105,.14);color:var(--primary)}
+.pill.on::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.blank{flex:1;display:grid;place-items:center;color:var(--muted)}
+.blank svg{width:56px;height:56px;stroke-width:1.4;opacity:.3}
+#log{flex:1;display:flex;flex-direction:column;gap:6px;overflow-y:auto;padding:16px 48px}
+.msg{position:relative;max-width:min(78%,560px);padding:8px 12px;border:1px solid var(--line);border-radius:12px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg time{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.mine{align-self:flex-end;border-color:var(--mine-line);border-bottom-right-radius:4px;background:var(--mine)}
+.theirs{align-self:flex-start;border-bottom-left-radius:4px;background:var(--panel)}
+.msg-del{position:absolute;top:50%;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;background:none;color:var(--muted);opacity:0;transform:translateY(-50%)}
+.mine .msg-del{right:calc(100% + 6px)}
+.theirs .msg-del{left:calc(100% + 6px)}
+.msg:hover .msg-del,.msg-del:focus-visible{opacity:1}
+.msg-del:hover:not(:disabled){background:rgba(248,113,113,.1);color:var(--danger)}
+@media (hover:none){.msg-del{opacity:.6}}
+.day{align-self:center;margin:10px 0 4px;color:var(--muted);font-size:11px;font-weight:600}
+.note{align-self:center;margin:auto 0;color:var(--muted);font-size:var(--fs-small)}
+.older{align-self:center}
+#send{display:flex;align-items:flex-end;gap:8px;padding:12px;border-top:1px solid var(--line)}
+#text{flex:1;height:40px;min-height:40px;max-height:140px;padding:9px 12px;resize:none;font-family:var(--font);font-size:14px}
+#send button{height:40px}
+.quote{margin:0;padding:8px 12px;max-height:160px;overflow:auto;border-left:3px solid var(--line-strong);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.back{display:none}
+@media (max-width:760px){
+  main{padding:12px 16px;gap:12px}
+  .app{grid-template-columns:minmax(0,1fr)}
+  .app.chatting #inboxCard,.app:not(.chatting) #chatCard{display:none}
+  .back{display:inline-grid;margin-left:-6px}
+  #log{padding:12px 40px}
+}
 </style>
 </head>
 <body>
@@ -226,29 +283,42 @@ h1{margin:0;font-size:18px;font-weight:600}
   <header class="top" id="top">
     <h1>Message<span class="atom-ver"></span></h1>
     <!-- ==== atom page: account header ==== -->
-    <div class="atom-account">
-      <button type="button" class="primary" id="loginOpenBtn" hidden>Log in</button>
-      <div class="account" id="accountWrap" hidden>
-        <button type="button" class="avatar" id="accountBtn" data-tip="Account" aria-haspopup="true" aria-expanded="false" aria-label="Account menu"><span id="avatarText">?</span></button>
-        <div class="account-menu" id="accountMenu" role="menu" hidden>
-          <button type="button" class="account-item" id="profileBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>My profile</button>
-          <button type="button" class="account-item" id="syncBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"/></svg>Sync</button>
-          <button type="button" class="account-item" id="settingsBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
-          <button type="button" class="account-item danger-item" id="logoutBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M15 4h5v16h-5"/></svg>Logout</button>
+        <div class="atom-account">
+          <button type="button" class="primary" id="loginOpenBtn" hidden>Log in</button>
+          <div class="account" id="accountWrap" hidden>
+            <button type="button" class="avatar" id="accountBtn" data-tip="Account" aria-haspopup="true" aria-expanded="false" aria-label="Account menu"><span id="avatarText">?</span></button>
+            <div class="account-menu" id="accountMenu" role="menu" hidden>
+              <button type="button" class="account-item" id="profileBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>My profile</button>
+              <button type="button" class="account-item" id="syncBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"/></svg>Sync</button>
+              <button type="button" class="account-item" id="settingsBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+              <button type="button" class="account-item danger-item" id="logoutBtn" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M15 4h5v16h-5"/></svg>Logout</button>
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
-    <!-- ==== end atom page: account header ==== -->
+        <!-- ==== end atom page: account header ==== -->
   </header>
-  <div id="chatView" hidden>
-  <div id="messageBar" class="bar">
-    <input id="peer" type="number" min="1" placeholder="Other user id"/>
-    <button class="primary" id="connect">Connect</button>
-    <span id="messageState"></span>
+  <div class="app" id="app" hidden>
+    <section class="card" id="inboxCard" aria-labelledby="inboxTitle">
+      <div class="card-head"><h2 id="inboxTitle">Inbox</h2><button type="button" class="icon-btn" id="newBtn" aria-label="New message" title="New message"></button><button type="button" class="icon-btn danger-icon" id="deleteAllBtn" aria-label="Delete all messages" title="Delete all messages"></button></div>
+      <div class="people" id="inbox"></div>
+    </section>
+    <section class="card" id="chatCard" aria-label="Conversation">
+      <div class="blank" id="blank"></div>
+      <div class="card-head" id="chatHead" hidden>
+        <button type="button" class="icon-btn back" id="backBtn" aria-label="Back to inbox" title="Back to inbox"></button>
+        <span class="pic" id="peerPic"></span>
+        <div class="who"><strong id="peerName"></strong><span id="peerSub"></span></div>
+        <span class="pill" id="liveState" hidden></span>
+        <button type="button" class="icon-btn danger-icon" id="deleteThreadBtn" aria-label="Delete conversation" title="Delete conversation"></button>
+      </div>
+      <div id="log" aria-live="polite" hidden></div>
+      <form id="send" hidden><textarea id="text" rows="1" placeholder="Message" maxlength="4000" aria-label="Message"></textarea><button class="primary" id="sendBtn">Send</button></form>
+    </section>
   </div>
-  <div id="log" aria-live="polite"><div class="note">Turn on "/my/message-socket" in config_api, log in, enter the other user's id, then connect. Use a second browser profile as the other user.</div></div>
-  <form id="send"><textarea id="text" placeholder="Type a message…" disabled></textarea><button class="primary" id="sendBtn" disabled>Send</button></form>
-  </div>
+  <dialog class="dlg" id="usersDialog" aria-labelledby="usersTitle">
+    <div class="dlg-head"><div><h3 id="usersTitle">New message</h3></div><button type="button" class="dlg-x" id="usersClose" aria-label="Close" title="Close"></button></div>
+    <div class="dlg-body"><input id="userSearch" type="search" placeholder="Search username" autocomplete="off" maxlength="120" aria-label="Search username"/><div class="people" id="userList"></div></div>
+  </dialog>
 </main>
 <!-- ==== atom page: dialogs ==== -->
 <section class="login-page" id="loginPage" aria-labelledby="loginTitle" hidden>
@@ -258,9 +328,9 @@ h1{margin:0;font-size:18px;font-weight:600}
     <form class="login-card" id="loginForm" novalidate>
       <div class="dlg-head"><div><h3 id="loginTitle">Login</h3><p class="dlg-sub" id="loginSub"></p></div><button type="button" class="dlg-x" id="loginClose" aria-label="Close" data-tip="Close"></button></div>
       <div class="login-body">
-        <div class="field" id="loginRoleField"><label for="loginRole">Role</label><input id="loginRole" inputmode="numeric" autocomplete="off"></div>
-        <div class="field"><label for="loginUsername">Username</label><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v3"/></svg><input id="loginUsername" autocomplete="username" maxlength="120"></span></div>
-        <div class="field"><label for="loginPassword">Password</label><span class="login-input pw-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><input id="loginPassword" type="password" autocomplete="current-password" maxlength="120"><button type="button" class="pw-eye" id="loginEye" aria-label="Show password" data-tip="Show password"></button></span></div>
+        <div class="field" id="loginRoleField"><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/></svg><input id="loginRole" inputmode="numeric" autocomplete="off" placeholder=" "><label for="loginRole">Role</label></span></div>
+        <div class="field"><span class="login-input"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v3"/></svg><input id="loginUsername" autocomplete="username" maxlength="120" placeholder=" "><label for="loginUsername">Username</label></span></div>
+        <div class="field"><span class="login-input pw-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><input id="loginPassword" type="password" autocomplete="current-password" maxlength="120" placeholder=" "><label for="loginPassword">Password</label><button type="button" class="pw-eye" id="loginEye" aria-label="Show password" data-tip="Show password"></button></span></div>
         <div class="error-box" id="loginError" hidden></div>
         <button type="submit" class="login-btn" id="loginBtn">Login</button>
       </div>
@@ -268,9 +338,8 @@ h1{margin:0;font-size:18px;font-weight:600}
   </div>
 </section>
 <dialog class="dlg" id="blockedDialog" aria-labelledby="blockedTitle">
-  <div class="dlg-head"><div><h3 id="blockedTitle"></h3></div></div>
+  <div class="dlg-head"><div><h3 id="blockedTitle"></h3></div><button type="button" class="dlg-x" id="blockedClose" aria-label="Close" data-tip="Close"></button></div>
   <div class="dlg-body"><p class="confirm-text" id="blockedText"></p></div>
-  <div class="dlg-actions"><button type="button" class="primary" id="blockedOk">OK</button></div>
 </dialog>
 <dialog class="dlg" id="atomDialog" aria-labelledby="atomTitle">
   <div class="dlg-head"><div><h3 id="atomTitle"></h3><p class="dlg-sub" id="atomSub" hidden></p></div><button type="button" class="dlg-x" id="atomClose" aria-label="Close" data-tip="Close"></button></div>
@@ -286,13 +355,13 @@ h1{margin:0;font-size:18px;font-weight:600}
 <script>
 /* ==== page settings and the account block ==== */
 // Message: any role may log in; no reference data (IndexedDB not used); Sync renews the login and the user
-// localStorage "message" = {v, token, user, synced_at} (the account block) plus peer_id, the last conversation
-const PAGE = { key: "message", title: "Message", role: null, loginRequired: true, idb: false, intro: { heading: "Message the people on your server", text: "Direct conversations between users of this Atom server, kept in its database.", features: [['<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>', "Conversations", "One thread per person, newest first."], ['<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>', "Send", "Text messages, delivered at once."], ['<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/>', "Unread", "New messages marked until you read them."], ['<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>', "Private", "Only the two people in a thread see it."]] }, onIn: () => chatOpen(), onOut: () => chatClose() };
+// localStorage "message" = {v, token, user, synced_at} (the account block) plus peer {id, username, name}, the last conversation
+const PAGE = { key: "message", title: "Message", role: null, loginRequired: true, idb: false, intro: { heading: "Message the people on your server", text: "Direct conversations between users of this Atom server, kept in its database.", features: [['<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>', "Conversations"], ['<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>', "Send"], ['<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/>', "Unread"], ['<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>', "Private"]] }, onIn: () => chatOpen(), onOut: () => chatClose() };
 /* ==== atom page: account ==== */
 // Identical in every Atom page that logs in (docs/frontend.md, Reference code); the page sets PAGE just above this block and calls Page.start() last. A test checks the copies match.
 // localStorage[PAGE.key] = {v, token, user, info, synced_at, ...the page's choices}; IndexedDB database PAGE.key, store "cache", records {name, user_id, saved_at, data} (pages with PAGE.idb).
 // Logged in means a valid token object; the user comes from GET /my/profile and is checked on every sync; Sync runs every 3 hours and from the account menu; logout clears everything in every tab.
-// Without a login: a page that needs one shows the login page (PAGE.intro: {heading, text, features: [[svg paths, title, line], ...]}); a page with PAGE.login opens its own login instead (API: the runner).
+// Without a login: a page that needs one shows the login page (PAGE.intro: {heading, text, features: [[svg paths, title], ...]}); a page with PAGE.login opens its own login instead (API: the runner).
 const Page = (() => {
   const STORAGE_KEY = PAGE.key, STORAGE_VERSION = 1, IDB_STORE = "cache", IDB_VERSION = 2, SYNC_EVERY_MS = 3 * 3600 * 1000;
   const EXPIRED = "Your session has expired. Please log in again.";
@@ -343,28 +412,35 @@ const Page = (() => {
   el("toast").addEventListener("mouseleave", () => { if (el("toast").matches(":popover-open")) toastWait() });
   let dialogOn = {}, dialogLocked = false, formResolve = null;
   // dialog({title, sub, body, actions, on: {buttonId: handler}}): a title, an optional subtitle, a body and actions only when there is something to do
-  // a × on the right of every editable text field in a dialog, shown while it has text: it empties the field and keeps the focus (password fields have their eye; locked fields and text areas get none)
+  // a × on the right of every editable text field on the page (login, dialogs, search, the page's own fields, added later too), shown while it has text: it empties
+  // the field and keeps the focus (in a password field it sits left of the eye; locked fields and text areas get none)
   const inputClears = root => {
-    for (const input of root.querySelectorAll('input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="url"]')) {
-      if (input.disabled || input.readOnly || input.closest(".input-clear-wrap")) continue;
+    for (const input of root.querySelectorAll('input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="url"],input[type="search"],input[type="number"],input[type="password"]')) {
+      if (input.disabled || input.readOnly || input.closest(".input-clear-wrap") || input.parentElement?.querySelector(":scope > .clear-input-btn")) continue;    // already has its own × (the API page's parameter rows)
       const wrap = document.createElement("span"), button = document.createElement("button");
       wrap.className = "input-clear-wrap";
       input.replaceWith(wrap);
       button.type = "button";
-      button.className = "input-clear";
+      button.className = input.type === "search" || /search|filter/i.test(`${input.placeholder} ${input.getAttribute("aria-label") || ""}`) ? "input-clear search" : "input-clear";    // a search box's × is red, the same on every page
       button.ariaLabel = "Clear";
       button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
       wrap.append(input, button);
       const show = () => { button.hidden = !input.value };
       button.addEventListener("click", () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); input.focus() });
       input.addEventListener("input", show);
+      input.addEventListener("focus", show);    // a value set by the page's code shows its × once the field is used
       show();
     }
   };
-  const dialog = ({ title, sub = "", body = "", actions = "", on = {} }) => {
+  inputClears(document.body);
+  new MutationObserver(changes => { for (const change of changes) for (const node of change.addedNodes) if (node.nodeType === 1 && !node.matches(".input-clear-wrap")) inputClears(node.matches("input") ? node.parentNode : node) }).observe(document.body, { childList: true, subtree: true });
+  const dialog = ({ title, head = "", sub = "", body = "", actions = "", on = {} }) => {    // head: extra markup centred in the header, beside the title (My profile's tabs)
     formResolve?.(false);    // a form still waiting is answered "no" when the dialog shows something else
     formResolve = null;
+    el("atomDialog").style.height = "";    // only My profile keeps a fixed height
     el("atomTitle").textContent = title;
+    el("atomDialog").querySelector(".dlg-head>.pf-tabs")?.remove();
+    if (head) el("atomClose").insertAdjacentHTML("beforebegin", head);
     el("atomSub").textContent = sub;
     el("atomSub").hidden = !sub;
     el("atomBody").innerHTML = body + '<div class="error-box" id="atomError" hidden></div>';
@@ -395,7 +471,7 @@ const Page = (() => {
   });
   const confirm = (title, text, ok = "OK", danger = false) => form({ title, body: `<p class="confirm-text">${esc(text)}</p>`, ok, tone: danger ? "danger" : "primary" });
   // the row list of My profile, Sync and any record view, as in the apps: icon and label left, value right, one line between rows
-  const KV_ICONS = { Name: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', Username: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/>', Email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', Mobile: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', Created: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>', "Job title": '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>', City: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', Country: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', About: '<path d="M4 6h16M4 11h16M4 16h10"/>', Role: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/>', Permissions: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>', ID: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>', Password: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', "Local storage": '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13"/><path d="M7 16.5h.01"/>', IndexedDB: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>' };
+  const KV_ICONS = { Gender: '<circle cx="12" cy="9" r="5"/><path d="M12 14v7M9 18h6"/>', "Date of birth": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', "Profile pic": '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>', Website: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', Address: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', State: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>', "Postal code": '<path d="M4 7h16v12H4z"/><path d="M8 11h8M8 15h5"/>', Language: '<path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-6 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/>', "Time zone": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', Currency: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5a3 3 0 0 0-3-1.5c-1.7 0-3 .9-3 2s1.3 1.8 3 2 3 .9 3 2-1.3 2-3 2a3 3 0 0 1-3-1.5M12 6v2M12 16v2"/>', X: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', LinkedIn: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Facebook: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Instagram: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', GitHub: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', YouTube: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Behance: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', Name: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', Username: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/>', Email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', Mobile: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', Created: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>', "Job title": '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>', City: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>', Country: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', About: '<path d="M4 6h16M4 11h16M4 16h10"/>', Role: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/>', Permissions: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>', ID: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>', Password: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', "Local storage": '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13"/><path d="M7 16.5h.01"/>', IndexedDB: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>' };
   const kv = rows => `<div class="kv">${rows.map(([label, html]) => `<div class="kv-row"><span class="kv-label">${KV_ICONS[label] ? `<svg viewBox="0 0 24 24" aria-hidden="true">${KV_ICONS[label]}</svg>` : ""}${esc(label)}</span><span class="kv-value">${html}</span></div>`).join("")}</div>`;
   const eyeToggle = (input, button) => {
     const draw = () => { const shown = input.type === "text"; button.innerHTML = shown ? ICON.eyeOff : ICON.eye; button.ariaLabel = shown ? "Hide password" : "Show password" };
@@ -458,12 +534,12 @@ const Page = (() => {
   };
   // sync: new token, the user, the settings (/info), then the page's data (PAGE.refresh); synced_at when it finishes. step(i) names the step for the Sync dialog
   const syncSteps = () => ["Renewing login…", "Loading your profile…", "Loading settings…", ...(PAGE.refresh ? ["Downloading data…"] : [])];
-  // GET /info (public) → info = {int_mapping, export_limit}: labels and settings come from the server, never from the page
+  // GET /info (public) → info = {int_mapping, export_limit, options}: labels, settings and My profile's pick lists (country, currency, language, timezone) come from the server, never from the page
   const infoLoad = async (session = sessionId) => {
     const response = await fetch("/info"), body = await response.json().catch(() => ({}));
     if (!response.ok || body.status !== 1) throw new Error("Sync failed. Please try again.");
     if (session !== sessionId) return;    // logged out while it downloaded: nothing is saved
-    save({ info: { int_mapping: body.message.int_mapping || {}, export_limit: Number(body.message.export_limit) || 0 } });
+    save({ info: { int_mapping: body.message.int_mapping || {}, export_limit: Number(body.message.export_limit) || 0, options: Object.fromEntries(["country", "currency", "language", "timezone"].map(key => [key, body.message.options?.[key] || []])) } });
   };
   // the settings and the page's data, one download at a time (a page with no cache yet calls it too): /info, PAGE.refresh, then synced_at, then PAGE.onSynced
   // sessionId changes at every logout, so a download that finishes after one saves nothing
@@ -507,7 +583,7 @@ const Page = (() => {
   // logout and every forced logout: forget the key and the cache, close dialogs, show the login with a plain sentence
   // a blocked account (refused by Atom, or its profile deactivated or deleted): the login page, then the "Account deactivated" / "Account deleted" dialog over it until OK
   const logOut = (message = "") => { sessionId++; forgetAll(); const refused = accountRefused; showOut(refused ? "" : message); if (refused) blockedShow(refused) };
-  const blockedShow = text => { el("blockedTitle").textContent = BLOCKED_TITLE[text] || "Account blocked"; el("blockedText").textContent = text; if (!el("blockedDialog").open) el("blockedDialog").showModal(); el("blockedOk").focus() };
+  const blockedShow = text => { el("blockedTitle").textContent = BLOCKED_TITLE[text] || "Account blocked"; el("blockedText").textContent = text; if (!el("blockedDialog").open) el("blockedDialog").showModal(); el("blockedClose").focus() };
   const initials = name => {
     const words = String(name || "").split("@")[0].split(/[\s._-]+/).filter(Boolean);
     return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
@@ -544,7 +620,7 @@ const Page = (() => {
     el("loginBadge").textContent = "Atom";    // the badge over the heading: these are Atom's pages
     el("loginHeading").textContent = intro.heading || PAGE.title;
     el("loginText").textContent = intro.text || "";
-    el("loginFeatures").innerHTML = (intro.features || []).map(([icon, title, text]) => `<div class="login-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><div><strong>${esc(title)}</strong><p>${esc(text)}</p></div></div>`).join("");
+    el("loginFeatures").innerHTML = (intro.features || []).map(([icon, title]) => `<div class="login-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><strong>${esc(title)}</strong></div>`).join("");
     el("loginSub").textContent = PAGE.role != null ? `For role ${PAGE.role} accounts` : "For any role";
     el("loginRoleField").hidden = PAGE.role != null;
     if (PAGE.role != null) el("loginRole").value = PAGE.role;
@@ -552,8 +628,7 @@ const Page = (() => {
     el("loginPassword").value = "";
     el("loginError").textContent = message;
     el("loginError").hidden = !message;
-    loginShow();
-    (el("loginUsername").value ? el("loginPassword") : el("loginUsername")).focus();
+    loginShow();    // no field takes the focus: each label stays inside its field until clicked
   };
   const loginSubmit = async event => {
     event.preventDefault();
@@ -594,32 +669,73 @@ const Page = (() => {
   // My profile is the whole user, in the users row's order, in four cards: Account (ID, Created: fixed), Login details (Username, Password), Access (Role, Permissions: set by
   // an admin) and Profile (the columns below). Only two things change, each from the pencil in its own card: the password (Update password) and the Profile columns (Edit profile).
   const profileGroup = (title, rows, action = "") => `<div class="kv-section"><div class="kv-group-head"><p class="kv-group">${title}</p>${action}</div>${kv(rows)}</div>`;    // a caption (and its card's pencil) over its own card
-  const profileHead = u => profileGroup("Account", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])
+  const profileHead = u => profileGroup("Identity", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])
     + profileGroup("Login details", [["Username", usernameCell(u)], ["Password", `<span class="cell"><span>••••••••</span><button type="button" class="kv-btn" id="passwordEdit" aria-label="Change password" data-tip="Change password">${ICON.pencil}</button></span>`]])
     + profileGroup("Access", [["Role", roleText(u.role)], ["Permissions", permissionsCell(u)]]);
-  // Profile: the users columns a user changes without OTP: [column, label, max length]; Email and Mobile are
-  // the contact ones (email_secondary, mobile_secondary): the login email and mobile need an OTP and are not here. Edit sends only what changed (PUT /my/user-update).
-  const PROFILE = [["name", "Name", 120], ["job_title", "Job title", 120], ["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20], ["city", "City", 120], ["country", "Country", 120], ["about", "About", 500]];
-  const PROFILE_CHECK = { email_secondary: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Email must look like name@example.com"], mobile_secondary: [/^\+?[0-9][0-9 -]{5,19}$/, "Mobile must be 6-20 digits (spaces, dashes and a leading + allowed)"] };    // the same rules as users.email_secondary / mobile_secondary regex in config_postgres_schema_master
-  const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
-  const profileOpen = () => { const u = read().user || {}; dialog({ title: "My profile", body: profileHead(u) + profileGroup("Profile", PROFILE.map(([key, label]) => [label, dash(u[key])]), `<button type="button" class="kv-btn" id="profileEdit" aria-label="Edit profile" data-tip="Edit profile">${ICON.pencil}</button>`), on: { profileEdit: profileEditOpen, passwordEdit: passwordOpen } }) };
-  const profileEditOpen = () => {
-    const u = read().user || {};
-    // its own dialog, only the Profile rows, each value an input (the label stays on the left); Cancel and Save return to My profile
-    dialog({ title: "Edit profile",
-      body: kv([...PROFILE.map(([key, label, max]) => [label, key === "about" ? `<textarea class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${max}" rows="3">${esc(u[key] ?? "")}</textarea>` : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${max}" value="${esc(u[key] ?? "")}"${key === "email_secondary" ? ' type="email"' : key === "mobile_secondary" ? ' type="tel"' : ""}>`])]),
-      actions: '<button type="button" id="profileCancel">Cancel</button><button type="button" class="primary" id="profileSave">Save</button>',
-      on: { profileCancel: profileOpen, profileSave: profileSaveRun } });
-    el("pf-name").focus();
+  // Profile: the users columns a user changes without OTP, in cards: [card, [[column, label, kind]]]; kind is a max length (text), "date", "gender" (a choice of
+  // users.gender's int_mapping from /info: 1 Male, 2 Female), or a /info options list (country, currency, language, timezone: a pick list of the standard codes). Email and Mobile are the contact ones (email_secondary, mobile_secondary): the login email and mobile need an OTP
+  // and are not here. Each card has its own pencil and edits only its fields; Save sends only what changed (PUT /my/user-update).
+  const PROFILE = [
+    ["Personal details", [["name", "Name", 120], ["gender", "Gender", "gender"], ["date_of_birth", "Date of birth", "date"], ["avatar_url", "Profile pic", 500]]],
+    ["Contact", [["email_secondary", "Email", 254], ["mobile_secondary", "Mobile", 20], ["website", "Website", 500]]],
+    ["Location", [["country", "Country", "country"], ["state", "State", 120], ["city", "City", 120], ["postal_code", "Postal code", 20], ["address", "Address", 500]]],
+    ["Social", [["x_url", "X", 500], ["linkedin_url", "LinkedIn", 500], ["facebook_url", "Facebook", 500], ["instagram_url", "Instagram", 500], ["github_url", "GitHub", 500], ["youtube_url", "YouTube", 500], ["behance_url", "Behance", 500]]],
+    ["Preferences", [["language", "Language", "language"], ["timezone", "Time zone", "timezone"], ["currency", "Currency", "currency"]]],
+    ["About", [["about", "About", 500]]],
+  ];
+  const LINK_CHECK = [/^https?:\/\/\S+$/, "Must be a link starting with https://"];
+  const PROFILE_CHECK = { email_secondary: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Email must look like name@example.com"], mobile_secondary: [/^\+?[0-9][0-9 -]{5,19}$/, "Mobile must be 6-20 digits (spaces, dashes and a leading + allowed)"],
+    avatar_url: LINK_CHECK, website: LINK_CHECK, x_url: LINK_CHECK, linkedin_url: LINK_CHECK, facebook_url: LINK_CHECK, instagram_url: LINK_CHECK, github_url: LINK_CHECK, youtube_url: LINK_CHECK, behance_url: LINK_CHECK };    // the same rules as the users columns' regex in config_postgres_schema_master
+  const genderLabels = () => read().info?.int_mapping?.master?.users?.gender || {};
+  const LISTS = ["country", "currency", "language", "timezone"];
+  // a list's choices as [stored value, shown text]: Hindi (hi), INR · Indian Rupee, Asia/Kolkata, India
+  const listChoices = kind => (read().info?.options?.[kind] || []).map(item => typeof item === "string" ? [item, item] : [item.code, kind === "currency" ? item.code + " · " + item.name : item.name + " (" + item.code + ")"]);
+  const profileValue = (key, kind, u) => {
+    if (u[key] == null || u[key] === "") return "-";
+    if (kind === "gender") return esc(genderLabels()[String(u[key])] || String(u[key]));
+    if (LISTS.includes(kind)) return esc(listChoices(kind).find(([value]) => value === u[key])?.[1] || u[key]);
+    return dash(u[key]);
   };
-  const profileSaveRun = async () => {
+  const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
+  // My profile in two tabs: Account (ID, login details, access: the same in every project) and Profile (the editable cards, which a project may add to).
+  // The dialog keeps the Account tab's height on both, so switching never resizes it; a long Profile scrolls inside.
+  const profileOpen = (tab = "account") => {
+    const u = read().user || {}, on = { passwordEdit: passwordOpen, pfTabAccount: () => profileTab("account"), pfTabProfile: () => profileTab("profile") };
+    const cards = PROFILE.map(([card, fields], i) => { on[`profileEdit${i}`] = () => profileEditOpen(i); return profileGroup(card, fields.map(([key, label, kind]) => [label, profileValue(key, kind, u)]), `<button type="button" class="kv-btn" id="profileEdit${i}" aria-label="Edit ${card.toLowerCase()}" data-tip="Edit ${card.toLowerCase()}">${ICON.pencil}</button>`) }).join("");
+    dialog({ title: "My profile",
+      head: `<span class="pf-tabs" role="tablist"><button type="button" role="tab" id="pfTabAccount">Account</button><button type="button" role="tab" id="pfTabProfile">Profile</button></span>`,
+      body: `<div class="pf-pane" id="pfAccount">${profileHead(u)}</div><div class="pf-pane" id="pfProfile">${cards}</div>`,
+      on });
+    profileTab("account"); el("atomDialog").style.height = `${el("atomDialog").offsetHeight}px`;    // the Account tab's height, for both
+    profileTab(tab);
+  };
+  const profileTab = tab => {
+    for (const [name, pane, button] of [["account", "pfAccount", "pfTabAccount"], ["profile", "pfProfile", "pfTabProfile"]]) {
+      el(pane).hidden = name !== tab; el(button).setAttribute("aria-selected", String(name === tab));
+    }
+  };
+  // one card's fields in their own dialog, each value an input (the label stays on the left); Cancel and Save return to the Profile tab
+  const listSelect = (key, label, kind, value) => { const choices = listChoices(kind); if (value && !choices.some(([code]) => code === value)) choices.unshift([value, value]); return `<select class="kv-input" id="pf-${key}" aria-label="${label}"><option value="">-</option>${choices.map(([code, text]) => `<option value="${esc(code)}"${code === value ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>` };    // the user's own value stays even if a project's list drops it
+  const profileField = (key, label, kind, value) => LISTS.includes(kind) ? (listChoices(kind).length ? listSelect(key, label, kind, value) : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="120" value="${esc(value ?? "")}">`) : kind === "gender" ? `<select class="kv-input" id="pf-${key}" aria-label="${label}"><option value="">-</option>${Object.entries(genderLabels()).map(([code, name]) => `<option value="${esc(code)}"${String(value ?? "") === code ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>`
+    : kind === "date" ? `<input class="kv-input" id="pf-${key}" type="date" aria-label="${label}" value="${esc(value ?? "")}">`
+    : key === "about" ? `<textarea class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${kind}" rows="3">${esc(value ?? "")}</textarea>`
+    : `<input class="kv-input" id="pf-${key}" aria-label="${label}" maxlength="${kind}" value="${esc(value ?? "")}"${key === "email_secondary" ? ' type="email"' : key === "mobile_secondary" ? ' type="tel"' : PROFILE_CHECK[key] === LINK_CHECK ? ' type="url" placeholder="https://"' : ""}>`;
+  const profileEditOpen = i => {
+    const u = read().user || {}, [card, fields] = PROFILE[i];
+    dialog({ title: `Edit ${card.toLowerCase()}`,
+      body: kv(fields.map(([key, label, kind]) => [label, profileField(key, label, kind, u[key])])),
+      actions: '<button type="button" id="profileCancel">Cancel</button><button type="button" class="primary" id="profileSave">Save</button>',
+      on: { profileCancel: () => profileOpen("profile"), profileSave: () => profileSaveRun(i) } });
+    el(`pf-${fields[0][0]}`).focus();
+  };
+  const profileSaveRun = async i => {
     const u = read().user || {}, changes = {};
-    for (const [key] of PROFILE) { const value = el(`pf-${key}`).value.trim() || null; if (value !== (u[key] ?? null)) changes[key] = value }
+    for (const [key, , kind] of PROFILE[i][1]) { const raw = el(`pf-${key}`).value.trim(), value = raw === "" ? null : kind === "gender" ? Number(raw) : raw; if (value !== (u[key] ?? null)) changes[key] = value }
     const failed = Object.entries(changes).find(([key, value]) => value && PROFILE_CHECK[key] && !PROFILE_CHECK[key][0].test(value));
     if (failed) return dialogError(PROFILE_CHECK[failed[0]][1]);
-    if (!Object.keys(changes).length) { profileOpen(); return toast("No changes") }
+    if (!Object.keys(changes).length) { profileOpen("profile"); return toast("No changes") }
     el("profileSave").disabled = true;
-    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify(changes) }); save({ user: await api("/my/profile") }); showIn(); profileOpen(); toast("Profile updated") }
+    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify(changes) }); save({ user: await api("/my/profile") }); showIn(); profileOpen("profile"); toast("Profile updated") }
     catch (failure) { dialogError(failure.message); if (el("profileSave")) el("profileSave").disabled = false }
   };
   // Update password: Atom's rule, 6-120 characters without spaces (PUT /my/user-update)
@@ -627,7 +743,7 @@ const Page = (() => {
     dialog({ title: "Update password",
       body: '<div class="field"><label for="pwNew">New password</label><span class="pw-wrap"><input id="pwNew" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwNewEye" aria-label="Show password" data-tip="Show password"></button></span></div><div class="field"><label for="pwConfirm">Confirm new password</label><span class="pw-wrap"><input id="pwConfirm" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwConfirmEye" aria-label="Show password" data-tip="Show password"></button></span></div><p class="field-help">6–120 characters, no spaces.</p>',
       actions: '<button type="button" id="pwCancel">Cancel</button><button type="button" class="primary" id="pwSave">Update password</button>',
-      on: { pwCancel: profileOpen, pwSave: passwordSave } });
+      on: { pwCancel: () => profileOpen(), pwSave: passwordSave } });
     eyeToggle(el("pwNew"), el("pwNewEye")); eyeToggle(el("pwConfirm"), el("pwConfirmEye"));
     el("pwNew").focus();
   };
@@ -643,16 +759,16 @@ const Page = (() => {
   /* -- Settings: one row per setting, each a choice of a few options, applied at once and saved in this page's localStorage key ("settings", removed at logout) -- */
   // Theme: Dark (the default), Light, or System (the computer's mode); Density: Comfortable (the default) or Compact. The theme block applies them.
   const SETTINGS = [
-    { key: "theme", label: "Theme", help: "System follows your computer's light or dark mode.", options: [["dark", "Dark", '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'], ["light", "Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'], ["system", "System", '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']] },
-    { key: "density", label: "Density", help: "Compact fits more rows on the screen.", options: [["comfortable", "Comfortable", '<path d="M4 6h16M4 12h16M4 18h16"/>'], ["compact", "Compact", '<path d="M4 5h16M4 9h16M4 13h16M4 17h16"/>']] },
+    { key: "theme", label: "Theme", options: [["dark", "Dark", '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'], ["light", "Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'], ["system", "System", '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']] },
+    { key: "density", label: "Density", options: [["comfortable", "Comfortable", '<path d="M4 6h16M4 12h16M4 18h16"/>'], ["compact", "Compact", '<path d="M4 5h16M4 9h16M4 13h16M4 17h16"/>']] },
   ];
   const settingValue = setting => window.atomSettings.get(setting.key, setting.options.map(([option]) => option));
   const settingsDraw = () => { for (const b of el("atomDialog").querySelectorAll("[data-option]")) b.setAttribute("aria-checked", String(settingValue(SETTINGS[b.dataset.setting]) === b.dataset.option)) };
   const settingChoose = (setting, option) => { window.atomSettings.set(setting.key, option); settingsDraw() };
   const settingsOpen = () => {
-    dialog({ title: "Settings", sub: "Saved in this browser",
-      body: SETTINGS.map((setting, index) => `<div class="setting-row"><div><strong id="setting-${setting.key}">${setting.label}</strong><p>${setting.help}</p></div><div class="choices" role="radiogroup" aria-labelledby="setting-${setting.key}">${setting.options.map(([option, label, icon]) => `<button type="button" role="radio" data-setting="${index}" data-option="${option}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join("")}</div></div>`).join(""),
-      actions: '<button type="button" class="primary" id="settingsDone">Done</button>', on: { settingsDone: dialogClose } });
+    dialog({ title: "Settings",
+      body: SETTINGS.map((setting, index) => `<div class="setting-row"><div><strong id="setting-${setting.key}">${setting.label}</strong></div><div class="choices" role="radiogroup" aria-labelledby="setting-${setting.key}">${setting.options.map(([option, label, icon]) => `<button type="button" role="radio" data-setting="${index}" data-option="${option}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join("")}</div></div>`).join(""),
+    });
     settingsDraw();
     el("atomDialog").querySelector('[aria-checked="true"]')?.focus();
   };
@@ -662,10 +778,10 @@ const Page = (() => {
   const usedText = n => n ? `Used, ${n} item${n === 1 ? "" : "s"}` : "Not used";
   const syncOpen = async () => {
     const store = read(), local = Object.keys(store).length, records = await cacheCount();
-    dialog({ title: "Sync", sub: `${store.synced_at ? `Last synced ${agoText(store.synced_at)}` : "Never synced"} (auto sync every 3 hours)`,
+    dialog({ title: "Sync", sub: `${store.synced_at ? `Last synced ${agoText(store.synced_at)}` : "Never synced"}`,
       body: kv([["Local storage", usedText(local)], ["IndexedDB", usedText(records)]]) + '<div class="sync-progress" id="syncProgress" hidden><div class="sync-fill" id="syncFill"></div></div><p class="sync-status" id="syncStatus" role="status"></p>',
-      actions: '<button type="button" id="syncClose">Close</button><button type="button" class="primary" id="syncNow">Sync now</button>',
-      on: { syncClose: dialogClose, syncNow } });
+      actions: '<button type="button" class="primary" id="syncNow">Sync now</button>',
+      on: { syncNow } });
   };
   const syncNow = async () => {
     const steps = syncSteps();
@@ -696,8 +812,9 @@ const Page = (() => {
     el("loginClose").addEventListener("click", loginHide);
     el("loginForm").addEventListener("submit", loginSubmit);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && loginShown() && !PAGE.loginRequired && !document.querySelector("dialog[open]")) loginHide() });    // only the card (API) closes; a page that needs a login keeps it
-    el("blockedOk").addEventListener("click", () => el("blockedDialog").close());
-    el("blockedDialog").addEventListener("cancel", e => e.preventDefault());    // only OK closes it
+    el("blockedClose").innerHTML = ICON.x;
+    el("blockedClose").addEventListener("click", () => el("blockedDialog").close());
+    el("blockedDialog").addEventListener("cancel", e => e.preventDefault());    // only the × closes it
     eyeToggle(el("loginPassword"), el("loginEye"));
     el("atomClose").innerHTML = el("loginClose").innerHTML = ICON.x;
     el("atomClose").addEventListener("click", dialogClose);
@@ -737,150 +854,279 @@ const Page = (() => {
 /* ==== end atom page: account ==== */
 
 /* ==== helpers ==== */
-const $ = (id) => document.getElementById(id);
-const readStore = () => Page.read();
-const writeStore = changes => Page.save(changes);
+const $ = id => document.getElementById(id);
+const esc = v => Page.esc(v);
 const api = (path, options) => Page.api(path, options);
 const toast = (text, isError) => Page.toast(text, isError);
-let ws = null, myId = null, retryTimer = null, retryCount = 0;
+const svg = paths => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const ICON = { trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', back: '<path d="m15 18-6-6 6-6"/>', chat: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>', users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>' };
+const LIST_LIMIT = 30, THREAD_LIMIT = 50, POLL_MS = 15000;
+// me: the logged-in user's id; peer: the open conversation's user {id, username, name}; messages: its rows, oldest first; after: the cursor of older ones
+// inbox: the latest message of each conversation, newest first (/my/message-inbox), after its cursor; users: the New message dialog's list (/private/user-read), after its cursor
+const S = { me: null, peer: null, messages: [], after: null, inbox: [], inboxAfter: null, users: [], usersAfter: null, known: new Map(), query: "", inboxRun: 0, usersRun: 0, threadRun: 0 };
+let ws = null, live = false, socketOff = false, retryTimer = null, retryCount = 0, pollTimer = null, searchTimer = null, inboxTimer = null;
 
-function note(text, isError) {
-  const el = document.createElement("div");
-  el.className = "note" + (isError ? " error" : "");
-  el.textContent = text;
-  $("log").appendChild(el);
-  $("log").scrollTop = $("log").scrollHeight;
+const nameOf = u => u?.username || `User ${u?.id}`;
+const partnerOf = m => m.created_by_id === S.me ? m.received_by_id : m.created_by_id;
+const sameDay = (a, b) => a.toDateString() === b.toDateString();
+const clock = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const whenShort = iso => sameDay(new Date(iso), new Date()) ? clock(iso) : new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
+const dayLabel = iso => { const d = new Date(iso), today = new Date(), yesterday = new Date(Date.now() - 864e5); return sameDay(d, today) ? "Today" : sameDay(d, yesterday) ? "Yesterday" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) }) };
+const remember = users => { for (const u of users) S.known.set(u.id, u); return users };
+const personRow = (user, last) => {
+  const unread = !!last && last.received_by_id === S.me && !last.read_at && user.id !== S.peer?.id;
+  const sub = last ? (last.created_by_id === S.me ? "You: " : "") + last.description : user.name || "";
+  return `<button type="button" class="person${unread ? " unread" : ""}" data-user="${user.id}" aria-current="${user.id === S.peer?.id}"><span class="pic">${esc(Page.initials(nameOf(user)))}</span><span class="who"><strong>${esc(nameOf(user))}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${last ? `<span class="side"><time datetime="${esc(last.created_at)}">${esc(whenShort(last.created_at))}</time>${unread ? '<i class="dot" aria-label="Unread"></i>' : ""}</span>` : ""}</button>`;
+};
+
+/* ==== inbox: the latest message of each conversation, newest first (/my/message-inbox), its users read by id ==== */
+async function inboxPage(limit, after) {
+  const page = await api("/my/message-inbox?" + new URLSearchParams({ mode: "all", limit, ...(after ? { after } : {}) }));
+  const missing = [...new Set(page.obj_list.map(partnerOf))].filter(id => !S.known.has(id));
+  if (missing.length) remember((await api("/private/user-read?" + new URLSearchParams({ filter: JSON.stringify([`id in ${missing.join(",")}`]), limit: missing.length }))).obj_list);
+  return page;
 }
-
-function bubble(message) {
-  const el = document.createElement("div");
-  el.className = "msg " + (message.created_by_id === myId ? "mine" : "theirs");
-  el.textContent = message.description;
-  const time = document.createElement("time");
-  time.textContent = new Date(message.created_at).toLocaleString();
-  el.appendChild(time);
-  return el;
-}
-
-function show(message) {
-  $("log").appendChild(bubble(message));
-  $("log").scrollTop = $("log").scrollHeight;
-}
-
-function render() {
-  const data = readStore(), signedIn = Page.loggedIn(), connected = !!ws && myId !== null;
-  $("chatView").hidden = !signedIn;
-  $("messageState").textContent = connected ? "connected as user " + myId + ", messaging user " + $("peer").value : "";
-  $("messageState").className = connected ? "on" : "";
-  $("connect").textContent = connected ? "Disconnect" : "Connect";
-  $("connect").className = connected ? "" : "primary";
-  $("peer").disabled = connected;
-  $("text").disabled = !connected;
-  $("sendBtn").disabled = !connected;
-  if (signedIn && data.peer_id && !$("peer").value) $("peer").value = data.peer_id;
-}
-
-/* ==== conversation socket ==== */
-async function loadHistory(peerId, after) {
-  // history comes from the HTTP thread API, newest first, 50 at a time (api() renews the token once on a 401); the socket only pushes new messages.
-  // "Older messages" sends the last page's after, so each click reads the 50 before the oldest one shown, never OFFSET
-  const log = $("log"), older = $("olderBtn");
+// the first page again, as long as what is shown (a new or deleted message, the poll)
+async function inboxLoad() {
+  const run = ++S.inboxRun;
   try {
-    const page = await api("/my/message-thread?" + new URLSearchParams({user_id: peerId, limit: 50, ...(after ? {after} : {})}));
-    if (older) older.remove();
-    const height = log.scrollHeight, first = log.firstChild;
-    for (const message of page.obj_list.slice().reverse()) log.insertBefore(bubble(message), first);
-    if (page.after) {
-      const button = document.createElement("button");
-      button.type = "button"; button.id = "olderBtn"; button.className = "note"; button.textContent = "Older messages";
-      button.onclick = () => { button.disabled = true; loadHistory(peerId, page.after) };
-      log.insertBefore(button, log.firstChild);
-    }
-    log.scrollTop = after ? log.scrollHeight - height : log.scrollHeight;    // an older page keeps the view where it was; the first one opens at the newest message
-    if (!after && !page.obj_list.length) note("No earlier messages");
-  } catch (e) {
-    if (older) older.disabled = false;
-    if (e.status !== 401) note("History: " + e.message, true);
-  }
+    const page = await inboxPage(Math.max(LIST_LIMIT, S.inbox.length));
+    if (run !== S.inboxRun) return;
+    S.inbox = page.obj_list; S.inboxAfter = page.after;
+    inboxRender();
+  } catch (e) { if (run === S.inboxRun && !S.inbox.length && e.status !== 401) $("inbox").innerHTML = `<div class="empty error">${esc(e.message)}</div>` }
+}
+async function inboxMore(button) {
+  const run = S.inboxRun;
+  button.disabled = true;
+  try { const page = await inboxPage(LIST_LIMIT, S.inboxAfter); if (run !== S.inboxRun) return; S.inbox.push(...page.obj_list); S.inboxAfter = page.after; inboxRender() }
+  catch (e) { button.disabled = false; if (e.status !== 401) toast(e.message, true) }
+}
+const inboxRefresh = () => { clearTimeout(inboxTimer); inboxTimer = setTimeout(inboxLoad, 300) };
+function inboxRender() {
+  const seen = new Set(), rows = S.inbox.filter(m => { const id = partnerOf(m); return !seen.has(id) && seen.add(id) });
+  const html = rows.map(m => personRow(S.known.get(partnerOf(m)) || { id: partnerOf(m) }, m));
+  if (S.inboxAfter) html.push('<button type="button" class="small more" id="moreInbox">Load more</button>');
+  if (!html.length) html.push('<div class="empty">No messages</div>');
+  $("inbox").innerHTML = html.join("");
 }
 
+/* ==== New message: every other active user, searched by username on the server, 30 at a time; choosing one opens the conversation ==== */
+const usersRead = after => api("/private/user-read?" + new URLSearchParams({ filter: JSON.stringify([`id != ${S.me}`, "deactivated_at = null", ...(S.query ? [`username ilike %${S.query}%`] : [])]), order: "username asc", limit: LIST_LIMIT, ...(after ? { after } : {}) }));
+async function usersLoad() {
+  const run = ++S.usersRun;
+  try { const page = await usersRead(null); if (run !== S.usersRun) return; S.users = remember(page.obj_list); S.usersAfter = page.after; usersRender() }
+  catch (e) { if (run === S.usersRun && e.status !== 401) $("userList").innerHTML = `<div class="empty error">${esc(e.message)}</div>` }
+}
+async function usersMore(button) {
+  const run = S.usersRun;
+  button.disabled = true;
+  try { const page = await usersRead(S.usersAfter); if (run !== S.usersRun) return; S.users.push(...remember(page.obj_list)); S.usersAfter = page.after; usersRender() }
+  catch (e) { button.disabled = false; if (e.status !== 401) toast(e.message, true) }
+}
+function usersRender() {
+  const html = S.users.map(u => personRow(u, null));
+  if (S.usersAfter) html.push('<button type="button" class="small more" id="moreUsers">Load more</button>');
+  if (!html.length) html.push(`<div class="empty">${S.query ? "No matching users" : "No other users"}</div>`);
+  $("userList").innerHTML = html.join("");
+}
+function usersOpen() {
+  $("userSearch").value = ""; S.query = ""; S.users = []; S.usersAfter = null; $("userList").innerHTML = "";
+  $("usersDialog").showModal();
+  if (matchMedia("(hover:hover)").matches) $("userSearch").focus();
+  usersLoad();
+}
+
+/* ==== the open conversation: history from /my/message-thread (newest first, 50 at a time, by cursor), new messages from the socket ==== */
+function select(user, open = true) {
+  if (S.peer?.id !== user.id) {
+    S.peer = { id: user.id, username: user.username, name: user.name || null };
+    Page.save({ peer: S.peer });
+    S.messages = []; S.after = null; $("text").value = ""; textGrow();
+    threadLoad("open");
+  }
+  if (open) $("app").classList.add("chatting");
+  chatRender(); inboxRender(); logRender();
+  if (open && matchMedia("(hover:hover)").matches) $("text").focus();
+}
+const merge = rows => { const ids = new Set(S.messages.map(m => m.id)); S.messages = [...S.messages, ...rows.filter(m => !ids.has(m.id))].sort((a, b) => a.id - b.id) };
+const nearBottom = () => { const log = $("log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 80 };
+const scrollBottom = () => { $("log").scrollTop = $("log").scrollHeight };
+// open: the newest page; older: the page before the oldest shown, the view kept where it was; poll: the newest page merged in (also marks it read)
+async function threadLoad(mode, button) {
+  const peer = S.peer, run = mode === "open" ? ++S.threadRun : S.threadRun;
+  if (!peer) return;
+  try {
+    const page = await api("/my/message-thread?" + new URLSearchParams({ user_id: peer.id, limit: THREAD_LIMIT, ...(mode === "older" ? { after: S.after } : {}) }));
+    if (run !== S.threadRun || S.peer?.id !== peer.id) return;
+    const log = $("log"), fromBottom = log.scrollHeight - log.scrollTop, stick = nearBottom();
+    merge(page.obj_list);
+    if (mode !== "poll") S.after = page.after;
+    logRender();
+    if (mode === "older") log.scrollTop = log.scrollHeight - fromBottom; else if (mode === "open" || stick) scrollBottom();
+    const last = S.inbox.find(m => partnerOf(m) === peer.id);
+    if (last && last.received_by_id === S.me && !last.read_at) last.read_at = new Date().toISOString();
+  } catch (e) { if (button) button.disabled = false; if (e.status !== 401) toast(e.message, true) }
+}
+function logRender() {
+  if (!S.peer) return;
+  const parts = [];
+  let day = "";
+  if (S.after) parts.push('<button type="button" class="small older" id="olderBtn">Older messages</button>');
+  for (const m of S.messages) {
+    const label = dayLabel(m.created_at), mine = m.created_by_id === S.me;
+    if (label !== day) { day = label; parts.push(`<p class="day">${esc(label)}</p>`) }
+    parts.push(`<div class="msg ${mine ? "mine" : "theirs"}">${esc(m.description)}<time datetime="${esc(m.created_at)}">${esc(clock(m.created_at))}</time><button type="button" class="msg-del" data-delete="${m.id}" aria-label="Delete message" title="Delete message">${svg(ICON.trash)}</button></div>`);
+  }
+  if (!S.messages.length && !S.after) parts.push('<p class="note">No messages yet</p>');
+  $("log").innerHTML = parts.join("");
+}
+function chatRender() {
+  const peer = S.peer;
+  $("blank").hidden = !!peer;
+  $("chatHead").hidden = $("log").hidden = $("send").hidden = !peer;
+  if (!peer) return;
+  $("peerPic").textContent = Page.initials(nameOf(peer));
+  $("peerName").textContent = nameOf(peer);
+  $("peerSub").textContent = peer.name || "";
+  $("peerSub").hidden = !peer.name;
+  stateRender();
+}
+const stateRender = () => { const state = live ? "Live" : retryTimer ? "Reconnecting" : ""; $("liveState").textContent = state; $("liveState").className = "pill" + (live ? " on" : ""); $("liveState").hidden = !state };
+const textGrow = () => { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 140) + "px" };
+const received = m => {
+  if (S.peer && (partnerOf(m) === S.peer.id) && (m.created_by_id === S.me || m.received_by_id === S.me)) {
+    const stick = m.created_by_id === S.me || nearBottom();
+    merge([m]); logRender();
+    if (stick) scrollBottom();
+    if (m.received_by_id === S.me) threadLoad("poll");    // marks it read
+  }
+  inboxRefresh();
+};
+
+/* ==== live socket (/my/message-socket): one per login, for every conversation; while it is off, the list and the open conversation are read again every 15 s ==== */
 async function connect() {
   clearTimeout(retryTimer); retryTimer = null;
-  if (!Page.loggedIn() || await Page.tokenRefresh() === false) return;    // a fresh token before connecting, so the socket never opens with an expired one
-  const peerId = parseInt($("peer").value, 10);
-  if (!peerId) return note("Enter the other user's id", true);
-  writeStore({peer_id: peerId});
-  $("log").innerHTML = "";
-  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/my/message-socket");
-  // the token goes in the first message, never in the URL, where proxies log it
-  ws.onopen = () => ws.send(JSON.stringify({token: readStore().token.access_token}));
-  ws.onmessage = async (event) => {
+  if (!Page.loggedIn() || socketOff || ws || await Page.tokenRefresh() === false) return;    // a fresh token first, so the socket never opens with an expired one
+  const socket = ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/my/message-socket");
+  socket.onopen = () => socket.send(JSON.stringify({ token: Page.read().token.access_token }));    // the token in the first message, never in the URL
+  socket.onmessage = event => {
     const data = JSON.parse(event.data);
-    if (data.type === "connected") {
-      myId = data.message.user_id;
-      retryCount = 0;
-      render();
-      await loadHistory(peerId);
-    } else if (data.type === "message") {
-      const m = data.message;
-      if ((m.created_by_id === myId && m.received_by_id === peerId) || (m.created_by_id === peerId && m.received_by_id === myId)) show(m);
-    } else if (data.type === "error") {
-      note(data.message, true);
-    }
+    if (data.type === "connected") { live = true; retryCount = 0; pollStop(); stateRender(); threadLoad("poll"); inboxRefresh() }    // catch up on what came while it was away
+    else if (data.type === "message") received(data.message);
+    else if (data.type === "error") toast(data.message, true);
   };
-  ws.onclose = async (event) => {
-    ws = null; myId = null; render();
-    if (event.reason === "token expired") {
-      // renew once with the refresh token and reconnect; refused → logged out
-      const renewed = await Page.tokenRefresh();
-      if (renewed) return connect();
-      if (renewed === false) return Page.logOut(Page.EXPIRED);
-    }
-    if (event.code === 1000) return;
-    // 1001 going away, 1006 network drop, 1012 server restart, 1013 try again later: retry with backoff (2s, 4s, 8s ... up to 30s); Connect, Disconnect or Logout stops it
-    if ([1001, 1006, 1012, 1013].includes(event.code) && Page.loggedIn()) {
-      const delay = Math.min(2000 * 2 ** retryCount++, 30000);
-      note("Connection lost, retrying in " + delay / 1000 + "s", true);
-      retryTimer = setTimeout(connect, delay);
-      return;
-    }
-    note("Connection closed: " + (event.reason || "connection lost") + " (code " + event.code + ")", true);
+  socket.onclose = async event => {
+    if (ws === socket) ws = null;
+    live = false; stateRender();
+    if (!Page.loggedIn() || event.code === 1000) return;
+    if (event.reason === "token expired") { const renewed = await Page.tokenRefresh(); if (renewed) return connect(); if (renewed === false) return Page.logOut(Page.EXPIRED) }
+    pollStart();
+    if (event.reason === "endpoint disabled") { socketOff = true; return }    // the server has no live socket: reading every 15 s is all
+    // 1001 going away, 1006 network drop, 1012 server restart, 1013 try again later: retry in 2 s, 4 s, 8 s ... up to 30 s
+    if ([1001, 1006, 1012, 1013].includes(event.code)) { retryTimer = setTimeout(connect, Math.min(2000 * 2 ** retryCount++, 30000)); return stateRender() }
+    toast("Live messages stopped: " + (event.reason || `code ${event.code}`), true);
   };
+}
+function pollStart() { if (!pollTimer) pollTimer = setInterval(() => { if (!document.hidden && Page.loggedIn()) { inboxRefresh(); threadLoad("poll") } }, POLL_MS) }
+function pollStop() { clearInterval(pollTimer); pollTimer = null }
+
+/* ==== send and delete ==== */
+$("send").onsubmit = async event => {
+  event.preventDefault();
+  const description = $("text").value.trim(), peer = S.peer;
+  if (!description || !peer) return;
+  if (live && ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ received_by_id: peer.id, description })); $("text").value = ""; return textGrow() }    // the row comes back on the socket
+  $("sendBtn").disabled = true;
+  try {
+    const ids = await api("/my/object-create?table=message", { method: "POST", body: JSON.stringify({ received_by_id: peer.id, description }) });
+    $("text").value = ""; textGrow();
+    if (S.peer?.id === peer.id) { merge([{ id: [ids].flat()[0], created_by_id: S.me, received_by_id: peer.id, description, created_at: new Date().toISOString(), read_at: null }]); logRender(); scrollBottom() }
+    inboxRefresh();
+  } catch (e) { if (e.status !== 401) toast(e.message, true) }
+  finally { $("sendBtn").disabled = false }
+};
+$("text").onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("send").requestSubmit() } };
+$("text").oninput = textGrow;
+// a message: yours as its sender (created_by_id), one sent to you as its receiver (received_by_id); it goes for both users
+function messageDelete(id) {
+  const m = S.messages.find(x => x.id === id);
+  if (!m) return;
+  Page.form({ title: "Delete this message?", body: `<p class="quote">${esc(m.description)}</p>`, ok: "Delete", tone: "danger", submit: async () => {
+    await api("/my/object-delete?" + new URLSearchParams({ ownership_column: m.created_by_id === S.me ? "created_by_id" : "received_by_id" }), { method: "POST", body: JSON.stringify({ table: "message", ids: [id] }) });
+    S.messages = S.messages.filter(x => x.id !== id); logRender(); inboxRefresh(); toast("Message deleted");
+  } });
+}
+function threadDelete() {
+  const peer = S.peer;
+  if (!peer) return;
+  Page.form({ title: `Delete the conversation with ${nameOf(peer)}?`, body: '<p class="confirm-text">Every message between you two, for both of you.</p>', ok: "Delete conversation", tone: "danger", submit: async () => {
+    const { deleted_count } = await api("/my/message-delete-thread?" + new URLSearchParams({ user_id: peer.id }), { method: "DELETE" });
+    if (S.peer?.id === peer.id) { S.messages = []; S.after = null; logRender() }
+    inboxRefresh(); toast(`Conversation deleted (${deleted_count} message${deleted_count === 1 ? "" : "s"})`);
+  } });
+}
+// every message you sent and every message sent to you, 5000 at a time until none is left
+function allDelete() {
+  Page.form({ title: "Delete all your messages?", body: '<p class="confirm-text">Every message you sent or received, in every conversation, for both sides.</p>', ok: "Delete all", tone: "danger", submit: async () => {
+    let total = 0;
+    for (const column of ["created_by_id", "received_by_id"]) for (let more = true; more;) { const r = await api("/my/object-delete-all?" + new URLSearchParams({ table: "message", ownership_column: column }), { method: "DELETE" }); total += r.deleted_count; more = r.has_more }
+    S.messages = []; S.after = null; S.inbox = []; S.inboxAfter = null; logRender(); inboxRender(); toast(`${total} message${total === 1 ? "" : "s"} deleted`);
+  } });
 }
 
 /* ==== open and close ==== */
-// logged in (PAGE.onIn): the chat, and the last conversation again
-function chatOpen() {
-  $("log").innerHTML = "";
-  note("Logged in. Enter the other user's id and connect.");
-  render();
-  if (readStore().peer_id) connect();
-}
-// logged out (PAGE.onOut, also from another tab): close the conversation and forget it on screen
-function chatClose() {
-  clearTimeout(retryTimer); retryTimer = null; retryCount = 0;
-  if (ws) ws.close(1000);
-  ws = null; myId = null;
-  $("peer").value = "";
-  $("log").innerHTML = "";
-  render();
-}
-// one button: Connect opens the conversation with the typed user id; Disconnect closes it so the id can be changed
-$("connect").onclick = () => {
-  if (ws) { ws.close(1000); note("Disconnected"); return; }
-  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; retryCount = 0; }
+// logged in (PAGE.onIn): the inbox, the last conversation again, the socket
+function chatOpen(user) {
+  S.me = user?.id ?? Page.user()?.id;
+  $("app").hidden = false;
+  const peer = Page.read().peer;
+  if (peer?.id && peer.id !== S.me) select(peer, false); else chatRender();
+  inboxLoad();
   connect();
-};
-$("send").onsubmit = (event) => {
-  event.preventDefault();
-  const description = $("text").value.trim();
-  if (!description || !ws) return;
-  ws.send(JSON.stringify({received_by_id: parseInt($("peer").value, 10), description}));
-  $("text").value = "";
-};
-$("text").onkeydown = (event) => {
-  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("send").requestSubmit(); }
-};
+}
+// logged out (PAGE.onOut, also from another tab): close the socket and forget everything on screen
+function chatClose() {
+  clearTimeout(retryTimer); retryTimer = null; retryCount = 0; socketOff = false; pollStop();
+  if (ws) { const socket = ws; ws = null; socket.close(1000) }
+  live = false;
+  clearTimeout(inboxTimer);
+  Object.assign(S, { me: null, peer: null, messages: [], after: null, inbox: [], inboxAfter: null, users: [], usersAfter: null, query: "", known: new Map() });
+  S.inboxRun++; S.usersRun++; S.threadRun++;
+  $("userSearch").value = ""; $("text").value = ""; $("inbox").innerHTML = ""; $("userList").innerHTML = ""; $("log").innerHTML = "";
+  $("app").classList.remove("chatting");
+  $("app").hidden = true;
+  chatRender();
+}
+$("deleteAllBtn").innerHTML = $("deleteThreadBtn").innerHTML = svg(ICON.trash);
+$("backBtn").innerHTML = svg(ICON.back);
+$("blank").innerHTML = svg(ICON.chat);
+$("newBtn").innerHTML = svg(ICON.users);
+$("usersClose").innerHTML = svg(ICON.x);
+$("newBtn").addEventListener("click", usersOpen);
+$("usersClose").addEventListener("click", () => $("usersDialog").close());
+$("userSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { const q = $("userSearch").value.replace(/[\s%,|]/g, ""); if (q !== S.query) { S.query = q; usersLoad() } }, 250) });
+$("inbox").addEventListener("click", event => {
+  const person = event.target.closest(".person");
+  if (person) return select(S.known.get(Number(person.dataset.user)) || { id: Number(person.dataset.user) });
+  const more = event.target.closest("#moreInbox");
+  if (more) inboxMore(more);
+});
+$("userList").addEventListener("click", event => {
+  const person = event.target.closest(".person");
+  if (person) { $("usersDialog").close(); return select(S.known.get(Number(person.dataset.user)) || { id: Number(person.dataset.user) }) }
+  const more = event.target.closest("#moreUsers");
+  if (more) usersMore(more);
+});
+$("log").addEventListener("click", event => {
+  const del = event.target.closest("[data-delete]");
+  if (del) return messageDelete(Number(del.dataset.delete));
+  const older = event.target.closest("#olderBtn");
+  if (older) { older.disabled = true; threadLoad("older", older) }
+});
+$("backBtn").addEventListener("click", () => $("app").classList.remove("chatting"));
+$("deleteThreadBtn").addEventListener("click", threadDelete);
+$("deleteAllBtn").addEventListener("click", allDelete);
 Page.start();
 
 /* the Atom version, small after the page title: from GET /info (public), nothing when it fails */

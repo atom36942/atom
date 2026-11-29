@@ -68,7 +68,7 @@ class BlockingCallTests(unittest.IsolatedAsyncioTestCase):
             "ses email": func_email_send(app_state=state, service="ses", sender="a@b.c", to=["d@e.f"], subject="s", text="t"),
             "azure email": func_email_send(app_state=state, service="azure", sender="a@b.c", to=["d@e.f"], subject="s", text="t"),
             "s3 empty bucket": func_blob_container_ops(client_s3=s3, client_azure_blob=None, config_aws_s3_region_name="ap-south-1", service="s3", container="c", mode="empty"),
-            "celery enqueue": func_producer(queue="celery", client_celery_producer=celery, client_kafka_producer=None, client_rabbitmq_producer=None, client_redis_producer=None, channel="jobs", payload={}),
+            "celery enqueue": func_producer(broker="celery", client_celery_producer=celery, client_kafka_producer=None, client_rabbitmq_producer=None, client_redis_producer=None, task="jobs", payload={}),
         }
         for name, coroutine in calls.items():
             with self.subTest(call=name):

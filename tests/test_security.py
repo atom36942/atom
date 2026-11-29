@@ -24,7 +24,7 @@ from function import func_postgres_relation
 from function import func_blob_upload_file
 from function import func_blob_preview_urls_get
 from function import func_blob_upload_url
-from function import func_middleware_log_query_params
+from function import func_middleware_log_detail_row
 from function import func_middleware_api_response_error
 from function import func_middleware_client_ip
 from function import func_middleware_security_headers
@@ -66,14 +66,15 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
             return SimpleNamespace(**{"config_is_read_only": False, "client_postgres_log_api": object(), "func_postgres_create": AsyncMock(), "runtime_error_count": {}, "client_password_hasher": None,
                 "cache_postgres_schema_dict": {}, "cache_log_api_database": "master", "buffer_postgres_log_api": {}, "config_buffer_rows_max": 10, "func_column_regex": func_column_regex,
                 "func_buffer_limit": func_buffer_limit, **changes})
-        write = lambda app_state: func_middleware_log_api_write(app_state=app_state, request=request, response_type="error", status_code=401, start=0.0, error="token missing")
+        write = lambda app_state: func_middleware_log_api_write(app_state=app_state, request=request, api_id=31, response_type="error", status_code=401, start=0.0, error="token missing")
         for app_state in (state(config_is_read_only=True), state(client_postgres_log_api=None)):
             await write(app_state)
             app_state.func_postgres_create.assert_not_awaited()
         app_state = state()
         await write(app_state)
         row = app_state.func_postgres_create.call_args.kwargs["obj_list"][0]
-        self.assertEqual({key: row[key] for key in ("path", "method", "status_code", "response_type", "error", "ip_address", "query_param")}, {"path": "/my/profile", "method": "GET", "status_code": 401, "response_type": "error", "error": "token missing", "ip_address": "1.2.3.4", "query_param": "token=%5BREDACTED%5D&limit=5"})
+        self.assertEqual(row, {**row, "api_id": 31, "method": 1, "status_code": 401, "response_type": 5, "error": "token missing", "ip_address": "1.2.3.4"})    # codes, not text
+        self.assertTrue({"path", "query_param", "request_header"}.isdisjoint(row))    # no path; the query string only with config_is_log_api_detail
         app_state = state(func_postgres_create=AsyncMock(side_effect=RuntimeError("log db down")))
         with patch("builtins.print"): await write(app_state)
         self.assertEqual(app_state.runtime_error_count, {"log_api_write": 1})
@@ -319,8 +320,9 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         state.func_postgres_create.assert_not_awaited()
 
     def test_query_log_redacts_repeated_and_encoded_sensitive_keys(self):
-        params = QueryParams("table=product&limit=10&otp=123456&OTP=999999&access_token=private&password=secret&api%5Fkey=hidden&dsn=credentials&filter=private")
-        output = QueryParams(func_middleware_log_query_params(query_params=params))
+        request = Request({"type": "http", "method": "GET", "path": "/", "query_string": b"table=product&limit=10&otp=123456&OTP=999999&access_token=private&password=secret&api%5Fkey=hidden&dsn=credentials&filter=private", "headers": []})
+        detail = {"response_header": {}, "request": bytearray(), "request_size": 0, "request_type": "", "response": bytearray(), "response_size": 0, "response_type": "", "is_response_text": False, "max_bytes": 1024, "is_mask": False}
+        output = QueryParams(func_middleware_log_detail_row(request=request, detail=detail)["query_param"])
         self.assertEqual(output["table"], "product")
         self.assertEqual(output["limit"], "10")
         for key in ("otp", "OTP", "access_token", "password", "api_key", "dsn", "filter"):

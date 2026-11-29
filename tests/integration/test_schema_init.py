@@ -95,7 +95,7 @@ class SchemaInitTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_append_only_logs_refuse_updates_but_take_inserts(self):
         await self.init()
-        log_id = await self.pool.fetchval("INSERT INTO log_api (path, status_code) VALUES ('/x', 200) RETURNING id")
+        log_id = await self.pool.fetchval("INSERT INTO log_api (api_id, status_code) VALUES (1, 200) RETURNING id")
         with self.assertRaisesRegex(asyncpg.RaiseError, "operation not allowed on log_api"):
             await self.pool.execute("UPDATE log_api SET status_code = 500 WHERE id = $1", log_id)
         await self.pool.execute("UPDATE users SET password = $1 WHERE id = 1", PASSWORD_HASH + "x")    # the password log is written by its trigger

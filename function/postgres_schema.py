@@ -81,8 +81,12 @@ def func_postgres_log_database(*, schemas: dict) -> str | None:
     """The database whose schema has the log_api table (API logs go there), or None."""
     return next((name for name, schema in schemas.items() if "log_api" in ((schema or {}).get("table") or {})), None)
 
+def func_config_api_names(*, config_api: dict) -> dict:
+    """{id: path} for every config_api route with an int id: how log_api.api_id (and a permission) is named."""
+    return {cfg["id"]: path for path, cfg in sorted((config_api or {}).items(), key=lambda item: item[1].get("id", 0) if isinstance(item[1], dict) else 0) if isinstance(cfg, dict) and isinstance(cfg.get("id"), int)}
+
 def func_postgres_int_mapping(*, schemas: dict, config_users_role_label: dict = None, config_api: dict = None) -> dict:
-    """{database: {table: {column: {code: label}}}} for /info: each column's int_mapping, plus master users.role (config_users_role_label) and users.permissions (each config_api route with user_check_permission: its id -> its path)."""
+    """{database: {table: {column: {code: label}}}} for /info: each column's int_mapping, plus master users.role (config_users_role_label), users.permissions (each config_api route with user_check_permission: its id -> its path) and the log database's log_api.api_id (every route: its id -> its path)."""
     mapping = {}
     for name, schema in schemas.items():
         for table, columns in func_postgres_schema_columns(config_postgres_schema=schema).items():
@@ -91,6 +95,8 @@ def func_postgres_int_mapping(*, schemas: dict, config_users_role_label: dict = 
     users = mapping.setdefault("master", {}).setdefault("users", {})
     if config_users_role_label: users["role"] = dict(config_users_role_label)
     users["permissions"] = {cfg["id"]: path for path, cfg in sorted((config_api or {}).items(), key=lambda item: item[1].get("id", 0) if isinstance(item[1], dict) else 0) if isinstance(cfg, dict) and cfg.get("user_check_permission") and isinstance(cfg.get("id"), int)}
+    log_database = func_postgres_log_database(schemas=schemas)
+    if log_database: mapping.setdefault(log_database, {}).setdefault("log_api", {})["api_id"] = func_config_api_names(config_api=config_api)    # every route: its id -> its path
     return mapping
 
 def func_postgres_users_access(*, config_users_token_column: list = None, config_users_private_read_column: list = None, config_users_update_alone_column: list = None) -> dict:

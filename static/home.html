@@ -35,9 +35,8 @@ body{margin:0;min-height:100vh;background:linear-gradient(180deg,var(--bg-top),v
 [hidden]{display:none!important}
 .wrap{max-width:720px;margin:0 auto;padding:0 20px}
 .hero{background:var(--hero);color:var(--hero-text);padding:36px 0 64px}
-.hero .wrap{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.hero .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 h1{margin:0;font-size:24px;font-weight:700;letter-spacing:.2px}
-.sub{margin:4px 0 0;color:var(--hero-muted);font-size:13px}
 .tools{display:flex;gap:8px;flex:0 1 368px;min-width:220px}
 .search{position:relative;flex:1}
 .search input{width:100%;height:40px;padding:0 34px 0 12px;font:inherit;font-size:14px;color:var(--hero-text);background:var(--hero-field);border:1px solid var(--hero-line);border-radius:8px;outline:none;transition:border-color .2s,background .2s}
@@ -68,7 +67,9 @@ td.col-path{color:var(--muted);font:12px var(--mono)}
 .message{padding:40px 20px;text-align:center;color:var(--muted);background:var(--card);border:1px dashed var(--line);border-radius:12px}
 .message.error{color:var(--error)}
 @media (max-width:560px){.wrap{padding:0 14px}.hero{padding:24px 0 56px}.tools{flex:1 1 100%}.col-path{display:none}}
-.atom-ver{margin-left:6px;font-size:11px;font-weight:400;letter-spacing:0;color:var(--muted);opacity:.7;vertical-align:middle}
+.atom-ver{display:block;margin-top:2px;font-size:11px;font-weight:400;line-height:1.4;letter-spacing:0;color:var(--muted);opacity:.7}    /* the version, under the page name */
+:root{--clear-red:#f07470}:root[data-theme="light"]{--clear-red:#c62828}
+input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;width:12px;height:12px;margin-left:6px;cursor:pointer;background:var(--clear-red);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6 6 18' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6 6 18' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat}    /* a search box's ×: red in both themes, as on every page */
 </style>
 </head>
 <body>
@@ -76,7 +77,6 @@ td.col-path{color:var(--muted);font:12px var(--mono)}
   <div class="wrap">
     <div>
       <h1>Pages<span class="atom-ver"></span></h1>
-      <p class="sub" id="count">Loading pages...</p>
     </div>
     <div class="tools">
       <label class="search"><input type="search" id="search" placeholder="Search pages" autocomplete="off" spellcheck="false" aria-label="Search pages"><kbd>/</kbd></label>
@@ -108,7 +108,7 @@ const render = () => {
   const shown = pages.filter(p => !query || `${p.name} ${p.url} ${p.folder}`.toLowerCase().includes(query));
   pagesEl.innerHTML = shown.map((p, i) => `<tr><td class="col-n">${i + 1}</td><td class="col-page"><a href="${he(p.url)}" target="_blank" rel="noopener"><span class="badge c${pages.indexOf(p) % 6}" aria-hidden="true">${he(p.name.charAt(0))}</span>${he(p.name)}</a></td><td class="col-path" title="${he(p.url)}">${he(p.url)}</td><td class="col-open"><a class="open" href="${he(p.url)}" target="_blank" rel="noopener" title="Open ${he(p.name)} in a new tab" aria-label="Open ${he(p.name)} in a new tab">${OPEN_ICON}</a></td></tr>`).join("");
   document.getElementById("panel").hidden = !shown.length;
-  showMessage(!pages.length ? "No pages yet: add an .html file to static_extend/." : shown.length ? "" : "No page matches your search.");
+  showMessage(!pages.length ? "No pages" : shown.length ? "" : "No match");
 };
 
 searchEl.addEventListener("input", render);
@@ -130,10 +130,8 @@ document.addEventListener("keydown", e => {
     const body = await response.json();
     if (!response.ok || body.status !== 1) throw new Error(body.message || response.statusText);
     pages = body.message;
-    document.getElementById("count").textContent = `${pages.length} ${pages.length === 1 ? "page" : "pages"}`;
     render();
   } catch (error) {
-    document.getElementById("count").textContent = "";
     showMessage(`Could not load the page list: ${error.message}`, true);
   }
 })();
