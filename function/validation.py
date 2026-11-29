@@ -26,14 +26,14 @@ def func_role_allowed_values(*, roles: list) -> list | None:
     return None if "*" in (roles or []) else roles
 
 def func_check_table_access(*, app_state: State, connection: str = None, table: str, group: str, action: str, relation: list = None) -> None:
-    """Refuse a table (and every table a read joins through relation) not listed in control.<group>_<action> (public_create, private_read, my_update, admin_read, ...) of config_postgres_schema_<connection>: a table is closed unless listed, for every group, admin included (["*"] in admin_read: every table of that database). A database without a schema is closed to every table route (403)."""
+    """Refuse a table (and every table a read joins through relation) not listed in control.tier.<tier>.<action> (tier.public.create, tier.private.read, tier.my.update, tier.admin.read, ...) of config_postgres_schema_<connection>: a table is closed unless listed, for every group, admin included (["*"] in admin_read: every table of that database). A database without a schema is closed to every table route (403)."""
     database = connection or "master"
     rules = (getattr(app_state, "cache_postgres_table_rule", None) or {}).get(database)
     tables = [(table, action)] + [(parts[1], "read") for rel in relation or [] if len(parts := [p.strip() for p in rel.split(",", 4)]) >= 2]
     for name, needed in tables:
         if rules is None: raise func_api_error(message=f"{group} {needed} not allowed for table: {name} (database {database} has no config_postgres_schema_{database}: add one whose control lists the tables to open)", status_code=403)
         if needed in ((rules.get(name) or {}).get(group) or []) or needed in ((rules.get("*") or {}).get(group) or []): continue
-        raise func_api_error(message=f"{group} {needed} not allowed for table: {name} (add \"{name}\" to control.{group}_{needed} in config_postgres_schema_{database})", status_code=403)
+        raise func_api_error(message=f"{group} {needed} not allowed for table: {name} (add \"{name}\" to control.tier.{group}.{needed} in config_postgres_schema_{database})", status_code=403)
 
 def func_check_table_column_exists(*, app_state: State = None, cache_postgres_schema: dict = None, table: str, column: str, purpose: str = None) -> None:
     """Validate that table schema contains specified column."""

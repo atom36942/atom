@@ -2,20 +2,20 @@
 
 Atom provides a powerful, high-performance generic CRUD engine that operates across any PostgreSQL table without requiring individual repetitive boilerplate handlers.
 
-Endpoints are split into **access tiers** (`/my/*`, `/public/*`, `/private/*`, `/admin/*`) backed by strict schema validation, ownership guards, and batch limit controls.
+Endpoints are split into **[tiers](about.md#tiers)** (`/my/*`, `/public/*`, `/private/*`, `/admin/*`) backed by strict schema validation, ownership guards, and batch limit controls.
 
 ---
 
-## 1. Access Tiers & Scopes
+## 1. Access Tiers
 
-| Scope Tier | Base Path | Target Audience | Ownership Enforcement |
+| Tier | Base Path | Target Audience | Ownership Enforcement |
 | :--- | :--- | :--- | :--- |
 | **User** | `/my/object-*` | Authenticated users | Create stamps the creator; read, update, and delete default to creator ownership and accept an operation-approved `ownership_column`. |
 | **Public** | `/public/object-*` | Anonymous / Unauthenticated | All rows. |
 | **Private** | `/private/object-*` | Any logged-in user | All rows, read only. |
 | **Admin** | `/admin/object-*` | Root and users granted the route's id | Any row. |
 
-Each schema's `control` lists the tables each tier may use per action (`"public_read": ["task"]`, `"my_create": ["task"]`, `"admin_read": ["*"]`, ...); a table not listed is refused with 403, `/admin` included, and so is every table of a database without a schema ([control](config.md#control)). `["*"]` (every table of the database) is allowed only in the admin lists. A `relation=` read needs the same tier's `read` on every joined table.
+Each schema's `control` lists the tables each tier may use per action (`"tier": {"public": {"read": ["task"]}, "my": {"create": ["task"]}, "admin": {"read": ["*"]}}`); a table not listed is refused with 403, `/admin` included, and so is every table of a database without a schema ([control](config.md#control)). `["*"]` (every table of the database) is allowed only in the admin lists. A `relation=` read needs the same tier's `read` on every joined table.
 
 ---
 
@@ -330,7 +330,7 @@ Each object-read route has a CSV export with the same access and rules, download
 | `/my/object-read-export` | token | the caller's rows (ownership condition from the token; accepts `ownership_column`) |
 | `/private/object-read-export` | token | tables in the private read policy |
 | `/public/object-read-export` | none | tables in the public read policy |
-| `/admin/object-read-export` | the route's id in `users.permissions` | tables in `admin_read` (Atom's master: `["*"]`, every table) |
+| `/admin/object-read-export` | the route's id in `users.permissions` | tables in `control.tier.admin.read` (Atom's master: `["*"]`, every table) |
 
 They accept `table`, `filter`, `order`, `column`, and `connection` with the same meaning as the matching object-read route, plus an optional `limit` (rows wanted, 1 to `config_export_limit`; larger is a 400), and nothing else: no `after` or `relation`. Blocked columns such as `password` are never exported, including by admins.
 
@@ -388,7 +388,7 @@ Use these before writing a project route; most screens need nothing else.
 | Create, change, delete your own rows | `/my/object-create`, `/my/object-update`, `/my/object-delete` | `table`; update and delete only the caller's rows |
 | Selected users read, change or delete anyone's rows (a support team, a shared task list) | `/admin/object-create`, `-read`, `-read-export`, `-update`, `-delete` | `table`; the user holds that route's id in `users.permissions` |
 
-Pick the tier by who calls: `/my` (own rows), `/private` (any logged-in user, all rows), `/public` (no login), `/admin` (root and users granted the route's id); the table must be in that tier's access list in `control` (`admin_*` in Atom's master is `["*"]`, every table). Hide columns with `read_blocked` on the column. Write a project route only for joins, several different lists in one statement, computed filters or business checks.
+Pick the tier by who calls: `/my` (own rows), `/private` (any logged-in user, all rows), `/public` (no login), `/admin` (root and users granted the route's id); the table must be in that tier's list in `control.tier` (`tier.admin` in Atom's master is `["*"]`, every table). Hide columns with `read_blocked` on the column. Write a project route only for joins, several different lists in one statement, computed filters or business checks.
 
 ---
 
@@ -398,7 +398,7 @@ Executes single or bulk updates in one transaction, up to 5,000 rows per stateme
 
 ### Features:
 - **Bulk Updates**: Each row can get different values. When every updated column has a simple type (numbers, boolean, text, uuid, dates and times), each column is sent as one array and joined on `id` (`UPDATE ... FROM unnest($1::bigint[], $2::text[], ...)`), so cost grows in a straight line with the rows; JSON, array and PostGIS columns use a `CASE` per column. If an `id` repeats in one request, its first values are used.
-- **Audit Stamping**: Stamps `updated_by_id = current_user.id` (the table needs that column) and the database trigger sets `updated_at` (`control.is_updated_at_set`). Audit and `write_blocked` columns in the body are refused (400).
+- **Audit Stamping**: Stamps `updated_by_id = current_user.id` (the table needs that column) and the database trigger sets `updated_at` (`control.global.is_updated_at_set`). Audit and `write_blocked` columns in the body are refused (400).
 - **Ownership Verification**: `/my/object-update` defaults to `created_by_id` and accepts only a column whose `ownership` lists `update`. The selected column is matched to the authenticated user ID.
 
 ### Request Example:
@@ -423,7 +423,7 @@ The effective condition is `id = 135 AND assigned_to_id = current_user.id`. If o
 
 ### Anyone's rows, for selected users (the admin object routes)
 
-A user granted an admin object route's id may call it, whatever their role: 67 `/admin/object-read`, 65 `-create`, 66 `-update`, 72 `-delete`; nobody but root holds them until granted. The route works on the tables in `admin_read`, `admin_create`, `admin_update` or `admin_delete` of the database it runs on (Atom's master: `["*"]`, every table; `users` is never written through it); protected columns cannot change, `created_by_id`/`updated_by_id` is the caller, the batch limit applies. A grant is the whole route, every table its admin list opens ([auth-permission.md](auth-permission.md#admin-routes-one-id-each)).
+A user granted an admin object route's id may call it, whatever their role: 67 `/admin/object-read`, 65 `-create`, 66 `-update`, 72 `-delete`; nobody but root holds them until granted. The route works on the tables in `control.tier.admin.read`, `create`, `update` or `delete` of the database it runs on (Atom's master: `["*"]`, every table; `users` is never written through it); protected columns cannot change, `created_by_id`/`updated_by_id` is the caller, the batch limit applies. A grant is the whole route, every table its admin list opens ([auth-permission.md](auth-permission.md#admin-routes-one-id-each)).
 
 ```bash
 # grant a user update and delete of anyone's rows (an admin, PUT /admin/user-update)
@@ -441,7 +441,7 @@ Body contains an explicit array of integer `ids`:
 ```json
 {"table": "test", "ids": [1, 2, 3]}
 ```
-For ordinary tables, deletes rows where `id = ANY()` AND `created_by_id = current_user.id` by default; the table must be in `control.my_delete`. `table=users` is refused: a user deletes their account with `DELETE /my/user-delete`.
+For ordinary tables, deletes rows where `id = ANY()` AND `created_by_id = current_user.id` by default; the table must be in `control.tier.my.delete`. `table=users` is refused: a user deletes their account with `DELETE /my/user-delete`.
 
 ### 2. Delete Consumer / Owned Records (`POST /my/object-delete?ownership_column=received_by_id`)
 Pass the optional `ownership_column` query parameter to select a column whose `ownership` lists `delete`; it defaults to `created_by_id` when omitted. Keep `table` and `ids` in the JSON body, for example `{"table": "message", "ids": [1, 2, 3]}`. Rows must match both a supplied ID and `<ownership_column> = current_user.id`. `table=users` is refused; a user deletes their account with `DELETE /my/user-delete`.
@@ -458,7 +458,7 @@ Pass the optional `ownership_column` query parameter to select a column whose `o
 
 ### 3. Bulk Wipe User Records (`DELETE /my/object-delete-all`)
 Wipes all records belonging to the current user in a table in batches capped by `config_batch_item_limit` (1,000 by default) to prevent database locks and gateway timeouts on very large tables. Guarded by:
-- The table must be in `control.my_delete_all`.
+- The table must be in `control.tier.my.delete_all`.
 - The ownership column must be `created_by_id` or a column of the table whose `ownership` lists `delete`.
 
 The optional `ownership_column` query parameter defaults to `created_by_id`. Rows must belong to the logged-in user through the selected column. Bulk deletion of `users` is always rejected.

@@ -315,7 +315,7 @@ Type `2` rows are recorded when credentials are issued, before browser upload.
 Their existence does not prove that bytes reached storage. There is no upload
 completion verification endpoint in the current implementation.
 
-`blob` is in `control.my_read` (and `my_create`, `my_update`, `my_delete`) of `config_postgres_schema_master`, so a user lists their own rows (`filter` is a JSON list, URL-encoded):
+`blob` is in `control.tier.my.read` (and `create`, `update`, `delete`) of `config_postgres_schema_master`, so a user lists their own rows (`filter` is a JSON list, URL-encoded):
 
 ```text
 GET /my/object-read?table=blob&filter=%5B%22deleted_at%20is%20null%22%5D&limit=20

@@ -35,7 +35,7 @@ Every table route (`/public`, `/private`, `/my`, `/admin` object and table-colum
 A read replica of master lists what each group reads there, in a schema with `control` only (no `table`: Atom connects and gates, never alters it):
 ```python
 # config_extend.py (config_postgres_url_replica1 in .env)
-config_postgres_schema_replica1 = {"control": {"public_read": ["product"], "private_read": ["product", "report"], "admin_read": ["*"]}}
+config_postgres_schema_replica1 = {"control": {"tier": {"public": {"read": ["product"]}, "private": {"read": ["product", "report"]}, "admin": {"read": ["*"]}}}}
 ```
 
 | Schema | What it opens |
@@ -47,7 +47,7 @@ config_postgres_schema_replica1 = {"control": {"public_read": ["product"], "priv
 
 | On `?connection=replica1` | What happens |
 |---|---|
-| Reads (`object-read`, exports, group-by, distinct) | Read from the replica when its `control` lists the table for that group (`public_read`, `private_read`, `my_read`, `admin_read`) |
+| Reads (`object-read`, exports, group-by, distinct) | Read from the replica when its `control` lists the table for that tier (`tier.public.read`, `tier.private.read`, `tier.my.read`, `tier.admin.read`) |
 | Mark-as-read (`/my/object-read` with `received_by_id`) | Written to the database it read from: a read-only replica refuses it, so read messages from master |
 | `/my/profile`, `/private/user-read` and every user route | Always master; they take no `connection` |
 | A write route flagged for `connection` | Refused (403) unless the replica's `control` lists the table; give the replica a read-only login too |
@@ -57,7 +57,7 @@ config_postgres_schema_replica1 = {"control": {"public_read": ["product"], "priv
 | Step | Set | Result |
 |---|---|---|
 | 1 | `.env`: `config_postgres_url_shop=postgresql://reader:<password>@<host>:5432/shop`, alone | Pool opened, tables read, startup never changes `shop`. Every table route on `?connection=shop` answers 403 `database shop has no config_postgres_schema_shop: add one whose control lists the tables to open`; query runners, PgWeb and `/admin/postgres-schema` work by permission id; project code uses `client_postgres_dict["shop"]` |
-| 2 | `config_extend.py`: `config_postgres_schema_shop = {"control": {"public_read": ["product", "category"], "private_read": ["order"], "admin_read": ["*"]}}` | Startup checks those tables exist in `shop` (stops naming a missing one) and changes nothing. `GET /public/object-read?connection=shop&table=product` works (also group-by, distinct, export); `table=order` on `/public` is 403 `add "order" to control.public_read in config_postgres_schema_shop`; admins read any table there |
+| 2 | `config_extend.py`: `config_postgres_schema_shop = {"control": {"tier": {"public": {"read": ["product", "category"]}, "private": {"read": ["order"]}, "admin": {"read": ["*"]}}}}` | Startup checks those tables exist in `shop` (stops naming a missing one) and changes nothing. `GET /public/object-read?connection=shop&table=product` works (also group-by, distinct, export); `table=order` on `/public` is 403 `add "order" to control.tier.public.read in config_postgres_schema_shop`; admins read any table there |
 
 An outside table has no column rules, so every column is visible to the groups it is opened to: open only tables safe to show whole. A table without `id` is read with `order=`.
 
@@ -73,7 +73,7 @@ An outside table has no column rules, so every column is visible to the groups i
 
 Routes Atom flags: the reads `/my/object-read`, `/my/object-read-export`, `/my/message-inbox`, `/my/message-thread`, `/private/object-read`, `/private/object-read-export`, `/private/table-column-groupby`, `/private/table-column-distinct`, `/public/object-read`, `/public/object-read-export`, `/public/table-column-groupby`, `/public/table-column-distinct`, `/admin/object-read`, `/admin/object-read-export`, `/admin/table-column-groupby`, `/admin/table-column-distinct`, `/admin/postgres-schema`, `/admin/postgres-info`, `/admin/postgres-slow-queries`, `/admin/postgres-slow-queries-reset`, `/admin/postgres-query-runner-read`, `/admin/postgres-query-runner-read-export`, `/admin/postgres-query-ai`, `/admin/postgres-import`, `/admin/postgres-query-runner-write` and `/admin/monitor` (its Database tab); the writes `/my/object-create`, `/my/object-update`, `/my/object-delete`, `/my/object-delete-all`, `/my/message-delete-thread`, `/public/object-create`, `/admin/object-create`, `/admin/object-update` and `/admin/object-delete`. **One rule:** every route that takes a `table` takes `?connection=` and checks that database's `control` lists; every other route is checked only by its login, role or permission id (the Postgres tools take `?connection=` too). The list in `config_api` is the source of truth; a project flags its own routes the same way.
 
-**Writes on another database.** Every generic write route (`object-create`, `object-update`, `object-delete` and `object-delete-all` under `/my` and `/admin`, and `/public/object-create`) checks access in the chosen database's `control` (`/admin` writes in its `admin_create`, `admin_update`, `admin_delete`) and its columns (`created_by_id`, `updated_by_id`, the ownership column) against that database's schema, and writes there; buffered rows (`mode=buffer`) are flushed to that database and queued jobs (`broker=`) carry its name to the consumer. Atom flags all of them: a write reaches a database only when that database's schema lists the table in the group's write list (`public_create`, `my_create`, `admin_update`, ...).
+**Writes on another database.** Every generic write route (`object-create`, `object-update`, `object-delete` and `object-delete-all` under `/my` and `/admin`, and `/public/object-create`) checks access in the chosen database's `control` (`/admin` writes in its `tier.admin.create`, `update`, `delete`) and its columns (`created_by_id`, `updated_by_id`, the ownership column) against that database's schema, and writes there; buffered rows (`mode=buffer`) are flushed to that database and queued jobs (`broker=`) carry its name to the consumer. Atom flags all of them: a write reaches a database only when that database's schema lists the table in the tier's write list (`tier.public.create`, `tier.my.create`, `tier.admin.update`, ...).
 
 Two controls decide where a write can go: the database's `control` write lists (closed unless listed), and what the database user in `config_postgres_url_<name>` may do. Give each URL only the rights it needs: a read-only user for replicas and reporting databases. `/admin/postgres-query-runner-write` writes to any database its URL may write to, for users granted its id (86). A write the database refuses (a read-only replica) is an error, never redirected to master. Mark-as-read goes to the database it read from; `last_active_at` always to master ([read replicas](#read-replicas-and-other-databases-closed-until-their-schema-opens-them)).
 
@@ -92,14 +92,14 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/admin/postgres-sch
 
 Each database has its own schema: `config_postgres_schema_<name>` is applied at startup to the database of `config_postgres_url_<name>`, master first. `config_postgres_schema_master` holds Atom's tables; a project adds one for another database in `config_extend.py`, and that database gets exactly what its schema lists (nothing of Atom's, no `users`). `table` and `sql` are optional: a schema with `control` only gates tables made outside Atom without changing them. A schema naming a database without a URL stops startup, and so does an access list naming a table that is not in that database.
 
-A schema is `{"table", "control", "sql"}`. Each table is `{"column": [...]}`; its column keys hold the column's rules (`read_blocked`, `write_blocked`, `ownership`, `regex`, `int_mapping`). `control` holds the database's rules: extensions, switches, which tables each route group may use (`public_read`, `private_read`, `my_create`, ..., `admin_read`; closed unless listed; `["*"]` in an admin list = every table of that database), `row_update_disabled`, `row_delete_disabled`, `row_delete_max`, `buffer_limit` and `retention_day`. The schema is the one place a table's structure, access and labels are set; the keys and who enforces each are in [config.md](config.md#parts).
+A schema is `{"table", "control", "sql"}`. Each table is `{"column": [...]}`; its column keys hold the column's rules (`read_blocked`, `write_blocked`, `ownership`, `regex`, `int_mapping`). `control` holds the database's rules in four parts: `global` (extensions, switches), `table` (`buffer_limit`, `retention_day`), `row` (`update_disabled`, `delete_disabled`, `delete_max`) and `tier` (which tables each tier may use: `tier.public.read`, `tier.my.create`, ..., `tier.admin.read`; closed unless listed; `["*"]` in `tier.admin` = every table of that database). The schema is the one place a table's structure, access and labels are set; the keys and who enforces each are in [config.md](config.md#parts).
 
 When `config_is_postgres_schema_init = True`, Atom inspects and automatically migrates each database on startup:
-- Creates the PostgreSQL extensions of its `control.extension`.
+- Creates the PostgreSQL extensions of its `control.global.extension`.
 - Creates missing tables declared in its `table` part, with their primary key: `id`, several columns (`device`, `time`), or none.
 - Adds missing columns and alters types if necessary.
 - Installs unique constraints, checks and indexes from the column specs.
-- Attaches Atom's triggers (`is_truncate_disabled`, `is_updated_at_set`, `is_protected_delete_disabled`, `row_update_disabled`, `row_delete_disabled`, `row_delete_max`) only to the tables that database's schema lists.
+- Attaches Atom's triggers (`global.is_truncate_disabled`, `global.is_updated_at_set`, `global.is_protected_delete_disabled`, `row.update_disabled`, `row.delete_disabled`, `row.delete_max`) only to the tables that database's schema lists.
 - Only in `master`: the users setup, by the flat settings `config_is_root_user` (seeds and guards `admin`, id 1, role 1), `config_is_users_password_log`, `config_is_users_delete_log` and `config_is_totp_clear` (the `users` triggers).
 - Runs its `sql` part last (for example `create_hypertable`, [timescaledb.md](timescaledb.md)).
 
@@ -107,7 +107,7 @@ When `config_is_postgres_schema_init = True`, Atom inspects and automatically mi
 # config_extend.py: a second database, telematics (config_postgres_url_telematics in .env)
 config_postgres_schema_telematics = {
 "table": {"reading": {"column": [{"name": "device", "datatype": "text", "is_primary_key": True}, {"name": "time", "datatype": "timestamptz", "is_primary_key": True}, {"name": "speed", "datatype": "real"}]}},
-"control": {"extension": ["timescaledb"], "admin_read": ["*"], "admin_create": ["*"]},
+"control": {"global": {"extension": ["timescaledb"]}, "tier": {"admin": {"create": ["*"], "read": ["*"]}}},
 "sql": {"reading_hypertable": "SELECT create_hypertable('reading', 'time', if_not_exists => TRUE)"},
 }
 ```
@@ -133,14 +133,14 @@ It plans every database that has a schema and a URL. It reads the catalog on a r
 |---|---|
 | Connect | `.env`: `config_postgres_url_<name>=postgresql://...`; the user owns the database's `public` schema (Atom creates the tables). Optional: `config_postgres_pool_max_size_<name>` |
 | Schema | `config_extend.py`: `config_postgres_schema_<name> = {"table": {...}, "control": {...}, "sql": {...}}`, the same `<name>`, written whole (no Atom base). Column keys as in master ([config.md](config.md#column-keys)). Without a schema the database is closed to every table route; tables made outside Atom need only `control` ([read replicas](#read-replicas-and-other-databases-closed-until-their-schema-opens-them)) |
-| Extensions | `control.extension` of that schema (`["timescaledb", "postgis"]`). One the user may not create: an admin runs `CREATE EXTENSION` once; startup skips it with a warning |
+| Extensions | `control.global.extension` of that schema (`["timescaledb", "postgis"]`). One the user may not create: an admin runs `CREATE EXTENSION` once; startup skips it with a warning |
 | Login | Nothing: users, tokens and permissions stay on master; the same token works on every database |
-| Admin routes | `/admin/object-*`, `/admin/table-column-*`, `/admin/postgres-import` with `?connection=<name>` need both the route's id in `master.users.permissions` (root has all of them) and the table in that schema's `admin_create`, `admin_read`, `admin_update` or `admin_delete`; `["*"]` there opens every table of the database (`"admin_read": ["*"]`) |
-| Other routes | List the tables in that schema's `control`: `public_read`, `private_read`, `my_read`, ... (closed unless listed). Reads take `?connection=` already; `/my` and `/public` writes need `"is_connection_param": True` on their `config_api` entry. `/my` needs `created_by_id` (and `updated_by_id` for update); `/public/object-create` needs `created_by_id` |
+| Admin routes | `/admin/object-*`, `/admin/table-column-*`, `/admin/postgres-import` with `?connection=<name>` need both the route's id in `master.users.permissions` (root has all of them) and the table in that schema's `control.tier.admin` (`create`, `read`, `update` or `delete`); `["*"]` there opens every table of the database (`"admin": {"read": ["*"]}`) |
+| Other routes | List the tables in that schema's `control.tier`: `public.read`, `private.read`, `my.read`, ... (closed unless listed). Reads take `?connection=` already; `/my` and `/public` writes need `"is_connection_param": True` on their `config_api` entry. `/my` needs `created_by_id` (and `updated_by_id` for update); `/public/object-create` needs `created_by_id` |
 | Columns the routes need | Every generic create (`/my`, `/public`, `/admin`) needs a `created_by_id` column, every update an `updated_by_id`; soft delete a `deleted_at`. A table without `id` is read with `order=`; its update, delete and relation fetch, and the create of a table without `created_by_id` (device points), are the feature's own routes or `func_postgres_create` |
-| Buffered writes | `mode=buffer` on a create, or `func_postgres_create(mode="buffer", connection="<name>")` from code; `control.buffer_limit` per table; `config_postgres_buffer_flush_auto_sec_<name>` for its own interval ([buffering](#4-in-memory-write-buffering)) |
-| Retention | `control.retention_day` (needs a `created_at` column; deleted hourly by `script/postgres_cleanup.py`), or for a hypertable a TimescaleDB policy in `sql` ([timescaledb.md](timescaledb.md)) |
-| Guards | `control.is_truncate_disabled` is on by default; `row_update_disabled`, `row_delete_disabled`, `row_delete_max` as needed (`row_delete_max` never on a hypertable) |
+| Buffered writes | `mode=buffer` on a create, or `func_postgres_create(mode="buffer", connection="<name>")` from code; `control.table.buffer_limit` per table; `config_postgres_buffer_flush_auto_sec_<name>` for its own interval ([buffering](#4-in-memory-write-buffering)) |
+| Retention | `control.table.retention_day` (needs a `created_at` column; deleted hourly by `script/postgres_cleanup.py`), or for a hypertable a TimescaleDB policy in `sql` ([timescaledb.md](timescaledb.md)) |
+| Guards | `control.global.is_truncate_disabled` is on by default; `row.update_disabled`, `row.delete_disabled`, `row.delete_max` as needed (`row.delete_max` never on a hypertable) |
 | Check | `venv/bin/python -m script.postgres_schema_plan --db <name>` shows what the next start changes; `GET /admin/postgres-schema?connection=<name>` what Atom sees |
 
 Master only, whatever the database: the users-delete worker and `script.postgres_backup`. `/admin/postgres-query-runner-write?connection=<name>` runs one `INSERT`, `UPDATE` or `DELETE` on any database (id 86). Example calls on `telematics`:
@@ -203,7 +203,7 @@ await app_state.func_postgres_create(client_postgres=app_state.client_postgres_d
 Rows are taken out of the buffer before each insert, so concurrent requests never insert the same rows twice or lose rows added meanwhile. A failed insert puts its rows back at the front for the next flush.
 
 ### Periodic Background Flush Loop:
-Atom runs a periodic background task (`func_postgres_buffer_flush_periodic_task`) draining both buffers, each database every `config_postgres_buffer_flush_auto_sec_<name>` seconds when set, else every `config_postgres_buffer_flush_auto_sec` (default 60s): for example `config_postgres_buffer_flush_auto_sec_telemetry=2` writes device points every 2 seconds while master keeps its minute. A name without a `config_postgres_url_<name>` stops startup. Each flush acquires `runtime_lock_postgres_buffer_flush` to serialize flushes and ensure no lost writes. A buffer is also written when one key reaches its row limit (the table's `buffer_limit`, else 100), on `GET /admin/sync` and once more at shutdown.
+Atom runs a periodic background task (`func_postgres_buffer_flush_periodic_task`) draining both buffers, each database every `config_postgres_buffer_flush_auto_sec_<name>` seconds when set, else every `config_postgres_buffer_flush_auto_sec` (default 60s): for example `config_postgres_buffer_flush_auto_sec_telemetry=2` writes device points every 2 seconds while master keeps its minute. A name without a `config_postgres_url_<name>` stops startup. Each flush acquires `runtime_lock_postgres_buffer_flush` to serialize flushes and ensure no lost writes. A buffer is also written when one key reaches its row limit (the table's `control.table.buffer_limit`, else 100), on `GET /admin/sync` and once more at shutdown.
 
 Buffered rows live in the process's memory: rows not yet flushed are lost if the process crashes. Keep the interval short for data a sender won't send again, and fill gaps from the sender's history API with `on_conflict="nothing"`.
 
@@ -227,4 +227,4 @@ config_postgres_url_master=postgresql://atom:pass@primary-db:5432/atom
 config_postgres_url_logs=postgresql://logger:pass@logs-db:5432/atom_logs
 config_postgres_db_log_api=logs
 ```
-`config_postgres_db_log_api` (default `"master"`) names the database. At startup Atom moves its own `log_api` table and that table's control entries (access lists, `row_update_disabled`, `buffer_limit`, `retention_day`; an admin `["*"]` on master keeps covering it) from master's schema into that database's schema, creating `config_postgres_schema_logs` when the project has none, and creates the table there. Writes, the background flush, cleanup, the Monitor page's Log API tab ("· logs database") and `/my/api-usage` all use it; `/admin/monitor?view=app` shows it as `log_database`. Leave `log_api` in `config_postgres_schema_master` (Atom's definition): startup stops when `config_postgres_db_log_api` names a database without a `config_postgres_url_<name>`, or when `log_api` ends up in two schemas.
+`config_postgres_db_log_api` (default `"master"`) names the database. At startup Atom moves its own `log_api` table and that table's control entries (tier lists, `row.update_disabled`, `table.buffer_limit`, `table.retention_day`; an admin `["*"]` on master keeps covering it) from master's schema into that database's schema, creating `config_postgres_schema_logs` when the project has none, and creates the table there. Writes, the background flush, cleanup, the Monitor page's Log API tab ("· logs database") and `/my/api-usage` all use it; `/admin/monitor?view=app` shows it as `log_database`. Leave `log_api` in `config_postgres_schema_master` (Atom's definition): startup stops when `config_postgres_db_log_api` names a database without a `config_postgres_url_<name>`, or when `log_api` ends up in two schemas.

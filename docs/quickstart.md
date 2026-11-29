@@ -53,7 +53,7 @@ export TOKEN="eyJhbGciOi..."
 
 ## 2. Create a Record
 
-Insert a new record into a table open to `/my` creates (listed in its schema's `control.my_create`; Atom's `test` is) using `/my/object-create`:
+Insert a new record into a table open to `/my` creates (listed in its schema's `control.tier.my.create`; Atom's `test` is) using `/my/object-create`:
 
 ```bash
 curl -X POST "http://localhost:8000/my/object-create?table=test" \

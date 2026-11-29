@@ -16,13 +16,14 @@ def func_postgres_schema_dict(*, values: dict) -> dict:
     if target != "master" and isinstance(master, dict) and "log_api" in (master.get("table") or {}):
         moved, master_control = dict(found.get(target) or {}), dict(master.get("control") or {})
         moved_control = dict(moved.get("control") or {})
-        for key, value in list(master_control.items()):
+        moved_flat = func_postgres_control_flat(control=moved_control)
+        for key, value in func_postgres_control_flat(control=master_control).items():
             if isinstance(value, list) and ("log_api" in value or (value == ["*"] and key in CONTROL_WILDCARD)):
-                if "log_api" in value: master_control[key] = [t for t in value if t != "log_api"]
-                moved_control[key] = list(dict.fromkeys([*(moved_control.get(key) or []), "log_api"]))    # an admin ["*"] on master keeps covering log_api where it now is
+                if "log_api" in value: master_control = func_postgres_control_set(control=master_control, key=key, value=[t for t in value if t != "log_api"])
+                moved_control = func_postgres_control_set(control=moved_control, key=key, value=list(dict.fromkeys([*(moved_flat.get(key) or []), "log_api"])))    # an admin ["*"] on master keeps covering log_api where it now is
             elif isinstance(value, dict) and "log_api" in value:
-                moved_control[key] = {**(moved_control.get(key) or {}), "log_api": value["log_api"]}
-                master_control[key] = {t: n for t, n in value.items() if t != "log_api"}
+                moved_control = func_postgres_control_set(control=moved_control, key=key, value={**(moved_flat.get(key) or {}), "log_api": value["log_api"]})
+                master_control = func_postgres_control_set(control=master_control, key=key, value={t: n for t, n in value.items() if t != "log_api"})
         found["master"] = {**master, "table": {t: d for t, d in master["table"].items() if t != "log_api"}, "control": master_control}
         found[target] = {**moved, "table": {**(moved.get("table") or {}), "log_api": master["table"]["log_api"]}, "control": moved_control}
     return dict(sorted(found.items(), key=lambda item: item[0] != "master"))
@@ -35,6 +36,9 @@ CONTROL_TABLE_LISTS = (*CONTROL_ACCESS, *CONTROL_ROW_LISTS)
 CONTROL_WILDCARD = ("admin_create", "admin_read", "admin_update", "admin_delete")    # the only lists that may be ["*"] (every table of that database): admins already need the route's permission id; public, private and my name each table
 CONTROL_TABLE_NUMBERS = {"row_delete_max": (1, None), "buffer_limit": (10, 5000), "retention_day": (1, 36500)}    # control keys {table: number} -> (lowest, highest)
 CONTROL_KEYS = ("extension", *CONTROL_SWITCHES, *CONTROL_TABLE_LISTS, *CONTROL_TABLE_NUMBERS)
+CONTROL_PATH = {"extension": ("global", "extension"), **{key: ("global", key) for key in CONTROL_SWITCHES}, "buffer_limit": ("table", "buffer_limit"), "retention_day": ("table", "retention_day"),
+                "row_update_disabled": ("row", "update_disabled"), "row_delete_disabled": ("row", "delete_disabled"), "row_delete_max": ("row", "delete_max"), **{key: ("tier", tier, action) for key, (tier, action) in CONTROL_ACCESS.items()}}    # flat key (used inside Atom) -> its place in control: global, table, row, tier.<tier>
+CONTROL_PARTS = {"global": ("extension", *CONTROL_SWITCHES), "table": ("buffer_limit", "retention_day"), "row": ("update_disabled", "delete_disabled", "delete_max"), "tier": tuple(TABLE_ACCESS)}    # control's parts, in order, and the keys each holds
 COLUMN_GROUPS = ("my", "public", "private", "admin")    # the route groups read_blocked / write_blocked may list
 OWNERSHIP_ACTIONS = ("read", "update", "delete")    # the /my actions a column's ownership may list (created_by_id is always the owner)
 COLUMN_KEYS = ("name", "datatype", "identity", "is_primary_key", "default", "generated", "old_name", "is_not_null", "unique", "index", "check", "allowed_values", "regex", "regex_message", "int_mapping", "read_blocked", "write_blocked", "ownership")
@@ -44,6 +48,28 @@ CONTROL_KEYS_REMOVED = {"is_truncate_table": "is_truncate_disabled (True = TRUNC
 TABLE_KEYS_MOVED = {"public": "public_create / public_read", "private": "private_read", "my": "my_create, my_read, my_update, my_delete, my_delete_all", "row_lock": "row_update_disabled / row_delete_disabled", "row_delete_max": "row_delete_max: {table: number}", "buffer_limit": "buffer_limit: {table: number}", "retention_day": "retention_day: {table: days}"}
 ATOM_UPDATED_TABLES = ("users", "otp", "script_run", "queue_job")    # Atom updates their rows itself, so row_update_disabled may not list them
 RETENTION_BLOCKED_TABLES = ("users", "config")    # never aged out: retention_day may not list them, and the cleanup refuses them
+
+def func_postgres_control_path(*, key: str) -> str:
+    """control.<path> of a flat key, for messages: my_read -> control.tier.my.read."""
+    return "control." + ".".join(CONTROL_PATH[key])
+
+def func_postgres_control_flat(*, control: Any) -> dict:
+    """One schema's control ({global, table, row, tier: {<tier>: {<action>: [...]}}}) as flat keys (extension, is_*, buffer_limit, retention_day, row_*, <tier>_<action>), only those set."""
+    flat = {}
+    for key, path in CONTROL_PATH.items():
+        value = control if isinstance(control, dict) else {}
+        for part in path: value = value.get(part) if isinstance(value, dict) else None
+        if value is not None: flat[key] = value
+    return flat
+
+def func_postgres_control_set(*, control: dict, key: str, value: Any) -> dict:
+    """A copy of control with the flat key's place set to value (parents made as needed)."""
+    *parents, last = CONTROL_PATH[key]
+    result = dict(control)
+    node = result
+    for part in parents: node[part] = dict(node.get(part) or {}); node = node[part]
+    node[last] = value
+    return result
 
 def func_postgres_schema_columns(*, config_postgres_schema: dict) -> dict:
     """{table: its column list} of one schema (each table is {"column": [...]})."""
@@ -55,7 +81,7 @@ def func_postgres_table_rule_dict(*, schemas: dict) -> dict:
     A table only named in an access list (made outside Atom) has no column rules. ["*"] in an admin list is kept as the entry "*" ({"admin": [its actions]}). A database without a schema has no entry: every table route refuses it."""
     rules = {}
     for name, schema in schemas.items():
-        control = (schema or {}).get("control") or {}
+        control = func_postgres_control_flat(control=(schema or {}).get("control"))
         managed = func_postgres_schema_columns(config_postgres_schema=schema)
         named = [table for key in CONTROL_ACCESS for table in control.get(key) or [] if table != "*"]
         rules.setdefault(name, {})    # every database with a schema has its own entry, even without tables yet
@@ -77,9 +103,9 @@ def func_postgres_control_table_check(*, schemas: dict, cache_postgres_schema_di
     for name, schema in schemas.items():
         if name not in cache_postgres_schema_dict: continue
         existing = cache_postgres_schema_dict.get(name) or {}
-        control = (schema or {}).get("control") or {}
+        control = func_postgres_control_flat(control=(schema or {}).get("control"))
         for key in CONTROL_ACCESS:
-            if missing := [table for table in control.get(key) or [] if table != "*" and table not in existing]: raise Exception(f"config_postgres_schema_{name}: control.{key}: {', '.join(missing)} is not a table of database {name} (add it to the table part, or create it in that database)")
+            if missing := [table for table in control.get(key) or [] if table != "*" and table not in existing]: raise Exception(f"config_postgres_schema_{name}: {func_postgres_control_path(key=key)}: {', '.join(missing)} is not a table of database {name} (add it to the table part, or create it in that database)")
     return
 
 def func_postgres_ownership_column_dict(*, rules: dict) -> dict:
@@ -139,49 +165,58 @@ def func_postgres_schema_table_validate(*, table_name: str, spec: Any) -> None:
     return
 
 def func_postgres_schema_control_validate(*, config_postgres_schema: dict) -> None:
-    """The schema's control: extension (names), switches (bool), access and row lists (tables of this schema), numbers ({table: integer} in range), and the combinations that would break at runtime."""
+    """The schema's control: its parts global, table, row and tier (each a dict of known keys); then extension (names), switches (bool), access and row lists (tables of this schema), numbers ({table: integer} in range), and the combinations that would break at runtime."""
     control = config_postgres_schema.get("control") or {}
     if not isinstance(control, dict): raise Exception("control must be a dict")
     if removed := [key for key in control if key in CONTROL_KEYS_REMOVED]: raise Exception(f"control.{removed[0]} removed in Atom 24.0.0: use {CONTROL_KEYS_REMOVED[removed[0]]}")
-    if moved := [key for key in control if key.startswith(("table_row_", "table_delete_", "disable_table_", "is_enable_", "is_disable_"))]: raise Exception(f"control.{moved[0]} removed: use row_update_disabled / row_delete_disabled / row_delete_max or is_truncate_disabled")
-    if unknown := sorted(set(control) - set(CONTROL_KEYS)): raise Exception(f"control: unknown key {', '.join(unknown)}; allowed: {', '.join(CONTROL_KEYS)}")
-    if (extensions := control.get("extension")) is not None and (not isinstance(extensions, list) or not all(isinstance(name, str) and name for name in extensions)): raise Exception("control.extension must be a list of extension names")
+    if moved := [key for key in control if key.startswith(("table_row_", "table_delete_", "disable_table_", "is_enable_", "is_disable_"))]: raise Exception(f"control.{moved[0]} removed: use control.row (update_disabled, delete_disabled, delete_max) or control.global.is_truncate_disabled")
+    if moved := [key for key in control if key in CONTROL_PATH]: raise Exception(f"control.{moved[0]} moved in Atom 33.0.0 to {func_postgres_control_path(key=moved[0])} (control has the parts global, table, row and tier)")
+    if unknown := [key for key in control if key not in CONTROL_PARTS]: raise Exception(f"control: unknown part {unknown[0]}; control has {', '.join(CONTROL_PARTS)}")
+    for part, keys in CONTROL_PARTS.items():
+        if part not in control: continue
+        if not isinstance(control[part], dict): raise Exception(f"control.{part} must be a dict")
+        if unknown := [key for key in control[part] if key not in keys]: raise Exception(f"control.{part}: unknown key {unknown[0]}; allowed: {', '.join(keys)}")
+    for tier, value in (control.get("tier") or {}).items():
+        if not isinstance(value, dict): raise Exception(f"control.tier.{tier} must be a dict {{action: [tables]}}")
+        if unknown := [key for key in value if key not in TABLE_ACCESS[tier]]: raise Exception(f"control.tier.{tier}: unknown action {unknown[0]}; allowed: {', '.join(TABLE_ACCESS[tier])}")
+    control = func_postgres_control_flat(control=control)
+    if (extensions := control.get("extension")) is not None and (not isinstance(extensions, list) or not all(isinstance(name, str) and name for name in extensions)): raise Exception("control.global.extension must be a list of extension names")
     for key in CONTROL_SWITCHES:
-        if key in control and not isinstance(control[key], bool): raise Exception(f"control.{key} must be True or False")
+        if key in control and not isinstance(control[key], bool): raise Exception(f"{func_postgres_control_path(key=key)} must be True or False")
     tables = func_postgres_schema_columns(config_postgres_schema=config_postgres_schema)
     def unknown_tables(names): return [name for name in names if name not in tables]
     for key in CONTROL_TABLE_LISTS:
         if key not in control: continue
         value = control[key]
-        if not isinstance(value, list) or not all(isinstance(name, str) and name for name in value) or len(set(value)) != len(value): raise Exception(f"control.{key} must be a list of table names, each once")
-        if "*" in value and (key not in CONTROL_WILDCARD or value != ["*"]): raise Exception(f"control.{key}: \"*\" is allowed only as [\"*\"] in {', '.join(CONTROL_WILDCARD)} (name each table)")
-        if wrong := [name for name in value if name != "*" and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)]: raise Exception(f"control.{key}: {wrong[0]!r} is not a table name")
-        if key in CONTROL_ROW_LISTS and (wrong := unknown_tables(value)): raise Exception(f"control.{key}: {', '.join(wrong)} is not in this schema's table part (a database guard needs a table Atom manages)")
+        if not isinstance(value, list) or not all(isinstance(name, str) and name for name in value) or len(set(value)) != len(value): raise Exception(f"{func_postgres_control_path(key=key)} must be a list of table names, each once")
+        if "*" in value and (key not in CONTROL_WILDCARD or value != ["*"]): raise Exception(f"{func_postgres_control_path(key=key)}: \"*\" is allowed only as [\"*\"] in control.tier.admin (name each table)")
+        if wrong := [name for name in value if name != "*" and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)]: raise Exception(f"{func_postgres_control_path(key=key)}: {wrong[0]!r} is not a table name")
+        if key in CONTROL_ROW_LISTS and (wrong := unknown_tables(value)): raise Exception(f"{func_postgres_control_path(key=key)}: {', '.join(wrong)} is not in this schema's table part (a database guard needs a table Atom manages)")
     for key, (low, high) in CONTROL_TABLE_NUMBERS.items():
         if key not in control: continue
         value = control[key]
-        if not isinstance(value, dict): raise Exception(f"control.{key} must be {{table: number}}")
-        if wrong := unknown_tables(value): raise Exception(f"control.{key}: {', '.join(wrong)} is not in this schema's table part (Atom manages only those)")
+        if not isinstance(value, dict): raise Exception(f"{func_postgres_control_path(key=key)} must be {{table: number}}")
+        if wrong := unknown_tables(value): raise Exception(f"{func_postgres_control_path(key=key)}: {', '.join(wrong)} is not in this schema's table part (Atom manages only those)")
         for table, number in value.items():
-            if isinstance(number, bool) or not isinstance(number, int) or number < low or (high and number > high): raise Exception(f"control.{key}.{table} must be an integer from {low}" + (f" to {high}" if high else " up"))
-    if writes := [f"{key}" for key in CONTROL_ACCESS if CONTROL_ACCESS[key][1] != "read" and "users" in (control.get(key) or [])]: raise Exception(f"control.{writes[0]}: users not allowed; users rows are written only through /my/user-* and /admin/user-*")
-    if wrong := [table for table in control.get("row_update_disabled") or [] if table in ATOM_UPDATED_TABLES]: raise Exception(f"control.row_update_disabled: {wrong[0]} not allowed; Atom updates its rows itself")
+            if isinstance(number, bool) or not isinstance(number, int) or number < low or (high and number > high): raise Exception(f"{func_postgres_control_path(key=key)}.{table} must be an integer from {low}" + (f" to {high}" if high else " up"))
+    if writes := [f"{key}" for key in CONTROL_ACCESS if CONTROL_ACCESS[key][1] != "read" and "users" in (control.get(key) or [])]: raise Exception(f"{func_postgres_control_path(key=writes[0])}: users not allowed; users rows are written only through /my/user-* and /admin/user-*")
+    if wrong := [table for table in control.get("row_update_disabled") or [] if table in ATOM_UPDATED_TABLES]: raise Exception(f"control.row.update_disabled: {wrong[0]} not allowed; Atom updates its rows itself")
     for key in ("my_update", "admin_update"):
-        if wrong := [table for table in control.get(key) or [] if table in (control.get("row_update_disabled") or [])]: raise Exception(f"control.{key}: {wrong[0]} is in row_update_disabled, so every update would fail")
+        if wrong := [table for table in control.get(key) or [] if table in (control.get("row_update_disabled") or [])]: raise Exception(f"{func_postgres_control_path(key=key)}: {wrong[0]} is in control.row.update_disabled, so every update would fail")
     for key in ("my_delete", "my_delete_all", "admin_delete"):
-        if wrong := [table for table in control.get(key) or [] if table in (control.get("row_delete_disabled") or [])]: raise Exception(f"control.{key}: {wrong[0]} is in row_delete_disabled, so every delete would fail")
+        if wrong := [table for table in control.get(key) or [] if table in (control.get("row_delete_disabled") or [])]: raise Exception(f"{func_postgres_control_path(key=key)}: {wrong[0]} is in control.row.delete_disabled, so every delete would fail")
     for key, (_, action) in CONTROL_ACCESS.items():
         if not key.startswith("my_"): continue
         for table in control.get(key) or []:
             names = {col.get("name") for col in tables.get(table) or [] if isinstance(col, dict)}
             owners = {"created_by_id"} & names if action == "create" else {col.get("name") for col in tables.get(table) or [] if isinstance(col, dict) and ("delete" if action == "delete_all" else action) in (col.get("ownership") or [])} | ({"created_by_id"} & names)
-            if table in tables and table != "users" and not owners: raise Exception(f"control.{key}: {table} has no created_by_id" + ("" if action == "create" else f" or column with ownership [\"{'delete' if action == 'delete_all' else action}\"]") + ", so /my could never find a user's rows")
+            if table in tables and table != "users" and not owners: raise Exception(f"{func_postgres_control_path(key=key)}: {table} has no created_by_id" + ("" if action == "create" else f" or column with ownership [\"{'delete' if action == 'delete_all' else action}\"]") + ", so /my could never find a user's rows")
     for table in control.get("retention_day") or {}:
-        if table in RETENTION_BLOCKED_TABLES: raise Exception(f"control.retention_day: {table} not allowed; cleanup would delete its rows by age")
-        if control.get("is_protected_delete_disabled", True) and "is_protected" in {col.get("name") for col in tables[table] or [] if isinstance(col, dict)}: raise Exception(f"control.retention_day: {table} has is_protected and is_protected_delete_disabled is on, so cleanup would stop at the first old protected row")
-        if table in (control.get("row_delete_disabled") or []): raise Exception(f"control.retention_day: {table} is in row_delete_disabled, so cleanup could never delete its rows")
-        if table in (control.get("row_delete_max") or {}): raise Exception(f"control.retention_day: {table} is in row_delete_max; cleanup deletes in batches that would trip it")
-        if "created_at" not in {col.get("name") for col in tables[table] or [] if isinstance(col, dict)}: raise Exception(f"control.retention_day: {table} needs a created_at column (rows older than the days are deleted)")
+        if table in RETENTION_BLOCKED_TABLES: raise Exception(f"control.table.retention_day: {table} not allowed; cleanup would delete its rows by age")
+        if control.get("is_protected_delete_disabled", True) and "is_protected" in {col.get("name") for col in tables[table] or [] if isinstance(col, dict)}: raise Exception(f"control.table.retention_day: {table} has is_protected and control.global.is_protected_delete_disabled is on, so cleanup would stop at the first old protected row")
+        if table in (control.get("row_delete_disabled") or []): raise Exception(f"control.table.retention_day: {table} is in control.row.delete_disabled, so cleanup could never delete its rows")
+        if table in (control.get("row_delete_max") or {}): raise Exception(f"control.table.retention_day: {table} is in control.row.delete_max; cleanup deletes in batches that would trip it")
+        if "created_at" not in {col.get("name") for col in tables[table] or [] if isinstance(col, dict)}: raise Exception(f"control.table.retention_day: {table} needs a created_at column (rows older than the days are deleted)")
     return
 
 def func_postgres_schema_config_validate(*, config_postgres_schema: dict) -> None:
@@ -293,7 +328,7 @@ def func_postgres_schema_users_setting(*, app_state: Any) -> dict:
 
 def func_postgres_schema_context_build(*, config_postgres_schema: dict, users_setting: dict = None) -> dict:
     """The switches and row guards of one schema's control, the managed-object catalog, and the users setup switches (users_setting: config_is_root_user, config_is_users_password_log, config_is_users_delete_log, config_is_totp_clear; all on when not given)."""
-    control = config_postgres_schema.get("control") or {}
+    control = func_postgres_control_flat(control=config_postgres_schema.get("control"))
     catalog = {"idx": set(), "uni": set(), "chk": set(), "tg": set()}
     def register_sql_catalog(sql_config: Any) -> None:
         if not isinstance(sql_config, dict): return
@@ -364,7 +399,7 @@ async def func_postgres_schema_types_check(*, conn: asyncpg.Connection, tables: 
             base = str(col.get("datatype", "")).lower().split("(")[0].replace("[]", "").strip()
             if base in EXTENSION_TYPES: needed.setdefault(base, f"{table_name}.{col['name']}")
     for base, column in needed.items():
-        if await conn.fetchval("SELECT to_regtype($1) IS NULL", base): raise Exception(f"{column} is a {base} column: it needs the PostgreSQL extension {EXTENSION_TYPES[base]}, which this database doesn't have (add it to control.extension of that database's config_postgres_schema_<name>, or install it: CREATE EXTENSION {EXTENSION_TYPES[base]})")
+        if await conn.fetchval("SELECT to_regtype($1) IS NULL", base): raise Exception(f"{column} is a {base} column: it needs the PostgreSQL extension {EXTENSION_TYPES[base]}, which this database doesn't have (add it to control.global.extension of that database's config_postgres_schema_<name>, or install it: CREATE EXTENSION {EXTENSION_TYPES[base]})")
     return
 
 async def func_postgres_schema_tables_sync(*, conn: asyncpg.Connection, tables: dict, catalog: dict) -> None:
@@ -686,7 +721,7 @@ async def func_postgres_schema_tables_init(*, app_state: State, client_postgres:
 async def func_postgres_schema_steps(*, app_state: State, conn: Any, config_postgres_schema: dict, context: dict, root_user_password_hash: str = None, lock_timeout_sec: int = 10) -> None:
     """The schema steps, in order, on one connection: startup runs them for real, func_postgres_schema_plan only records their statements."""
     # extensions outside the transaction: each is optional, and one skipped must not abort the rest
-    await app_state.func_postgres_schema_extensions_init(conn=conn, extensions=(config_postgres_schema.get("control") or {}).get("extension") or [])
+    await app_state.func_postgres_schema_extensions_init(conn=conn, extensions=func_postgres_control_flat(control=config_postgres_schema.get("control")).get("extension") or [])
     # one transaction: other sessions see the old schema or the new one, never a table without its triggers
     async with conn.transaction():
         await func_postgres_schema_lock_timeout(conn=conn, lock_timeout_sec=lock_timeout_sec)

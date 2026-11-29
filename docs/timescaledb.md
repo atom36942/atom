@@ -31,7 +31,7 @@ A guideline, not a fixed recipe: adapt it to the feature.
    {"name": "speed", "datatype": "real"},
    ]},
    },
-   "control": {"extension": ["timescaledb", "postgis"], "admin_create": ["gps_point"], "admin_read": ["*"], "buffer_limit": {"gps_point": 1000}},
+   "control": {"global": {"extension": ["timescaledb", "postgis"]}, "table": {"buffer_limit": {"gps_point": 1000}}, "tier": {"admin": {"create": ["gps_point"], "read": ["*"]}}},
    "sql": {"gps": [
    "SELECT create_hypertable('gps_point', by_range('time', INTERVAL '7 days'), if_not_exists => true)",
    "SELECT add_retention_policy('gps_point', INTERVAL '1 year', if_not_exists => true)",
@@ -40,9 +40,9 @@ A guideline, not a fixed recipe: adapt it to the feature.
    ```
    `gps_point` has no `id`: a point is device + time, and the key must include `time`. `lat`/`lng` as plain numbers compress far better than a geography column.
 
-   **Access.** Only the admin lists name tables in `control`, so `/public`, `/private` and `/my` refuse both tables (403). An admin route needs both its id in `master.users.permissions` (root holds every id) and the table in this `control`: `"admin_read": ["*"]` opens every table of `telematics` to the admin reads (`GET /admin/object-read?connection=telematics&table=gps_point&order=time desc`), `"admin_create": ["gps_point"]` only `gps_point` to `/admin/object-create`; without a schema, every table route refuses the database. To let any logged-in user read the live table, add `"private_read": ["gps_point_latest"]` to this `control`. The feature's own routes need nothing there. `/admin/object-create` can write points by hand (`admin_create`); `/my` and `/public` creates need a `created_by_id` column, so device points are written by the feature's code with `func_postgres_create` ([below](#points-from-a-device-webhook)).
+   **Access.** Only `tier.admin` names tables in `control`, so `/public`, `/private` and `/my` refuse both tables (403). An admin route needs both its id in `master.users.permissions` (root holds every id) and the table in this `control`: `"admin": {"read": ["*"]}` opens every table of `telematics` to the admin reads (`GET /admin/object-read?connection=telematics&table=gps_point&order=time desc`), `"create": ["gps_point"]` only `gps_point` to `/admin/object-create`; without a schema, every table route refuses the database. To let any logged-in user read the live table, add `"private": {"read": ["gps_point_latest"]}` to this `control.tier`. The feature's own routes need nothing there. `/admin/object-create` can write points by hand (`tier.admin.create`); `/my` and `/public` creates need a `created_by_id` column, so device points are written by the feature's code with `func_postgres_create` ([below](#points-from-a-device-webhook)).
 
-   **Retention.** `control.retention_day` deletes by a `created_at` column (startup refuses a table without one, such as `gps_point`); on a hypertable `add_retention_policy` (or a scheduled `drop_chunks`) in `sql` drops whole chunks, much faster.
+   **Retention.** `control.table.retention_day` deletes by a `created_at` column (startup refuses a table without one, such as `gps_point`); on a hypertable `add_retention_policy` (or a scheduled `drop_chunks`) in `sql` drops whole chunks, much faster.
 5. **Start Atom.** It applies the schema to that database (master first), then reads it into the schema cache. Before a deploy, `venv/bin/python -m script.postgres_schema_plan --db telematics` shows what the next start would change.
 6. **APIs.** The feature's own `function_extend/gps.py` (`func_gps_*` with the SQL), `router_extend/gps.py` (reads params, calls one function) and a `config_api` entry per route in `config_extend.py`, as for any feature ([extend.md](extend.md)).
 7. **UI.** A page in `static_extend/gps/` that calls those APIs (map, charts, reports), built to [frontend.md](frontend.md); business rules in `docs_extend/gps.md`, tests in `tests_extend/test_gps.py`.
@@ -216,7 +216,7 @@ async def func_gps_point_push(*, app_state, point: dict) -> str:
 | `on_conflict="nothing"` | The key `(device_id, time)` skips a point sent twice; a batch never fails on a duplicate |
 | No `id` column | Fine: the insert asks for `RETURNING id` only when the table has one |
 | `config_postgres_buffer_flush_auto_sec_telematics` | A short interval keeps the points that only live in memory few; a crash loses at most that many seconds |
-| `buffer_limit` (`{"gps_point": 1000}` in the schema's `control`) | A busy table is written as soon as that many points wait, before the timer |
+| `table.buffer_limit` (`{"gps_point": 1000}` in the schema's `control`) | A busy table is written as soon as that many points wait, before the timer |
 | Reply in the sender's format | Many senders treat any other body or a slow reply as a failure and drop the point |
 | A backfill job | The sender doesn't retry: a scheduled script reads the sender's history API for the last hours and writes it with the same `on_conflict="nothing"`, so only the gaps are added |
 
@@ -237,15 +237,15 @@ Code written this way also runs on the Community edition; moving there later add
 
 ## What Atom does with these tables
 
-Atom manages the tables in the database's schema: it creates them, adds columns, indexes and checks, and removes the indexes and checks it made that the schema no longer lists. A table not in the schema is never dropped or altered. Triggers go only on the tables that schema lists and follow its `control` (`row_update_disabled`, `row_delete_disabled`, `row_delete_max`: none listed, none added; the switches `is_updated_at_set` and `is_protected_delete_disabled` act only on a table with those columns):
+Atom manages the tables in the database's schema: it creates them, adds columns, indexes and checks, and removes the indexes and checks it made that the schema no longer lists. A table not in the schema is never dropped or altered. Triggers go only on the tables that schema lists and follow its `control` (`row.update_disabled`, `row.delete_disabled`, `row.delete_max`: none listed, none added; the switches `global.is_updated_at_set` and `global.is_protected_delete_disabled` act only on a table with those columns):
 
 | Key | Effect on a hypertable |
 |---|---|
-| `control` `"is_truncate_disabled": True` (default) | `TRUNCATE` is refused; retention and `drop_chunks` still work |
-| the table in `control.row_delete_max` | its trigger uses a transition table, which hypertables refuse: leave it off a hypertable |
+| `control.global` `"is_truncate_disabled": True` (default) | `TRUNCATE` is refused; retention and `drop_chunks` still work |
+| the table in `control.row.delete_max` | its trigger uses a transition table, which hypertables refuse: leave it off a hypertable |
 
 Also:
 - With `config_is_postgres_schema_init` off, startup changes nothing and stops when the database differs from its schema, until `script.postgres_schema_plan --apply` runs the changes.
-- The schema cache lists the tables after the start (`GET /admin/postgres-schema?connection=telematics`). Admin reads, exports, group-by and distinct work with `?connection=telematics` (reads with `order=time desc`); `/admin/object-create?connection=telematics&table=gps_point` writes points (it sets `created_by_id` only when the table has it), while `/my` and `/public` creates answer 400 `table 'gps_point' lacks required 'created_by_id' column`; update, delete and relation fetch answer 400 `table 'gps_point' has no id`; public and private reads only reach a table in `control.public_read` / `private_read`.
+- The schema cache lists the tables after the start (`GET /admin/postgres-schema?connection=telematics`). Admin reads, exports, group-by and distinct work with `?connection=telematics` (reads with `order=time desc`); `/admin/object-create?connection=telematics&table=gps_point` writes points (it sets `created_by_id` only when the table has it), while `/my` and `/public` creates answer 400 `table 'gps_point' lacks required 'created_by_id' column`; update, delete and relation fetch answer 400 `table 'gps_point' has no id`; public and private reads only reach a table in `control.tier.public.read` / `tier.private.read`.
 - Login, users and permissions stay on master: the same token reaches `telematics`, and the user checks read master.
 - `script.postgres_backup` copies the master database only: back the time-series database up with database tools.

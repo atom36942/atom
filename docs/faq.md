@@ -10,17 +10,17 @@ Hard deletion is **off by default** and needs **two switches**, because Atom gua
 | Switch | Where | Default | To enable deletion |
 |---|---|---|---|
 | `config_is_user_delete` | `.env` | `false` | `config_is_user_delete=true` |
-| `users` in `control.row_delete_disabled` | `config_postgres_schema_master["control"]` | listed (trigger blocks every `DELETE` on `users`) | drop it in `config_extend.py` (below), then restart |
+| `users` in `control.row.delete_disabled` | `config_postgres_schema_master["control"]` | listed (trigger blocks every `DELETE` on `users`) | drop it in `config_extend.py` (below), then restart |
 
 ```python
 # config_extend.py, under # atom
 config_postgres_schema_master = {
 **base_config_postgres_schema_master,
-"control": {**base_config_postgres_schema_master["control"], "row_delete_disabled": [t for t in base_config_postgres_schema_master["control"]["row_delete_disabled"] if t != "users"]},
+"control": {**base_config_postgres_schema_master["control"], "row": {**base_config_postgres_schema_master["control"]["row"], "delete_disabled": [t for t in base_config_postgres_schema_master["control"]["row"]["delete_disabled"] if t != "users"]}},
 }
 ```
 
-With only the first switch on, the delete APIs answer `users hard delete blocked in the database: users is in control.row_delete_disabled of config_postgres_schema_master (soft delete with mode=soft instead)`. Leave either switch off to keep users undeletable; other tables are unaffected.
+With only the first switch on, the delete APIs answer `users hard delete blocked in the database: users is in control.row.delete_disabled of config_postgres_schema_master (soft delete with mode=soft instead)`. Leave either switch off to keep users undeletable; other tables are unaffected.
 
 Users are deleted only through `DELETE /my/user-delete` (own account, token only) and `DELETE /admin/user-delete?id=7` (one user), each with `mode=hard` (default) or `soft` (`/admin` also `restore`). The root user (`id` 1) is never deleted. The generic `/my/object-delete` and `/admin/object-delete` always refuse `table=users`.
 
@@ -62,7 +62,7 @@ async def func_api_my_product_create(*, request: Request):
     app_state = request.app.state
 ```
 
-The common route tiers are `index`, `auth`, `my`, `public`, `private`, and `admin`.
+The route groups are `index`, `auth`, `my`, `public`, `private`, and `admin`; `my`, `public`, `private` and `admin` are the [tiers](about.md#tiers).
 
 ### 4. Accept parameters with `func_request_param_read`
 
@@ -318,11 +318,11 @@ config_postgres_schema_master = {
     {"name": "title", "datatype": "varchar(200)", "is_not_null": True},
 ]},
 },
-"control": {**base_config_postgres_schema_master["control"], **{key: [*base_config_postgres_schema_master["control"][key], "project"] for key in ("my_create", "my_read", "my_update", "my_delete")}},
+"control": {**base_config_postgres_schema_master["control"], "tier": {**base_config_postgres_schema_master["control"]["tier"], "my": {**base_config_postgres_schema_master["control"]["tier"]["my"], **{action: [*base_config_postgres_schema_master["control"]["tier"]["my"][action], "project"] for action in ("create", "read", "update", "delete")}}}},
 }
 ```
 
-Atom's object routes reach the table only as the `control` access lists allow (`public_read`, `private_read`, `my_create`, ...); the admin routes reach it for users granted their ids ([control](config.md#control)).
+Atom's object routes reach the table only as the `control.tier` lists allow (`public.read`, `private.read`, `my.create`, ...); the admin routes reach it for users granted their ids ([control](config.md#control)).
 
 Restart Atom after the change. Startup schema initialization creates the table and missing columns, then refreshes the schema cache used by generic CRUD routes. Review data types, defaults, indexes, and uniqueness rules before applying changes to production. See [extend.md](extend.md#4-add-or-change-database-tables).
 
@@ -532,7 +532,7 @@ config_postgres_url_master=postgresql://atom:pass@main-host:5432/atom
 config_postgres_url_external=postgresql://reader:pass@other-host:5432/other
 ```
 
-Atom opens a pool for each name in `app.state.client_postgres_dict` and caches its schema in `app.state.cache_postgres_schema_dict`. Custom code can use `app_state.client_postgres_dict["external"]` directly. Atom's table routes reach a table there (`?connection=external`) only as that database's `config_postgres_schema_external` (in `config_extend.py`) `control` lists allow, `/admin` included (`"admin_read": ["*"]`); without that schema every table route refuses it. For tables made outside Atom, a control-only schema is enough (`{"control": {"admin_read": ["*"]}}`). Login stays on master. Keep credentials in `.env`, use parameterized queries, and give the second database account only the permissions it needs. Step by step: [adding a database](database.md#adding-a-database-end-to-end).
+Atom opens a pool for each name in `app.state.client_postgres_dict` and caches its schema in `app.state.cache_postgres_schema_dict`. Custom code can use `app_state.client_postgres_dict["external"]` directly. Atom's table routes reach a table there (`?connection=external`) only as that database's `config_postgres_schema_external` (in `config_extend.py`) `control` lists allow, `/admin` included (`"admin": {"read": ["*"]}`); without that schema every table route refuses it. For tables made outside Atom, a control-only schema is enough (`{"control": {"tier": {"admin": {"read": ["*"]}}}}`). Login stays on master. Keep credentials in `.env`, use parameterized queries, and give the second database account only the permissions it needs. Step by step: [adding a database](database.md#adding-a-database-end-to-end).
 
 </details>
 
@@ -588,15 +588,15 @@ Custom routes should check the client they depend on and return a clear error wh
 
 The prefixes represent data-access scope, not just route organization:
 
-- `/public/object-*` is anonymous and limited to the tables in its schema's `control.public_create` / `public_read` (closed unless listed; `/private` reads use `private_read`, `/my` the `my_*` lists).
+- `/public/object-*` is anonymous and limited to the tables in its schema's `control.tier.public.create` / `read` (closed unless listed; `/private` reads use `tier.private.read`, `/my` the `tier.my` lists).
 - `/my/object-*` requires a user and scopes rows through `ownership_column = authenticated_user.id`. Read, update, and delete each validate `ownership_column` against their own configured allowlist; create always stamps `created_by_id`.
-- `/admin/object-*` can operate on any row of the tables in the schema's `admin_create` / `admin_read` / `admin_update` / `admin_delete` (Atom's master: `["*"]`, every table), for users granted the route's id.
+- `/admin/object-*` can operate on any row of the tables in the schema's `control.tier.admin` lists (`create`, `read`, `update`, `delete`; Atom's master: `["*"]`, every table), for users granted the route's id.
 
-Use `/my` for normal user-owned product data and `/admin` only for trusted operations. Do not expose a table publicly merely to avoid ownership configuration; add an ownership column and use the authenticated tier instead.
+Use `/my` for normal user-owned product data and `/admin` only for trusted operations. Do not expose a table publicly merely to avoid ownership configuration; add an ownership column and use the `my` tier instead.
 
 The client chooses only an allowed ownership relationship, such as `assigned_to_id`; it never supplies the ownership user ID. The server takes that ID from the verified token and verifies that the selected column exists on the table.
 
-For endpoint-by-endpoint curl examples, filter options, and relation details across all three tiers, see **[crud.md](crud.md)**.
+For endpoint-by-endpoint curl examples, filter options, and relation details across all four tiers, see **[crud.md](crud.md)**.
 
 </details>
 
@@ -640,7 +640,7 @@ curl -X POST "http://localhost:8000/my/object-create?table=test&mode=buffer" \
 
 A successful response with `"message": "buffered"` means the row is accepted in memory but is **not yet committed or readable from PostgreSQL**. `"buffered released"` means that buffer group reached its limit and was inserted immediately.
 
-Pending groups are flushed when they reach the table's buffer limit, approximately every 60 seconds, by `GET /admin/sync`, and during graceful shutdown. A table's entry in its schema's `control.buffer_limit` (Atom's `log_api`: `1000`) overrides the default of 100. Rows are grouped by table and column shape, so differently shaped objects can reach their limits independently.
+Pending groups are flushed when they reach the table's buffer limit, approximately every 60 seconds, by `GET /admin/sync`, and during graceful shutdown. A table's entry in its schema's `control.table.buffer_limit` (Atom's `log_api`: `1000`) overrides the default of 100. Rows are grouped by table and column shape, so differently shaped objects can reach their limits independently.
 
 Use buffering for high-volume, low-urgency records where delayed visibility and possible loss during a crash or forced shutdown are acceptable. Use `mode=now` when the caller needs the inserted ID, must read the row immediately, or requires database persistence before success is returned.
 
@@ -710,7 +710,7 @@ res = await app_state.func_postgres_read(client_postgres=request.state.client_po
 - An unknown name returns `404 connection '<name>' not found`.
 - Routes without the flag reject `?connection=` with `400 connection not allowed on this route`; they always use master.
 - User, role and OTP checks and the user routes (`/my/profile`, `/private/user-read` included) always use master and take no `connection`.
-- The table routes check that database's own `control`, never master's: a replica needs `config_postgres_schema_<name>` with the lists each group reads there (`{"control": {"public_read": ["product"], "admin_read": ["*"]}}`); without one, every table route answers 403. Mark-as-read is written to the database it read from ([database.md](database.md#read-replicas-and-other-databases-closed-until-their-schema-opens-them)).
+- The table routes check that database's own `control`, never master's: a replica needs `config_postgres_schema_<name>` with the lists each group reads there (`{"control": {"tier": {"public": {"read": ["product"]}, "admin": {"read": ["*"]}}}}`); without one, every table route answers 403. Mark-as-read is written to the database it read from ([database.md](database.md#read-replicas-and-other-databases-closed-until-their-schema-opens-them)).
 - `/my/api-usage` always reads the log database (`config_postgres_db_log_api`, master by default).
 
 Example API calls:

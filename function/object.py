@@ -7,7 +7,7 @@ from .middleware import func_api_error
 AUDIT_COLUMNS = {    # never sent by a request: Atom or the database fills them, in every table that has them
 "created_at": "database: default now(), on create",
 "created_by_id": "Atom: the token's user, on create (also always a row's owner for /my)",
-"updated_at": "database: trigger (control.is_updated_at_set), on update",
+"updated_at": "database: trigger (control.global.is_updated_at_set), on update",
 "updated_by_id": "Atom: the token's user, on update",
 "deleted_at": "database clock: now(), on soft delete (mode=soft)",
 "deleted_by_id": "Atom: the token's user, on soft delete (mode=soft)",
@@ -21,7 +21,7 @@ def func_object_rule(*, app_state: State, table: str, connection: str = None) ->
 def func_object_access(*, app_state: State, connection: str = None, table: str, group: str, action: str, relation: list = None, ownership_column: str = None, obj_list: list = None) -> list:
     """The one gate of Atom's table routes (/public, /private, /my, /admin object and table-column routes, CSV import); a project route uses it only if it calls it.
     group: the route's prefix (my, public, private, admin). action: read, create, update, delete, delete_all.
-    Checks, in order: the table (and every table a read joins) is open to the group (its control access list: public_*, private_read, my_*, admin_*), 403;
+    Checks, in order: the table (and every table a read joins) is open to the tier (its list in control.tier.<tier>.<action>), 403;
     for /my, ownership_column is created_by_id or a column of the table whose ownership lists the action, 403;
     for create / update, no row sends an audit column (AUDIT_COLUMNS) or a column whose write_blocked lists the group, 400.
     Returns the columns the group may not read for read (the read_blocked of the table, and of every joined table, for the group); [] otherwise."""

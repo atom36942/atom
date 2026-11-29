@@ -22,3 +22,14 @@ def database():
     pool.acquire.return_value.__aenter__.return_value = conn
     pool.acquire.return_value.__aexit__.return_value = False
     return pool, conn
+
+
+def control(flat=None, **keys):
+    """A schema's control from flat keys (my_read, row_update_disabled, buffer_limit, extension, ...), placed under global, table, row and tier; any other key is kept as given."""
+    from function.postgres_schema import CONTROL_PATH
+    from function.postgres_schema import func_postgres_control_set
+    result = {}
+    for key, value in {**(flat or {}), **keys}.items():
+        if key in CONTROL_PATH: result = func_postgres_control_set(control=result, key=key, value=value)
+        else: result[key] = value
+    return result

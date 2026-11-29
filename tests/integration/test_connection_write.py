@@ -21,7 +21,7 @@ class ConnectionWriteIntegrationTests(unittest.TestCase):
         fetch(cls.other_url, "CREATE TABLE reading (time timestamptz NOT NULL, device text NOT NULL, value double precision, PRIMARY KEY (device, time))")    # like a hypertable: no id, the key includes time
         cls.handle = app_start(env={"config_postgres_url_master": cls.url, "config_postgres_url_telemetry": cls.other_url, "config_postgres_buffer_flush_auto_sec_telemetry": "1", "config_postgres_buffer_flush_auto_sec": "3600"})
         cls.app, cls.client = cls.handle["app"], cls.handle["client"]
-        cls.app.state.cache_postgres_table_rule["telemetry"] = cls.app.state.func_postgres_table_rule_dict(schemas={"telemetry": {"control": {key: ["*"] for key in ("admin_create", "admin_read", "admin_update", "admin_delete")}}})["telemetry"]    # as a control-only config_postgres_schema_telemetry gives (its tables are made above, outside Atom)
+        cls.app.state.cache_postgres_table_rule["telemetry"] = cls.app.state.func_postgres_table_rule_dict(schemas={"telemetry": {"control": {"tier": {"admin": {action: ["*"] for action in ("create", "read", "update", "delete")}}}}})["telemetry"]    # as a control-only config_postgres_schema_telemetry gives (its tables are made above, outside Atom)
         cls.admin = {"Authorization": f"Bearer {app_login(cls.client, path='/auth/login-username-password', body={'username': 'admin', 'password': 'root-test-password'})}"}
         cls.user = {"Authorization": f"Bearer {app_login(cls.client, path='/auth/signup-username-password', body={'role': 5, 'username': 'bob', 'password': 'bob-pass'})}"}
 
@@ -67,7 +67,7 @@ class ConnectionWriteIntegrationTests(unittest.TestCase):
 
     def test_table_routes_take_connection_and_check_that_database_while_others_refuse_it(self):
         response = self.client.post("/my/object-create", params={"table": "note", "connection": "telemetry"}, json={"title": "x"}, headers=self.user)
-        self.assertEqual((response.status_code, response.json()["message"]), (403, "my create not allowed for table: note (add \"note\" to control.my_create in config_postgres_schema_telemetry)"))
+        self.assertEqual((response.status_code, response.json()["message"]), (403, "my create not allowed for table: note (add \"note\" to control.tier.my.create in config_postgres_schema_telemetry)"))
         response = self.client.get("/my/profile", params={"connection": "telemetry"}, headers=self.user)
         self.assertEqual((response.status_code, response.json()["message"]), (400, "connection not allowed on this route"), "users live in master")
 

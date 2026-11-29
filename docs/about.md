@@ -73,7 +73,7 @@ SHUTDOWN → stop background tasks → final buffer flush → close every client
    - `client_postgres_dict`: One pool per named database from `config_postgres_url_<name>`; `client_postgres_dict["master"]` is the default (e.g. `client_postgres_dict["logs"]` for a dedicated log database).
    - `client_redis_dict`: one isolated Redis client per `config_redis_url_<name>`, read by role (`api_response`, `user_state`, `ratelimiter`, `queue`) or by a project's own name.
    - Optional: MongoDB (Motor), MSSQL, S3, Azure Blob, Kafka, RabbitMQ, Celery, OpenAI, Gemini, Claude.
-4. **Database Schema Init**: When `config_is_postgres_schema_init = True`, applies each database's `config_postgres_schema_<name>` (`control.extension`, tables, indexes, constraints, the `control` triggers, `sql`), master first; on `master` only, the users setup (root admin `admin` / `role: 1` with `config_is_root_user`, the password and delete logs, the two-factor clear). When `False`, only compares, and stops startup if the database differs (`script.postgres_schema_plan --apply` runs the changes).
+4. **Database Schema Init**: When `config_is_postgres_schema_init = True`, applies each database's `config_postgres_schema_<name>` (`control.global.extension`, tables, indexes, constraints, the `control` triggers, `sql`), master first; on `master` only, the users setup (root admin `admin` / `role: 1` with `config_is_root_user`, the password and delete logs, the two-factor clear). When `False`, only compares, and stops startup if the database differs (`script.postgres_schema_plan --apply` runs the changes).
 5. **In-Memory Cache Building**: Preloads read-mostly metadata to avoid database hits during request routing:
    - `cache_postgres_schema_dict`: each database's tables and columns as they are in the database.
    - `cache_postgres_table_rule`: each table's access lists, `read_blocked`, `write_blocked` and `ownership` from its schema (read by `func_object_access`); `cache_column_regex`: each column's `regex`; `cache_users_access`: the `config_users_*_column` lists.
@@ -81,7 +81,7 @@ SHUTDOWN → stop background tasks → final buffer flush → close every client
    - `cache_users_role`, `cache_users_deactivated`, `cache_users_deleted`: Backs in-memory auth checks.
    - Write buffers: `buffer_postgres_create` and `buffer_postgres_log_api`.
 6. **Register on `app.state`**: All local `client_*`, `cache_*`, `buffer_*`, `config_*`, and `func_*` are bulk-mounted onto `app.state`, accessible in routes as `request.app.state.<name>`.
-7. **Periodic Tasks (`func_app_tasks_start`)**: Launches the buffer flush loop (`func_postgres_buffer_flush_periodic_task`, each database every `config_postgres_buffer_flush_auto_sec`, or its own `config_postgres_buffer_flush_auto_sec_<name>`), the scheduled-script loop when a `config_schedule_*` is on ([schedule.md](schedule.md); each table's `control.retention_day` runs as `script/postgres_cleanup.py`), the webhook delivery loop when `config_is_webhook_active` is on ([webhook.md](webhook.md)), the RAM history reading (`func_memory_history_periodic_task`) and in-memory cache cleanup; `func_app_tasks_stop` cancels them at shutdown.
+7. **Periodic Tasks (`func_app_tasks_start`)**: Launches the buffer flush loop (`func_postgres_buffer_flush_periodic_task`, each database every `config_postgres_buffer_flush_auto_sec`, or its own `config_postgres_buffer_flush_auto_sec_<name>`), the scheduled-script loop when a `config_schedule_*` is on ([schedule.md](schedule.md); each table's `control.table.retention_day` runs as `script/postgres_cleanup.py`), the webhook delivery loop when `config_is_webhook_active` is on ([webhook.md](webhook.md)), the RAM history reading (`func_memory_history_periodic_task`) and in-memory cache cleanup; `func_app_tasks_stop` cancels them at shutdown.
 
 ### Shutdown Sequence:
 1. **Stop Tasks (`func_app_tasks_stop`)**: Cancels runtime background tasks and periodic flush loops with a 5-second graceful window.
@@ -143,12 +143,16 @@ Every Atom route belongs to one group, by its first path segment. The groups app
 |---|---|---|---|---|
 | 1 | `index` (`/`, `/health`, `/info`, `/page/{name}`, `/static`, `/pgweb`) | Helpers: health, server info, pages, static files, API spec | No | `/pgweb` checks itself and is off unless `config_is_pgweb_enabled` |
 | 2 | `/auth/*` | The way in: signup and every login method | No | Rate limit |
-| 3 | `/my/*` | The user's own things: profile, own rows, messages, files, own account | Yes | Tables in `control.my_*`; rows limited to the user's own (`created_by_id`, or a column whose `ownership` lists the action) |
-| 4 | `/public/*` | Anyone, no login: public tables, OTP, small tools | No | Tables in `control.public_create` / `public_read`; rate limit on OTP and password-hash |
-| 5 | `/private/*` | Any logged-in user, any role: shared lists, counts, users, email, uploads | Yes | None beyond the token (tables in `control.private_read`) |
-| 6 | `/admin/*` | The backend admin: every table, users, SQL, imports, storage, monitor | Yes | The route's id in `users.permissions` on every Atom route (a project may use a role instead; startup refuses a route with neither); root holds every one, others are granted per route (e.g. 86 for SQL writes); table routes reach the tables in that database's `admin_*` lists (`["*"]` in Atom's master: every table) |
+| 3 | `/my/*` | The user's own things: profile, own rows, messages, files, own account | Yes | Tables in `control.tier.my`; rows limited to the user's own (`created_by_id`, or a column whose `ownership` lists the action) |
+| 4 | `/public/*` | Anyone, no login: public tables, OTP, small tools | No | Tables in `control.tier.public`; rate limit on OTP and password-hash |
+| 5 | `/private/*` | Any logged-in user, any role: shared lists, counts, users, email, uploads | Yes | None beyond the token (tables in `control.tier.private.read`) |
+| 6 | `/admin/*` | The backend admin: every table, users, SQL, imports, storage, monitor | Yes | The route's id in `users.permissions` on every Atom route (a project may use a role instead; startup refuses a route with neither); root holds every one, others are granted per route (e.g. 86 for SQL writes); table routes reach the tables in that database's `control.tier.admin` lists (`["*"]` in Atom's master: every table) |
 
 A route with a role, permission, deactivated or deleted check needs a non-empty `auth` (startup refuses it otherwise). On every route with a credential Atom also refuses deactivated and deleted users (the global checks). A project adds its own group (`/<app>/*`, e.g. `/order/*`) in `config_extend.py` with its role, and permission where only some users may act. Before writing one, check whether one of Atom's routes already does it ([crud.md](crud.md#which-route-for-which-screen)).
+
+### Tiers
+
+Four of the groups, `public`, `private`, `my` and `admin`, are the **tiers**: the access levels of Atom's table routes. Each tier sets who may call it and which rows they reach: `public` anyone, all rows; `private` any logged-in user, all rows, read only; `my` a logged-in user, own rows only; `admin` users granted the route, any row. A table is reached only through a tier whose `control` list has it (closed unless listed), and a column can be hidden per tier with `read_blocked` / `write_blocked`. `index`, `auth` and a project's own groups are not tiers.
 
 ### Anatomy of an Endpoint:
 ```python
@@ -173,7 +177,7 @@ async def func_api_my_api_usage(*, request: Request):
 ### Naming Conventions:
 | Element | Convention | Example |
 | :--- | :--- | :--- |
-| Route Path | `/<tier>/<action-kebab>` | `/my/object-create` |
+| Route Path | `/<group>/<action-kebab>` | `/my/object-create` |
 | Handler Function | `func_api_<group>_<path words>`, the path's words in snake case; the index group's paths take `func_api_index` (a test checks Atom's) | `func_api_my_object_create`, `/openapi.json` → `func_api_index_openapi_json` |
 | Signature | Keyword-only `request` | `async def func_api_...(*, request: Request)` |
 
