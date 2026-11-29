@@ -39,7 +39,7 @@ class RetentionCleanupTests(unittest.IsolatedAsyncioTestCase):
         """queue_job status 1 is a job still waiting: only failed jobs (status 2) are deleted by age, like script_run keeps a run still going."""
         import config
         from function.background import func_table_retention_cleanup
-        self.assertEqual(config.config_postgres_schema_master["control"]["retention_day"]["queue_job"], 30)
+        self.assertEqual(config.config_postgres_schema_master["control"]["table"]["retention_day"]["queue_job"], 30)
         for table, keep in (("queue_job", True), ("script_run", True), ("log_api", False)):
             with self.subTest(table=table):
                 conn = SimpleNamespace(execute=AsyncMock(return_value="DELETE 0"))
@@ -54,7 +54,7 @@ class RetentionConfigTests(unittest.TestCase):
             config_postgres_buffer_flush_auto_sec=60, config_uvicorn_workers=1, config_request_body_max_kb=10240, config_request_form_max_kb=102400, config_api_cache_inmemory_max_kb=102400,
             config_retention_day_user_soft_deleted=retention, config_otp_expiry_sec=600,
             config_users_private_read_column=["username"],
-            config_postgres_schema_master={"table": {"users": {"column": [{"name": "id"}, {"name": "username"}, {"name": "password", "read_blocked": ["my", "public", "private", "admin"]}]}, "otp": {"column": [{"name": "created_at"}]}}, "control": {"retention_day": {"otp": 1}}})
+            config_postgres_schema_master={"table": {"users": {"column": [{"name": "id"}, {"name": "username"}, {"name": "password", "read_blocked": ["my", "public", "private", "admin"]}]}, "otp": {"column": [{"name": "created_at"}]}}, "control": {"table": {"retention_day": {"otp": 1}}}})
 
     def test_retention_validation(self):
         for value in (None, 1, 30):
@@ -63,8 +63,8 @@ class RetentionConfigTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 func_check_runtime_config(app_state=self.state(value))
         state = self.state(1)
-        state.config_otp_expiry_sec = 86400    # control.retention_day.otp (1 day) must outlast a code
-        with self.assertRaisesRegex(ValueError, "control.retention_day.otp must exceed the OTP expiry window"):
+        state.config_otp_expiry_sec = 86400    # control.table.retention_day.otp (1 day) must outlast a code
+        with self.assertRaisesRegex(ValueError, "control.table.retention_day.otp must exceed the OTP expiry window"):
             func_check_runtime_config(app_state=state)
 
     def test_flat_regex_setting_stops_startup(self):
@@ -118,14 +118,14 @@ class RetentionConfigTests(unittest.TestCase):
     def test_old_retention_names_stop_startup(self):
         state = self.state(1)
         state.config_otp_retention_day = 1
-        with self.assertRaisesRegex(ValueError, "config_otp_retention_day was renamed to control.retention_day.otp"):
+        with self.assertRaisesRegex(ValueError, "config_otp_retention_day was renamed to control.table.retention_day.otp"):
             func_check_runtime_config(app_state=state)
         for key in ("config_retention_day_table_otp", "config_retention_day_table_log_api"):    # 23.0.0: a table's retention is retention_day on the table
             state = self.state(1)
             setattr(state, key, 1)
-            with self.assertRaisesRegex(ValueError, f"{key} removed: use control.retention_day in config_postgres_schema_<name>"):
+            with self.assertRaisesRegex(ValueError, f"{key} removed: use control.table.retention_day in config_postgres_schema_<name>"):
                 func_check_runtime_config(app_state=state)
-        for old_key, new_key in (("config_retention_day_otp", "control.retention_day.otp"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted"), ("config_webhook_is_active", "config_is_webhook_active"), ("config_sftp_is_host_verify", "config_is_sftp_host_verify"), ("config_cors_allow_credentials", "config_is_cors_allow_credentials")):
+        for old_key, new_key in (("config_retention_day_otp", "control.table.retention_day.otp"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted"), ("config_webhook_is_active", "config_is_webhook_active"), ("config_sftp_is_host_verify", "config_is_sftp_host_verify"), ("config_cors_allow_credentials", "config_is_cors_allow_credentials")):
             state = self.state(1)
             setattr(state, old_key, 1)
             with self.assertRaisesRegex(ValueError, f"{old_key} was renamed to {new_key}"):

@@ -4,6 +4,19 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [33.0.0] - 2026-11-29
+
+**Upgrade (projects must change):**
+- **`control` is grouped** into four parts, in this order: `global` (extension, `is_updated_at_set`, `is_protected_delete_disabled`, `is_truncate_disabled`), `table` (`buffer_limit`, `retention_day`), `row` (`update_disabled`, `delete_disabled`, `delete_max`, were `row_*`) and `tier` (`public`, `private`, `my`, `admin`, each `{action: [tables]}`, were `<tier>_<action>`). Move each key of `config_extend.py`'s `control` to its place; startup names the new path of an old key (`control.my_read moved in Atom 33.0.0 to control.tier.my.read`). Extending Atom's list:
+  ```python
+  "control": {**base_config_postgres_schema_master["control"], "tier": {**base_config_postgres_schema_master["control"]["tier"],
+      "my": {**base_config_postgres_schema_master["control"]["tier"]["my"], "read": [*base_config_postgres_schema_master["control"]["tier"]["my"]["read"], "task"]}}},
+  ```
+  Tests reading `config_postgres_schema_master["control"]["private_read"]` read `["control"]["tier"]["private"]["read"]`.
+
+**Docs:**
+- **Tier** defined: `public`, `private`, `my` and `admin` are the tiers, the access levels of Atom's table routes ([about.md](docs/about.md#tiers), one line in `AGENTS.md`). "Tier" no longer means anything else in the docs: route groups, a user's role level and Rule or Default use their own words.
+
 ## [32.0.0] - 2026-11-29
 
 **Upgrade (projects must change):**

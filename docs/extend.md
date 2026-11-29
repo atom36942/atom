@@ -65,7 +65,7 @@ config_values = {key: value for module in config_modules for key, value in vars(
 
 Before writing a helper, client or pool, check what Atom already has. Databases come from `.env`, any number per type: each line `config_<db>_url_<name>=<url>` (`config_postgres_url_master`, `config_postgres_url_reports`, `config_mssql_url_master`, ...) fills `config_<db>_url_dict` in `config.py`, and Atom opens one pool per entry at startup in `app.state.client_postgres_dict["<name>"]`, `client_mssql_dict["<name>"]`, `client_redis_dict["<name>"]` or `client_clickhouse_dict["<name>"]` (`master` is the default), and closes it at shutdown. Adding a database is one `.env` line, no code. Atom also creates `client_s3`, `client_ses`, `client_openai`, `client_gemini`, `client_http` and the rest. Routes and functions use them; they never open a second pool or SDK client. Atom's `func_*` helpers cover request params, errors, table CRUD, SQL runners, CSV export and import, file storage, email and SMS, queues and background tasks; [backend.md](backend.md) lists them under "Reuse Atom". When something is missing, write a project `func_<feature>_*` or propose it for Atom.
 
-Data users can change from a page (an option list, a setting) belongs in the database, never in a tracked file, which a deploy or `git pull` would silently replace: a setting is one row in Atom's `config` table (`key`, jsonb `value`), other data gets its own table in `config_postgres_schema_master`. Option lists: lists developers change go in `config_options`; lists users change from a page go in a table the project designs, written only through the feature's own routes (the table is in no `my_create`, `my_update` or `my_delete` list of `control`).
+Data users can change from a page (an option list, a setting) belongs in the database, never in a tracked file, which a deploy or `git pull` would silently replace: a setting is one row in Atom's `config` table (`key`, jsonb `value`), other data gets its own table in `config_postgres_schema_master`. Option lists: lists developers change go in `config_options`; lists users change from a page go in a table the project designs, written only through the feature's own routes (the table is in no `create`, `update` or `delete` list of `control.tier.my`).
 
 ### Claude
 
@@ -134,7 +134,7 @@ An error in `func_extend` stops startup. An error in `func_extend_shutdown` is p
 `config.py` has four dictionary settings a project extends: `config_options`, `config_users_role_label`, `config_postgres_schema_master` and `config_api`. Define each one you change once in `config_extend.py`; `main.py` uses that value in place of Atom's and does not merge for you, so start from Atom's value and add or override keys:
 
 - spread Atom's base at the top level only: `{**base_config_x, "key": value}`. To change one of Atom's keys, write that key's whole value (copy from `config.py` what you keep); never spread a nested base like `**base_config_x["users"]`, so every override shows its full value in one place;
-- `config_postgres_schema_master` is the one exception, because its tables and control lists sit one level down: `{**base_config_postgres_schema_master, "table": {**base_config_postgres_schema_master["table"], "task": {"column": [...]}}, "control": {**base_config_postgres_schema_master["control"], "my_read": [*base_config_postgres_schema_master["control"]["my_read"], "task"]}}`; an Atom list changed is written whole: `"public_read": []`.
+- `config_postgres_schema_master` is the one exception, because its tables and control lists sit further down: `{**base_config_postgres_schema_master, "table": {**base_config_postgres_schema_master["table"], "task": {"column": [...]}}, "control": {**base_config_postgres_schema_master["control"], "tier": {**base_config_postgres_schema_master["control"]["tier"], "my": {**base_config_postgres_schema_master["control"]["tier"]["my"], "read": [*base_config_postgres_schema_master["control"]["tier"]["my"]["read"], "task"]}}}}`; an Atom list changed is written whole: `"public": {"create": [], "read": []}`.
 
 Keep Atom's keys when you extend: a dict defined from scratch replaces Atom's completely. For three of them startup checks it: if `config_api`, `config_postgres_schema_master` or `config_users_role_label` in `config_extend.py` is missing any of Atom's routes, Postgres setup (tables, `control` keys and extensions, SQL entries) or role codes, it stops and names them. Changing their values (a route's policy, a table's columns) is fine; how you write the dict (`**base`, a copy) doesn't matter.
 
@@ -172,7 +172,11 @@ config_postgres_schema_master = {
     },
     "control": {
         **base_config_postgres_schema_master["control"],
-        **{key: [*base_config_postgres_schema_master["control"][key], "task"] for key in ("private_read", "my_create", "my_read", "my_update", "my_delete")},
+        "tier": {
+            **base_config_postgres_schema_master["control"]["tier"],
+            "private": {"read": [*base_config_postgres_schema_master["control"]["tier"]["private"]["read"], "task"]},
+            "my": {**base_config_postgres_schema_master["control"]["tier"]["my"], **{action: [*base_config_postgres_schema_master["control"]["tier"]["my"][action], "task"] for action in ("create", "read", "update", "delete")}},
+        },
     },
 }
 ```
@@ -186,10 +190,10 @@ Three variables are checked, and only when `config_extend.py` defines them:
 | Variable | Checked | Startup stops when |
 |---|---|---|
 | `config_api` | every route Atom defines is still a key | an Atom route is missing (e.g. `/health`) |
-| `config_postgres_schema_master` | Atom's parts (`table`, `control`, `sql`) and, inside each, every table, `control` key (switches, access lists, numbers), name in `control.extension` and SQL entry Atom defines | any of them is missing (e.g. `table.users`, `control.my_read`, `control.extension.pg_trgm`); a table moved to another database's `config_postgres_schema_<name>` (`log_api` for a log database) counts as kept. What a list holds is not checked: `"public_read": []` passes, and the admin lists (`["*"]` in Atom's) may be narrowed |
+| `config_postgres_schema_master` | Atom's parts (`table`, `control`, `sql`) and, inside each, every table, `control` part and key (switches, numbers, guards, tier lists), name in `control.global.extension` and SQL entry Atom defines | any of them is missing (e.g. `table.users`, `control.tier.my.read.message`, `control.global.extension.pg_trgm`); a table moved to another database's `config_postgres_schema_<name>` (`log_api` for a log database) counts as kept. What an admin list holds is not checked, and the admin lists (`["*"]` in Atom's) may be narrowed |
 | `config_users_role_label` | Atom's role codes are still there | code `1` is missing |
 
-Values are not checked: change a route's policy, a table's columns or access, or a label, and add your own routes, tables, roles and labels, freely. What counts as Atom's is read from `config.py` on every start, so entries Atom adds later are covered without changing the check. How the dict is written does not matter either: `{**base_config_api, ...}` or a copy both pass. The message names the missing entries and the fix, for example `config_extend.py: config_postgres_schema_master drops 3 of Atom's entries (table.users, control.my_read, control.extension.pg_trgm); fix: {**base_config_postgres_schema_master, "table": {**base_config_postgres_schema_master["table"], ...}}`.
+Values are not checked: change a route's policy, a table's columns or access, or a label, and add your own routes, tables, roles and labels, freely. What counts as Atom's is read from `config.py` on every start, so entries Atom adds later are covered without changing the check. How the dict is written does not matter either: `{**base_config_api, ...}` or a copy both pass. The message names the missing entries and the fix, for example `config_extend.py: config_postgres_schema_master drops 3 of Atom's entries (table.users, control.tier.my.read.message, control.global.extension.pg_trgm); fix: {**base_config_postgres_schema_master, "table": {**base_config_postgres_schema_master["table"], ...}}`.
 
 Not checked: `config_options` and any `config_*` the project adds; a missing key there only removes that option.
 
@@ -213,7 +217,7 @@ Dictionary unpacking (`**base`) copies Atom's entries into the new dictionary; a
 "users": {"column": [{**column, "datatype": "varchar(200)"} if column["name"] == "job_title" else column for column in base_config_postgres_schema_master["table"]["users"]["column"]]},
 
 # Change access: in control, keep the rest of Atom's lists.
-"control": {**base_config_postgres_schema_master["control"], "public_create": [], "public_read": []},
+"control": {**base_config_postgres_schema_master["control"], "tier": {**base_config_postgres_schema_master["control"]["tier"], "public": {"create": [], "read": []}}},
 ```
 
 Writing the complete column list by hand also works, but then you maintain every column Atom's authentication and other features need. Do not add a column name that already exists; change its definition instead. These settings only describe the schema; PostgreSQL changes happen during schema initialization when enabled. Review schema changes before applying them to existing data.
@@ -330,16 +334,20 @@ config_postgres_schema_master = {
 },
 "control": {
 **base_config_postgres_schema_master["control"],
-**{key: [*base_config_postgres_schema_master["control"][key], "product"] for key in ("private_read", "my_create", "my_read", "my_update", "my_delete")},
+"tier": {
+**base_config_postgres_schema_master["control"]["tier"],
+"private": {"read": [*base_config_postgres_schema_master["control"]["tier"]["private"]["read"], "product"]},
+"my": {**base_config_postgres_schema_master["control"]["tier"]["my"], **{action: [*base_config_postgres_schema_master["control"]["tier"]["my"][action], "product"] for action in ("create", "read", "update", "delete")}},
+},
 },
 }
 ```
 
-**Another database** gets its own schema with the same name as its URL (`config_postgres_url_telematics` in `.env`): `config_postgres_schema_telematics = {"table": {...}, "control": {"extension": [...], "admin_read": ["*"]}, "sql": {...}}` in `config_extend.py`, applied to that database at startup, after master. It holds only the project's tables (nothing of Atom's) and is written whole, its own `control` included: login and permissions stay on master, and its tables are open to `/public`, `/private`, `/my` and `/admin` only as that `control` lists them (no schema: closed to every table route) ([adding a database](database.md#adding-a-database-end-to-end)). `id` is optional on every table: give one when Atom's routes should update, delete or relation-fetch it; a table keyed by other columns (`is_primary_key` on each, e.g. `device` and `time`) is read with an `order` and created as usual. See [database.md](database.md#2-declarative-schema-management) and, for time-series, [timescaledb.md](timescaledb.md).
+**Another database** gets its own schema with the same name as its URL (`config_postgres_url_telematics` in `.env`): `config_postgres_schema_telematics = {"table": {...}, "control": {"global": {"extension": [...]}, "tier": {"admin": {"read": ["*"]}}}, "sql": {...}}` in `config_extend.py`, applied to that database at startup, after master. It holds only the project's tables (nothing of Atom's) and is written whole, its own `control` included: login and permissions stay on master, and its tables are open to `/public`, `/private`, `/my` and `/admin` only as that `control` lists them (no schema: closed to every table route) ([adding a database](database.md#adding-a-database-end-to-end)). `id` is optional on every table: give one when Atom's routes should update, delete or relation-fetch it; a table keyed by other columns (`is_primary_key` on each, e.g. `device` and `time`) is read with an `order` and created as usual. See [database.md](database.md#2-declarative-schema-management) and, for time-series, [timescaledb.md](timescaledb.md).
 
 `config.py` holds Atom core tables; keep application tables in `config_extend.py`. Spreading the base keeps Atom's tables and leaves `config.py`'s own dictionaries unchanged (see [Replace or modify a core table's columns](#replace-or-modify-a-core-tables-columns) for Atom's tables).
 
-Column specs support `identity`, `is_primary_key`, `is_not_null`, `default`, `generated`, `unique`, `check`, `allowed_values`, `regex` and `regex_message`, `index` (btree / gin / gist / gin_trgm / hnsw), array types, PostGIS geography, `old_name` (for renames), `int_mapping` (labels), `read_blocked`, `write_blocked` and `ownership` ([column keys](config.md#column-keys)); any other key stops startup. A table with a `created_by_id` column in the `my_*` lists works with the generic `/my/object-*` ownership flow out of the box. Give the owner column an index on (owner, `id`), e.g. `"index": ["btree(created_by_id,id)"]` (and `btree(received_by_id,id)` etc. for other owner columns you read by): `/my/object-read` filters by owner and sorts by `id`, and without it Postgres scans the table, which gets slower as it grows (see [performance.md](performance.md#9-owner-index-and-json-encoding)).
+Column specs support `identity`, `is_primary_key`, `is_not_null`, `default`, `generated`, `unique`, `check`, `allowed_values`, `regex` and `regex_message`, `index` (btree / gin / gist / gin_trgm / hnsw), array types, PostGIS geography, `old_name` (for renames), `int_mapping` (labels), `read_blocked`, `write_blocked` and `ownership` ([column keys](config.md#column-keys)); any other key stops startup. A table with a `created_by_id` column in the `control.tier.my` lists works with the generic `/my/object-*` ownership flow out of the box. Give the owner column an index on (owner, `id`), e.g. `"index": ["btree(created_by_id,id)"]` (and `btree(received_by_id,id)` etc. for other owner columns you read by): `/my/object-read` filters by owner and sorts by `id`, and without it Postgres scans the table, which gets slower as it grows (see [performance.md](performance.md#9-owner-index-and-json-encoding)).
 
 ## 5. Add background workers
 

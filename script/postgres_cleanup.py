@@ -2,7 +2,7 @@
 
 # command: venv/bin/python -m script.postgres_cleanup
 
-# info: Deletes rows older than their table's days in control.retention_day of config_postgres_schema_<name> (otp 1, log_api 7, script_run 90 and failed queue_job rows 30 days by default; a table without it is kept), in every database; runs on config_schedule_script_postgres_cleanup (every hour by default).
+# info: Deletes rows older than their table's days in control.table.retention_day of config_postgres_schema_<name> (otp 1, log_api 7, script_run 90 and failed queue_job rows 30 days by default; a table without it is kept), in every database; runs on config_schedule_script_postgres_cleanup (every hour by default).
 # - step: <database>.<table>, deletes that table's old rows (script_run keeps a run still going, queue_job a job still waiting)
 
 # import
@@ -10,6 +10,7 @@ import asyncio
 import sys
 from function import func_client_postgres
 from function import func_config_read
+from function import func_postgres_control_flat
 from function import func_postgres_schema_dict
 from function import func_script_run
 from function import func_table_retention_cleanup
@@ -42,10 +43,10 @@ async def cleanup_run(*, config) -> None:
         result = []
         for database, schema in func_postgres_schema_dict(values=config).items():
             if not url_dict.get(database): continue
-            for table, retention_day in (((schema or {}).get("control") or {}).get("retention_day") or {}).items():
+            for table, retention_day in (func_postgres_control_flat(control=(schema or {}).get("control")).get("retention_day") or {}).items():
                 print(f"step: {database}.{table}", flush=True)
                 result.append(f"{database}.{table} {await rows_delete(postgres_url=url_dict[database], table=table, retention_day=retention_day)}")
-        print(f"deleted rows: {', '.join(result) or 'none (no table in control.retention_day)'}", flush=True)
+        print(f"deleted rows: {', '.join(result) or 'none (no table in control.table.retention_day)'}", flush=True)
 
 def main():
     config = func_config_read()

@@ -18,7 +18,7 @@ Atom's users, logins and tokens: **stateless JWT tokens**, **Argon2 password has
 
 Users live in the `users` table of the **`master` database only**: logins, tokens, API keys, two-factor, permissions and the user routes all read and write `master`. Another database (`config_postgres_url_<name>`, reached with `?connection=<name>`) holds data only; a `users` table there is a plain table that logs nobody in ([database.md](database.md#master-holds-auth-other-databases-hold-data)).
 
-- **`role`** (`smallint`): the user's tier; routes allow roles with `user_check_role`. Login validates a supplied role against `config_login_allowed_roles` (default `["*"]`: every role); public signup uses `config_signup_allowed_roles`. **Role `1` is the root/admin role** and cannot be registered through public signup.
+- **`role`** (`smallint`): the user's level; routes allow roles with `user_check_role`. Login validates a supplied role against `config_login_allowed_roles` (default `["*"]`: every role); public signup uses `config_signup_allowed_roles`. **Role `1` is the root/admin role** and cannot be registered through public signup.
 - **`permissions`** (`smallint[]`): the `config_api` ids of the routes (with `user_check_permission`) the user may call, beyond the role ([auth-permission.md](auth-permission.md)).
 - **Identity columns**: `username`, `email`, `mobile`, `id_ext`, and `oidc_<provider>` for each single sign-on provider.
 
@@ -110,7 +110,7 @@ Compares the input against `config_login_password` configured in `.env`. If unco
 
 ## 4. Managing Users
 
-Rows of `users` are written only through these APIs; the generic object APIs (`/my/object-update`, `/my/object-delete`, `/my/object-delete-all`, `/admin/object-create`, `/admin/object-update`, `/admin/object-delete`) refuse `table=users` (400 `write disabled for table: users`), and startup refuses `users` in any write list of `control` (`public_create`, `my_create`, `my_update`, `my_delete`, `my_delete_all`). The one exception is `/admin/postgres-import` (admins only, any table): a CSV can create or update `users` in bulk, and its `password` cells are hashed like everywhere else. Reading stays generic: `GET /my/profile` (own row plus `config_profile_metadata_sql`) and `/admin/object-read?table=users` (`password` is never readable).
+Rows of `users` are written only through these APIs; the generic object APIs (`/my/object-update`, `/my/object-delete`, `/my/object-delete-all`, `/admin/object-create`, `/admin/object-update`, `/admin/object-delete`) refuse `table=users` (400 `write disabled for table: users`), and startup refuses `users` in any write list of `control.tier` (`public.create`, `my.create`, `my.update`, `my.delete`, `my.delete_all`). The one exception is `/admin/postgres-import` (admins only, any table): a CSV can create or update `users` in bulk, and its `password` cells are hashed like everywhere else. Reading stays generic: `GET /my/profile` (own row plus `config_profile_metadata_sql`) and `/admin/object-read?table=users` (`password` is never readable).
 
 | API | Query | Body | Rules |
 |---|---|---|---|
@@ -141,7 +141,7 @@ A page handles it the same way in every case:
 - On a 403 with either message, or a profile with `deactivated_at` or `deleted_at`: log out, clear its storage, and say which, e.g. "Your account is deactivated. Please contact your admin." or "Your account was deleted. Please contact your admin." (never "Session expired").
 - No extra request for it: the page's regular sync (token renewal, then `/my/profile`, e.g. every 3 hours) catches a block on an open page. The server keeps accepting an access token issued before the block until it expires (`config_access_token_expires_sec`, 7 days); use `realtime` on routes that must stop at once.
 
-Hard deleting needs two switches, because the database guards `users` too: `config_is_user_delete=true` and `users` removed from `control.row_delete_disabled` in `config_postgres_schema_master` (listed by default: the API then answers "users hard delete blocked in the database"). Soft delete needs neither. The root user (`id` 1) is never deleted, soft or hard. Every soft delete, restore and hard delete is recorded in `log_users_delete` (`type` 1, 2, 3) when `config_is_users_delete_log` is on (default); the users-delete worker reads it to clean a deleted user's rows (`config_retention_day_user_soft_deleted` days after a soft delete).
+Hard deleting needs two switches, because the database guards `users` too: `config_is_user_delete=true` and `users` removed from `control.row.delete_disabled` in `config_postgres_schema_master` (listed by default: the API then answers "users hard delete blocked in the database"). Soft delete needs neither. The root user (`id` 1) is never deleted, soft or hard. Every soft delete, restore and hard delete is recorded in `log_users_delete` (`type` 1, 2, 3) when `config_is_users_delete_log` is on (default); the users-delete worker reads it to clean a deleted user's rows (`config_retention_day_user_soft_deleted` days after a soft delete).
 
 ## 5. OTP Flow
 

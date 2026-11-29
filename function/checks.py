@@ -7,6 +7,8 @@ from starlette.routing import WebSocketRoute
 from starlette.datastructures import State
 from .app import func_app_route_list
 from .postgres_schema import CONTROL_ACCESS
+from .postgres_schema import func_postgres_control_flat
+from .postgres_schema import func_postgres_control_path
 from .postgres_schema import func_postgres_schema_config_validate
 from .postgres_schema import func_postgres_schema_dict
 from .postgres_schema import func_postgres_users_access
@@ -97,11 +99,11 @@ def func_check_runtime_config(*, app_state: State) -> None:
     values = {key: func_check_int(value=getattr(app_state, key, None), key=key) for key in ("config_query_runner_read_limit", "config_export_limit", "config_sql_read_limit_default", "config_sql_read_limit_max", "config_sql_read_relation_fetch_limit_max", "config_postgres_buffer_flush_auto_sec", "config_uvicorn_workers", "config_request_body_max_kb", "config_request_form_max_kb", "config_api_cache_inmemory_max_kb")}
     if values["config_sql_read_limit_default"] > values["config_sql_read_limit_max"]: raise Exception("config_sql_read_limit_default must not exceed config_sql_read_limit_max")
     values = getattr(app_state, "_state", None) or vars(app_state)
-    if "config_table" in values: raise ValueError("config_table was removed in Atom 9.0.0: set a table's buffer size in control.buffer_limit of config_postgres_schema_<name> ({table: rows})")
-    moved = {"config_table_public_create_allowed": "control.public_create", "config_table_public_read_allowed": "control.public_read", "config_table_private_read_allowed": "control.private_read", "config_table_my_create_blocked": "control.my_create", "config_table_my_read_blocked": "control.my_read", "config_table_my_delete_all_allowed": "control.my_delete_all", "config_table_write_blocked": "nothing (the /admin routes reach every table; control.my_* opens tables to users)", "config_table_exclude_from_users_delete": "nothing (the users-delete worker skips users and log_users_delete)", "config_column_private_read_blocked": "read_blocked: [\"private\"] on the column", "config_column_int_mapping": "int_mapping on the column (users role: config_users_role_label; permissions: from config_api)"}
-    moved.update({key: "control.buffer_limit" for key in values if key.startswith("config_buffer_limit_")})
+    if "config_table" in values: raise ValueError("config_table was removed in Atom 9.0.0: set a table's buffer size in control.table.buffer_limit of config_postgres_schema_<name> ({table: rows})")
+    moved = {"config_table_public_create_allowed": "control.tier.public.create", "config_table_public_read_allowed": "control.tier.public.read", "config_table_private_read_allowed": "control.tier.private.read", "config_table_my_create_blocked": "control.tier.my.create", "config_table_my_read_blocked": "control.tier.my.read", "config_table_my_delete_all_allowed": "control.tier.my.delete_all", "config_table_write_blocked": "nothing (the /admin routes reach every table; control.tier.my opens tables to users)", "config_table_exclude_from_users_delete": "nothing (the users-delete worker skips users and log_users_delete)", "config_column_private_read_blocked": "read_blocked: [\"private\"] on the column", "config_column_int_mapping": "int_mapping on the column (users role: config_users_role_label; permissions: from config_api)"}
+    moved.update({key: "control.table.buffer_limit" for key in values if key.startswith("config_buffer_limit_")})
     if "config_column_regex" in values: raise ValueError("config_column_regex removed in Atom 24.0.0: set regex and regex_message on each column in config_postgres_schema_<name> (users.password included: checked before it is hashed); delete it from config_extend.py and .env")
-    moved.update({key: "control.retention_day" for key in values if key.startswith("config_retention_day_table_")})
+    moved.update({key: "control.table.retention_day" for key in values if key.startswith("config_retention_day_table_")})
     if found := [key for key in moved if key in values]: raise ValueError(f"{found[0]} removed: use {moved[found[0]]} in config_postgres_schema_<name>" + (f" (and {len(found) - 1} more: {', '.join(found[1:4])}{', ...' if len(found) > 4 else ''})" if len(found) > 1 else "") + "; delete it from config_extend.py and .env")
     login_roles = values.get("config_login_allowed_roles")
     if "config_login_allowed_roles" in values and not (isinstance(login_roles, (list, tuple)) and (list(login_roles) == ["*"] or login_roles and all(isinstance(role, int) and not isinstance(role, bool) for role in login_roles))): raise ValueError('config_login_allowed_roles must be ["*"] (every role) or a list of roles, e.g. [1, 2]')
@@ -126,12 +128,12 @@ def func_check_runtime_config(*, app_state: State) -> None:
     for key in ("config_cache_row_limit_config", "config_cache_row_limit_users_role", "config_cache_row_limit_users_deactivated", "config_cache_row_limit_users_deleted"):
         limit = values.get(key)
         if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0): raise ValueError(f"{key} must be an integer, 0 or more")
-    for old_key, new_key in (("config_otp_retention_day", "control.retention_day.otp"), ("config_log_api_retention_day", "control.retention_day.log_api"), ("config_users_delete_retention_day", "config_retention_day_user_soft_deleted"), ("config_retention_day_otp", "control.retention_day.otp"), ("config_retention_day_log_api", "control.retention_day.log_api"), ("config_retention_day_script_run", "control.retention_day.script_run"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted"), ("config_webhook_is_active", "config_is_webhook_active"), ("config_sftp_is_host_verify", "config_is_sftp_host_verify"), ("config_cors_allow_credentials", "config_is_cors_allow_credentials")):
+    for old_key, new_key in (("config_otp_retention_day", "control.table.retention_day.otp"), ("config_log_api_retention_day", "control.table.retention_day.log_api"), ("config_users_delete_retention_day", "config_retention_day_user_soft_deleted"), ("config_retention_day_otp", "control.table.retention_day.otp"), ("config_retention_day_log_api", "control.table.retention_day.log_api"), ("config_retention_day_script_run", "control.table.retention_day.script_run"), ("config_retention_day_users_delete", "config_retention_day_user_soft_deleted"), ("config_webhook_is_active", "config_is_webhook_active"), ("config_sftp_is_host_verify", "config_is_sftp_host_verify"), ("config_cors_allow_credentials", "config_is_cors_allow_credentials")):
         if old_key in values: raise ValueError(f"{old_key} was renamed to {new_key}; rename it in config_extend.py or .env")
     retention = getattr(app_state, "config_retention_day_user_soft_deleted", None)
     if retention is not None and (isinstance(retention, bool) or not isinstance(retention, int) or not 1 <= retention <= 36500): raise ValueError("config_retention_day_user_soft_deleted must be an integer from 1 to 36500, or None")
-    otp_retention = ((((values.get("config_postgres_schema_master") or {}).get("control") or {}).get("retention_day")) or {}).get("otp")
-    if otp_retention and otp_retention * 86400 <= getattr(app_state, "config_otp_expiry_sec", 0): raise ValueError("control.retention_day.otp must exceed the OTP expiry window (config_otp_expiry_sec)")
+    otp_retention = (func_postgres_control_flat(control=(values.get("config_postgres_schema_master") or {}).get("control")).get("retention_day") or {}).get("otp")
+    if otp_retention and otp_retention * 86400 <= getattr(app_state, "config_otp_expiry_sec", 0): raise ValueError("control.table.retention_day.otp must exceed the OTP expiry window (config_otp_expiry_sec)")
     keep_alive = getattr(app_state, "config_uvicorn_timeout_keep_alive_sec", 250)
     if isinstance(keep_alive, bool) or not isinstance(keep_alive, int) or keep_alive < 1: raise Exception("config_uvicorn_timeout_keep_alive_sec must be an integer, 1 or more")
     query_timeout = getattr(app_state, "config_postgres_query_timeout_sec", 0)
@@ -327,7 +329,7 @@ def func_check_config_extend_keeps_atom(*, config_module, config_extend_module) 
     """Stop startup when config_extend.py defines config_api, config_postgres_schema_master or config_users_role_label without Atom's entries.
 
     config_api: Atom's routes. config_postgres_schema_master: Atom's parts (table, sql, control) and, inside each, Atom's
-    tables, SQL entries, switches and control.extension names; one of Atom's tables may live in another database's config_postgres_schema_<name> instead (log_api in the database for logs). config_users_role_label: Atom's role codes. Values and labels may change and anything may be added.
+    tables, SQL entries, switches and control.global.extension names; one of Atom's tables may live in another database's config_postgres_schema_<name> instead (log_api in the database for logs). config_users_role_label: Atom's role codes. Values and labels may change and anything may be added.
     What counts as Atom's is read from config.py on every start, so new entries there are covered without changing this check.
     """
     if config_module is None or config_extend_module is None: return
@@ -343,10 +345,14 @@ def func_check_config_extend_keeps_atom(*, config_module, config_extend_module) 
             elsewhere = {table for key, schema in vars(config_extend_module).items() if key.startswith("config_postgres_schema_") and key != name and isinstance(schema, dict) for table in schema.get("table") or {}}
             dropped = missing(atom, extended, "")
             dropped += [item for part, value in atom.items() if isinstance(extended, dict) and part in extended for item in missing(value, extended[part], f"{part}.") if not (part == "table" and item.removeprefix("table.") in elsewhere)]
-            if isinstance(extended, dict) and isinstance(extended.get("control"), dict) and "extension" in extended["control"]: dropped += missing((atom.get("control") or {}).get("extension"), extended["control"]["extension"], "control.extension.")
-            if isinstance(extended, dict) and isinstance(extended.get("control"), dict):    # access lists keep Atom's tables (a project adds its own with [*base_config_postgres_schema_master["control"]["my_read"], ...]), except a table moved to another database
-                for key in sorted(key for key, (group, _) in CONTROL_ACCESS.items() if group != "admin"):    # admin lists are the project's to narrow (Atom's are ["*"])
-                    if key in extended["control"]: dropped += [item for item in missing((atom.get("control") or {}).get(key), extended["control"][key], f"control.{key}.") if item.removeprefix(f"control.{key}.") not in elsewhere]
+            if isinstance(extended, dict) and isinstance(extended.get("control"), dict):    # extensions and the non-admin access lists keep Atom's (a project adds its own with [*base_config_postgres_schema_master["control"]["tier"]["my"]["read"], ...]), except a table moved to another database
+                for part in ("global", "table", "row", "tier"):    # each part keeps Atom's keys (switches, numbers, guards, tiers), one level down; each tier keeps its actions
+                    if isinstance(extended["control"].get(part), dict): dropped += missing((atom.get("control") or {}).get(part), extended["control"][part], f"control.{part}.")
+                for tier, actions in (((atom.get("control") or {}).get("tier")) or {}).items():
+                    if isinstance((extended["control"].get("tier") or {}).get(tier), dict): dropped += missing(actions, extended["control"]["tier"][tier], f"control.tier.{tier}.")
+                atom_flat, extended_flat = func_postgres_control_flat(control=atom.get("control")), func_postgres_control_flat(control=extended["control"])
+                for key in ["extension", *sorted(key for key, (group, _) in CONTROL_ACCESS.items() if group != "admin")]:    # admin lists are the project's to narrow (Atom's are ["*"])
+                    if key in extended_flat: dropped += [item for item in missing(atom_flat.get(key), extended_flat[key], f"{func_postgres_control_path(key=key)}.") if item.removeprefix(f"{func_postgres_control_path(key=key)}.") not in elsewhere]
             label = "entries"
         elif name == "config_users_role_label":
             dropped, label = missing(atom, extended, ""), "codes"

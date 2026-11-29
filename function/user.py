@@ -90,8 +90,8 @@ async def func_user_delete(*, client_postgres: asyncpg.Pool | None, user_id: int
     if int(user_id) == 1: raise func_api_error(message="root user cannot be deleted", status_code=403)
     try: result = await client_postgres.execute("DELETE FROM users WHERE id=$1;", user_id)
     except asyncpg.exceptions.RaiseError as error:
-        # the database's own guard: users is in control.row_delete_disabled of config_postgres_schema_master
-        if "not allowed on users" in str(error): raise func_api_error(message="users hard delete blocked in the database: users is in control.row_delete_disabled of config_postgres_schema_master (soft delete with mode=soft instead)", status_code=403) from None
+        # the database's own guard: users is in control.row.delete_disabled of config_postgres_schema_master
+        if "not allowed on users" in str(error): raise func_api_error(message="users hard delete blocked in the database: users is in control.row.delete_disabled of config_postgres_schema_master (soft delete with mode=soft instead)", status_code=403) from None
         raise
     if result == "DELETE 0": raise func_api_error(message="user not found", status_code=404)
     return "user deleted"

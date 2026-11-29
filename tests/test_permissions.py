@@ -80,8 +80,8 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
     def test_atom_tables_nobody_edits_are_locked(self):
         import config
         control = config.config_postgres_schema_master["control"]
-        self.assertEqual(sorted(control["row_update_disabled"]), ["api_key", "log_api", "log_users_password"])
-        self.assertEqual(sorted(control["row_delete_disabled"]), ["config", "log_users_delete", "log_users_password", "users"])
+        self.assertEqual(sorted(control["row"]["update_disabled"]), ["api_key", "log_api", "log_users_password"])
+        self.assertEqual(sorted(control["row"]["delete_disabled"]), ["config", "log_users_delete", "log_users_password", "users"])
 
     def test_generic_object_apis_refuse_the_users_table(self):
         func_check_table_not_users(table="orders")

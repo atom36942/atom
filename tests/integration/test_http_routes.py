@@ -213,7 +213,7 @@ class HttpRouteTests(unittest.TestCase):
 
     def test_object_read_export_rejects_bad_input_before_streaming(self):
         self.assertEqual(self.client.get("/my/object-read-export", params={"table": "test"}).status_code, 401)
-        self.assertEqual(self.message(self.client.get("/my/object-read-export", params={"table": "users"}, headers=self.auth(self.alice)), 403), "my read not allowed for table: users (add \"users\" to control.my_read in config_postgres_schema_master)")
+        self.assertEqual(self.message(self.client.get("/my/object-read-export", params={"table": "users"}, headers=self.auth(self.alice)), 403), "my read not allowed for table: users (add \"users\" to control.tier.my.read in config_postgres_schema_master)")
         self.assertEqual(self.message(self.client.get("/my/object-read-export", params={"table": "test", "page": 2}, headers=self.auth(self.alice)), 400), "request contains unknown parameters")
         self.assertEqual(self.message(self.client.get("/my/object-read-export", params={"table": "test", "limit": 0}, headers=self.auth(self.alice)), 400), "Rows must be between 1 and 1,000,000.")
         self.assertEqual(self.client.get("/my/object-read-export", params={"table": "test", "column": "password"}, headers=self.auth(self.alice)).status_code, 400)
@@ -224,7 +224,7 @@ class HttpRouteTests(unittest.TestCase):
         public = self.client.get("/public/object-read-export", params={"table": "test", "column": "id,title"})
         self.assertEqual(public.status_code, 200, public.text)
         self.assertIn("shared-export", {r["title"] for r in csv_rows(public)})
-        self.assertEqual(self.message(self.client.get("/public/object-read-export", params={"table": "users"}), 403), "public read not allowed for table: users (add \"users\" to control.public_read in config_postgres_schema_master)")
+        self.assertEqual(self.message(self.client.get("/public/object-read-export", params={"table": "users"}), 403), "public read not allowed for table: users (add \"users\" to control.tier.public.read in config_postgres_schema_master)")
         self.assertEqual(self.client.get("/private/object-read-export", params={"table": "test"}).status_code, 401)
         private = self.client.get("/private/object-read-export", params={"table": "test", "column": "id,title"}, headers=self.auth(self.bob))
         self.assertIn("shared-export", {r["title"] for r in csv_rows(private)})
@@ -251,10 +251,10 @@ class HttpRouteTests(unittest.TestCase):
 
     def test_public_and_private_reads_respect_table_allowlists(self):
         self.message(self.client.post("/public/object-create", params={"table": "test"}, json={"title": "public row"}))
-        self.assertEqual(self.message(self.client.post("/public/object-create", params={"table": "task"}, json={"title": "x"}), 403), "public create not allowed for table: task (add \"task\" to control.public_create in config_postgres_schema_master)")
+        self.assertEqual(self.message(self.client.post("/public/object-create", params={"table": "task"}, json={"title": "x"}), 403), "public create not allowed for table: task (add \"task\" to control.tier.public.create in config_postgres_schema_master)")
         titles = [r["title"] for r in self.message(self.client.get("/private/object-read", params={"table": "test"}, headers=self.auth(self.alice)))["obj_list"]]
         self.assertIn("public row", titles)
-        self.assertEqual(self.message(self.client.get("/private/object-read", params={"table": "users"}, headers=self.auth(self.alice)), 403), "private read not allowed for table: users (add \"users\" to control.private_read in config_postgres_schema_master)")
+        self.assertEqual(self.message(self.client.get("/private/object-read", params={"table": "users"}, headers=self.auth(self.alice)), 403), "private read not allowed for table: users (add \"users\" to control.tier.private.read in config_postgres_schema_master)")
         users = self.message(self.client.get("/private/user-read", headers=self.auth(self.alice)))["obj_list"]
         self.assertTrue({"alice", "bob"} <= {u["username"] for u in users})
         self.assertEqual({k for u in users for k in u}, {"id", "username", "name", "role", "permissions", "created_at", "deactivated_at"})

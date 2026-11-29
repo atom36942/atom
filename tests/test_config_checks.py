@@ -40,7 +40,7 @@ class IndexSortOrderTests(unittest.TestCase):
 
 
 class ConfigExtendKeepsAtomTests(unittest.TestCase):
-    BASE = SimpleNamespace(config_api={"/health": {"id": 1}, "/info": {"id": 2}}, config_postgres_schema_master={"table": {"users": [], "log_api": []}, "sql": {}, "control": {"extension": ["postgis", "pg_trgm"], "is_index_drop": True}},
+    BASE = SimpleNamespace(config_api={"/health": {"id": 1}, "/info": {"id": 2}}, config_postgres_schema_master={"table": {"users": [], "log_api": []}, "sql": {}, "control": {"global": {"extension": ["postgis", "pg_trgm"], "is_truncate_disabled": True}}},
                            config_users_role_label={1: "Admin"})
 
     def check(self, **extend):
@@ -57,20 +57,22 @@ class ConfigExtendKeepsAtomTests(unittest.TestCase):
 
     def test_postgres_keeps_every_part_and_entry_atom_defines(self):
         base = self.BASE.config_postgres_schema_master
-        self.check(config_postgres_schema_master={**base, "control": {"extension": [*base["control"]["extension"], "hstore"], "is_index_drop": False, "is_new": True}, "table": {**base["table"], "task": []}})    # values change, additions are free
+        self.check(config_postgres_schema_master={**base, "control": {"global": {"extension": [*base["control"]["global"]["extension"], "hstore"], "is_truncate_disabled": False, "is_new": True}}, "table": {**base["table"], "task": []}})    # values change, additions are free
         with self.assertRaisesRegex(Exception, r"config_postgres_schema_master drops 3 of Atom's entries \(sql, control, table.log_api\)"):
             self.check(config_postgres_schema_master={"table": {"users": []}})    # written from scratch: Atom's parts are gone
-        with self.assertRaisesRegex(Exception, r"drops 2 of Atom's entries \(control.is_index_drop, control.extension.pg_trgm\)"):
-            self.check(config_postgres_schema_master={**base, "control": {"extension": ["postgis"]}})
+        with self.assertRaisesRegex(Exception, r"drops 2 of Atom's entries \(control.global.is_truncate_disabled, control.global.extension.pg_trgm\)"):
+            self.check(config_postgres_schema_master={**base, "control": {"global": {"extension": ["postgis"]}}})
 
     def test_access_lists_keep_atom_tables_unless_moved(self):
-        base = {**self.BASE.config_postgres_schema_master, "control": {**self.BASE.config_postgres_schema_master["control"], "my_read": ["log_api", "message"]}}
+        base = {**self.BASE.config_postgres_schema_master, "control": {**self.BASE.config_postgres_schema_master["control"], "tier": {"my": {"read": ["log_api", "message"]}}}}
         atom = SimpleNamespace(**{**vars(self.BASE), "config_postgres_schema_master": base})
         check = lambda **extend: func_check_config_extend_keeps_atom(config_module=atom, config_extend_module=SimpleNamespace(**extend))
-        check(config_postgres_schema_master={**base, "control": {**base["control"], "my_read": [*base["control"]["my_read"], "task"]}})    # added to
-        with self.assertRaisesRegex(Exception, r"drops 2 of Atom's entries \(control.my_read.log_api, control.my_read.message\)"):
-            check(config_postgres_schema_master={**base, "control": {**base["control"], "my_read": ["task"]}})
-        moved = {**base, "table": {"users": []}, "control": {**base["control"], "my_read": ["message"]}}    # log_api lives in the logs database now
+        check(config_postgres_schema_master={**base, "control": {**base["control"], "tier": {"my": {"read": [*base["control"]["tier"]["my"]["read"], "task"]}}}})    # added to
+        with self.assertRaisesRegex(Exception, r"drops 2 of Atom's entries \(control.tier.my.read.log_api, control.tier.my.read.message\)"):
+            check(config_postgres_schema_master={**base, "control": {**base["control"], "tier": {"my": {"read": ["task"]}}}})
+        with self.assertRaisesRegex(Exception, r"drops 1 of Atom's entries \(control.tier.my\)"):
+            check(config_postgres_schema_master={**base, "control": {**base["control"], "tier": {}}})    # a tier left out
+        moved = {**base, "table": {"users": []}, "control": {**base["control"], "tier": {"my": {"read": ["message"]}}}}    # log_api lives in the logs database now
         check(config_postgres_schema_master=moved, config_postgres_schema_logs={"table": {"log_api": []}})
 
     def test_role_labels_keep_atom_codes_but_labels_and_additions_are_free(self):
@@ -415,15 +417,15 @@ class LogDatabaseTests(unittest.TestCase):
     def test_config_postgres_db_log_api_moves_log_api_and_its_control_entries(self):
         from function import func_postgres_schema_dict
         log_table = {"column": [{"name": "id", "datatype": "bigint"}]}
-        master = {"table": {"users": {}, "log_api": log_table}, "control": {"my_read": ["test", "log_api"], "admin_read": ["*"], "row_update_disabled": ["log_api"], "retention_day": {"otp": 1, "log_api": 7}}}
+        master = {"table": {"users": {}, "log_api": log_table}, "control": {"table": {"retention_day": {"otp": 1, "log_api": 7}}, "row": {"update_disabled": ["log_api"]}, "tier": {"my": {"read": ["test", "log_api"]}, "admin": {"read": ["*"]}}}}
         same = func_postgres_schema_dict(values={"config_postgres_schema_master": master})    # default "master": nothing moves
         self.assertIn("log_api", same["master"]["table"])
         schemas = func_postgres_schema_dict(values={"config_postgres_schema_master": master, "config_postgres_db_log_api": "xyz", "config_postgres_schema_xyz": {"table": {"report": {}}}})
         self.assertEqual(list(schemas), ["master", "xyz"])
         self.assertNotIn("log_api", schemas["master"]["table"])
-        self.assertEqual(schemas["master"]["control"], {"my_read": ["test"], "admin_read": ["*"], "row_update_disabled": [], "retention_day": {"otp": 1}})
+        self.assertEqual(schemas["master"]["control"], {"table": {"retention_day": {"otp": 1}}, "row": {"update_disabled": []}, "tier": {"my": {"read": ["test"]}, "admin": {"read": ["*"]}}})
         self.assertEqual(schemas["xyz"]["table"], {"report": {}, "log_api": log_table})
-        self.assertEqual(schemas["xyz"]["control"], {"my_read": ["log_api"], "admin_read": ["log_api"], "row_update_disabled": ["log_api"], "retention_day": {"log_api": 7}})
+        self.assertEqual(schemas["xyz"]["control"], {"table": {"retention_day": {"log_api": 7}}, "row": {"update_disabled": ["log_api"]}, "tier": {"my": {"read": ["log_api"]}, "admin": {"read": ["log_api"]}}})
 
     def test_a_log_database_without_its_url_stops_startup(self):
         with self.assertRaisesRegex(Exception, "config_postgres_db_log_api is xyz: no database named xyz"):

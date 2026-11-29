@@ -42,9 +42,9 @@ Choosing `assigned_to_id` therefore does not allow a caller to update rows assig
 | Read | `GET /my/object-read` | Defaults to `created_by_id`; another column's `ownership` must list `read`. |
 | Update | `PUT /my/object-update` | Defaults to `created_by_id`; another column's `ownership` must list `update`. |
 | Delete IDs | `POST /my/object-delete` | Defaults to `created_by_id`; another column's `ownership` must list `delete`. `?mode=soft` sets `deleted_at` instead of deleting. |
-| Delete all | `DELETE /my/object-delete-all` | The same `delete` owners, plus `control.my_delete_all`. |
+| Delete all | `DELETE /my/object-delete-all` | The same `delete` owners, plus `control.tier.my.delete_all`. |
 
-All ownership-aware endpoints validate that the selected column exists on the requested table. Omitting `ownership_column` consistently means `created_by_id`. Each action also needs the table in its `control` list (`my_create`, `my_read`, `my_update`, `my_delete`, `my_delete_all`), else 403 ([control](config.md#control)).
+All ownership-aware endpoints validate that the selected column exists on the requested table. Omitting `ownership_column` consistently means `created_by_id`. Each action also needs the table in its `control.tier.my` list (`create`, `read`, `update`, `delete`, `delete_all`), else 403 ([control](config.md#control)).
 
 ## Configuration
 

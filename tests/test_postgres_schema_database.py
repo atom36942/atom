@@ -22,6 +22,8 @@ from function import func_postgres_schema_dict
 from function import func_postgres_table_rule_dict
 from function import func_postgres_users_access
 from function import func_postgres_update
+from function import func_postgres_control_flat
+from tests.support import control as nest
 from tests.support import database
 
 MASTER = config.config_postgres_schema_master
@@ -39,7 +41,7 @@ class SchemaCheckTests(unittest.TestCase):
         func_check_postgres_schema(app_state=SimpleNamespace(**{"config_postgres_schema_master": MASTER, "config_postgres_url_dict": {"master": "postgresql://x", "telemetry": "postgresql://y"}, **values}))
 
     def test_a_database_schema_with_tables_without_id(self):
-        self.check(config_postgres_schema_telemetry={"table": {"reading": READING}, "sql": {"reading_hypertable": "SELECT create_hypertable('reading', 'time', if_not_exists => TRUE)"}, "control": {"extension": ["timescaledb"]}})
+        self.check(config_postgres_schema_telemetry={"table": {"reading": READING}, "sql": {"reading_hypertable": "SELECT create_hypertable('reading', 'time', if_not_exists => TRUE)"}, "control": {"global": {"extension": ["timescaledb"]}}})
 
     def test_wrong_schemas_stop_startup(self):
         for values, message in (({"config_postgres_schema_master": None}, "config_postgres_schema_master is required"),
@@ -49,9 +51,9 @@ class SchemaCheckTests(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(Exception, message): self.check(**values)
 
     def test_log_api_lives_in_one_schema_whose_database_gets_the_logs(self):
-        control = {key: ([t for t in value if t != "log_api"] if isinstance(value, list) and key != "extension" else {t: n for t, n in value.items() if t != "log_api"} if isinstance(value, dict) else value) for key, value in MASTER["control"].items()}    # log_api's control entries move with it
-        without = {**MASTER, "table": {k: v for k, v in MASTER["table"].items() if k != "log_api"}, "control": control}
-        telemetry = {"table": {"log_api": MASTER["table"]["log_api"]}, "control": {"row_update_disabled": ["log_api"], "buffer_limit": {"log_api": 1000}, "retention_day": {"log_api": 7}}}
+        control = {key: ([t for t in value if t != "log_api"] if isinstance(value, list) and key != "extension" else {t: n for t, n in value.items() if t != "log_api"} if isinstance(value, dict) else value) for key, value in func_postgres_control_flat(control=MASTER["control"]).items()}    # log_api's control entries move with it
+        without = {**MASTER, "table": {k: v for k, v in MASTER["table"].items() if k != "log_api"}, "control": nest(control)}
+        telemetry = {"table": {"log_api": MASTER["table"]["log_api"]}, "control": nest(row_update_disabled=["log_api"], buffer_limit={"log_api": 1000}, retention_day={"log_api": 7})}
         self.check(config_postgres_schema_master=without, config_postgres_schema_telemetry=telemetry)
         self.assertEqual(func_postgres_log_database(schemas={"master": without, "telemetry": telemetry}), "telemetry")
         self.assertEqual(func_postgres_log_database(schemas={"master": MASTER}), "master")
@@ -93,25 +95,29 @@ class TableRuleTests(unittest.TestCase):
                {"name": "note", "datatype": "text", "read_blocked": ["private"]}, {"name": "assigned_to_id", "datatype": "bigint", "ownership": ["read", "update"]}]
 
     def validate(self, **control):
-        func_postgres_schema_config_validate(config_postgres_schema={"table": {"task": {"column": self.COLUMNS}, "users": {"column": [{"name": "id", "datatype": "bigint"}]}, "config": {"column": [{"name": "created_at", "datatype": "timestamptz"}]}, "event": {"column": [{"name": "created_at", "datatype": "timestamptz"}, {"name": "is_protected", "datatype": "boolean"}]}}, "control": control})
+        func_postgres_schema_config_validate(config_postgres_schema={"table": {"task": {"column": self.COLUMNS}, "users": {"column": [{"name": "id", "datatype": "bigint"}]}, "config": {"column": [{"name": "created_at", "datatype": "timestamptz"}]}, "event": {"column": [{"name": "created_at", "datatype": "timestamptz"}, {"name": "is_protected", "datatype": "boolean"}]}}, "control": nest(control)})
 
     def test_control_keys_are_checked(self):
         self.validate(public_read=["task"], private_read=["task"], my_create=["task"], my_read=["task", "users"], my_update=["task"], my_delete=["task"], my_delete_all=["task"], row_update_disabled=["event"], row_delete_disabled=["event"], row_delete_max={"task": 100}, buffer_limit={"task": 500}, is_truncate_disabled=False)
         self.validate()    # nothing listed: every table closed to /public, /private and /my
-        for control, message in (({"row_update_disabled": ["tsk"]}, "control.row_update_disabled: tsk is not in this schema's table part"), ({"my_read": "task"}, "control.my_read must be a list of table names"), ({"my_read": ["task", "task"]}, "each once"),
-                                 ({"public_delete": ["task"]}, "control: unknown key public_delete"), ({"private_create": ["task"]}, "unknown key private_create"), ({"buffer_limit": {"task": 5}}, "control.buffer_limit.task must be an integer from 10 to 5000"),
-                                 ({"retention_day": {"task": 0}}, "control.retention_day.task must be an integer from 1"), ({"row_delete_max": {"task": True}}, "row_delete_max.task must be an integer"), ({"buffer_limit": ["task"]}, "buffer_limit must be \\{table: number\\}"),
-                                 ({"my_create": ["users"]}, "control.my_create: users not allowed"), ({"row_update_disabled": ["users"]}, "row_update_disabled: users not allowed; Atom updates its rows"),
+        for control, message in (({"row_update_disabled": ["tsk"]}, "control.row.update_disabled: tsk is not in this schema's table part"), ({"my_read": "task"}, "control.tier.my.read must be a list of table names"), ({"my_read": ["task", "task"]}, "each once"),
+                                 ({"tier": {"public": {"delete": ["task"]}}}, "control.tier.public: unknown action delete"), ({"tier": {"private": {"create": ["task"]}}}, "unknown action create"), ({"buffer_limit": {"task": 5}}, "control.table.buffer_limit.task must be an integer from 10 to 5000"),
+                                 ({"retention_day": {"task": 0}}, "control.table.retention_day.task must be an integer from 1"), ({"row_delete_max": {"task": True}}, "row.delete_max.task must be an integer"), ({"buffer_limit": ["task"]}, "buffer_limit must be \\{table: number\\}"),
+                                 ({"my_create": ["users"]}, "control.tier.my.create: users not allowed"), ({"row_update_disabled": ["users"]}, "row.update_disabled: users not allowed; Atom updates its rows"),
                                  ({"retention_day": {"users": 7}}, "retention_day: users not allowed"), ({"retention_day": {"config": 7}}, "retention_day: config not allowed"),
-                                 ({"my_update": ["task"], "row_update_disabled": ["task"]}, "my_update: task is in row_update_disabled"), ({"admin_update": ["task"], "row_update_disabled": ["task"]}, "admin_update: task is in row_update_disabled"),
-                                 ({"my_delete": ["task"], "row_delete_disabled": ["task"]}, "my_delete: task is in row_delete_disabled"), ({"my_delete_all": ["task"], "row_delete_disabled": ["task"]}, "my_delete_all: task"), ({"admin_delete": ["task"], "row_delete_disabled": ["task"]}, "admin_delete: task"),
-                                 ({"my_create": ["event"]}, "my_create: event has no created_by_id, so"), ({"my_read": ["event"]}, "my_read: event has no created_by_id or column with ownership \\[\"read\"\\]"), ({"my_delete_all": ["event"]}, "ownership \\[\"delete\"\\]"),
-                                 ({"retention_day": {"event": 7}}, "event has is_protected"), ({"retention_day": {"task": 7}, "row_delete_disabled": ["task"]}, "task is in row_delete_disabled"), ({"retention_day": {"task": 7}, "row_delete_max": {"task": 9}}, "task is in row_delete_max"),
+                                 ({"my_update": ["task"], "row_update_disabled": ["task"]}, "tier.my.update: task is in control.row.update_disabled"), ({"admin_update": ["task"], "row_update_disabled": ["task"]}, "tier.admin.update: task is in control.row.update_disabled"),
+                                 ({"my_delete": ["task"], "row_delete_disabled": ["task"]}, "tier.my.delete: task is in control.row.delete_disabled"), ({"my_delete_all": ["task"], "row_delete_disabled": ["task"]}, "tier.my.delete_all: task"), ({"admin_delete": ["task"], "row_delete_disabled": ["task"]}, "tier.admin.delete: task"),
+                                 ({"my_create": ["event"]}, "tier.my.create: event has no created_by_id, so"), ({"my_read": ["event"]}, "tier.my.read: event has no created_by_id or column with ownership \\[\"read\"\\]"), ({"my_delete_all": ["event"]}, "ownership \\[\"delete\"\\]"),
+                                 ({"retention_day": {"event": 7}}, "event has is_protected"), ({"retention_day": {"task": 7}, "row_delete_disabled": ["task"]}, "task is in control.row.delete_disabled"), ({"retention_day": {"task": 7}, "row_delete_max": {"task": 9}}, "task is in control.row.delete_max"),
                                  ({"is_truncate_table": False}, "control.is_truncate_table removed in Atom 24.0.0: use is_truncate_disabled"), ({"is_root_user_create": True}, "use config_is_root_user"), ({"is_log_users_delete": True}, "config_is_users_delete_log"), ({"is_totp_clear": True}, "config_is_totp_clear"),
-                                 ({"is_updated_at_set": "yes"}, "control.is_updated_at_set must be True or False"), ({"table_row_delete_disable": ["users"]}, "control.table_row_delete_disable removed")):
+                                 ({"is_updated_at_set": "yes"}, "control.global.is_updated_at_set must be True or False"), ({"table_row_delete_disable": ["users"]}, "control.table_row_delete_disable removed")):
             with self.subTest(control=control), self.assertRaisesRegex(Exception, message): self.validate(**control)
         with self.assertRaisesRegex(Exception, "retention_day: task needs a created_at column"):
-            func_postgres_schema_config_validate(config_postgres_schema={"table": {"task": {"column": [{"name": "id", "datatype": "bigint"}]}}, "control": {"retention_day": {"task": 7}}})
+            func_postgres_schema_config_validate(config_postgres_schema={"table": {"task": {"column": [{"name": "id", "datatype": "bigint"}]}}, "control": {"table": {"retention_day": {"task": 7}}}})
+        for control, message in (({"my_read": ["task"]}, r"control.my_read moved in Atom 33.0.0 to control.tier.my.read"), ({"extension": []}, "control.extension moved in Atom 33.0.0 to control.global.extension"),
+                                 ({"tiers": {}}, "control: unknown part tiers; control has global, table, row, tier"), ({"global": {"buffer_limit": {}}}, "control.global: unknown key buffer_limit"),
+                                 ({"row": []}, "control.row must be a dict"), ({"tier": {"guest": {}}}, "control.tier: unknown key guest"), ({"tier": {"my": ["task"]}}, "control.tier.my must be a dict")):
+            with self.subTest(control=control), self.assertRaisesRegex(Exception, message): func_postgres_schema_config_validate(config_postgres_schema={"table": {"task": {"column": self.COLUMNS}}, "control": control})
         with self.assertRaisesRegex(Exception, "schema: unknown part extra"):
             func_postgres_schema_config_validate(config_postgres_schema={"table": {}, "extra": {}})
 
@@ -127,7 +133,7 @@ class TableRuleTests(unittest.TestCase):
         func_postgres_schema_config_validate(config_postgres_schema={"table": {"t": {"column": [{"name": "tags", "datatype": "smallint[]", "int_mapping": {1: "A", 2: "B"}}, {"name": "kind", "datatype": "text", "allowed_values": ["a", "b"]}]}}})
 
     def test_rules_labels_and_triggers_come_from_control_and_columns(self):
-        control = {"my_read": ["task"], "my_update": ["task"], "buffer_limit": {"task": 500}, "row_delete_disabled": ["task"], "row_delete_max": {"task": 50}, "row_update_disabled": ["task"]}
+        control = nest(my_read=["task"], my_update=["task"], buffer_limit={"task": 500}, row_delete_disabled=["task"], row_delete_max={"task": 50}, row_update_disabled=["task"])
         schemas = {"master": {"table": {"task": {"column": self.COLUMNS}, "users": {"column": [{"name": "id", "datatype": "bigint"}]}}, "control": control}, "logs": {"table": {"event": {"column": self.COLUMNS}}}}
         rules = func_postgres_table_rule_dict(schemas=schemas)
         task = rules["master"]["task"]
@@ -142,11 +148,11 @@ class TableRuleTests(unittest.TestCase):
         self.assertEqual((context["tables"], context["bulk_blocked"], context["table_blocked"], context["update_blocked"], context["is_truncate_disabled"]), ({"task", "users"}, [["task", 50]], ["task"], ["task"], True))
 
     def test_routes_allow_only_what_control_lists(self):
-        state = SimpleNamespace(cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": {"table": {"task": {"column": self.COLUMNS}, "tag": {"column": self.COLUMNS}}, "control": {"my_read": ["task"], "my_update": ["task"], "my_create": ["tag"], "buffer_limit": {"task": 500}}}, "logs": {"table": {"event": {"column": self.COLUMNS}}, "control": {"admin_create": ["*"], "admin_read": ["*"], "admin_update": ["event"], "admin_delete": ["event"]}}}))
+        state = SimpleNamespace(cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": {"table": {"task": {"column": self.COLUMNS}, "tag": {"column": self.COLUMNS}}, "control": nest(my_read=["task"], my_update=["task"], my_create=["tag"], buffer_limit={"task": 500})}, "logs": {"table": {"event": {"column": self.COLUMNS}}, "control": nest(admin_create=["*"], admin_read=["*"], admin_update=["event"], admin_delete=["event"])}}))
         func_check_table_access(app_state=state, table="task", group="my", action="read")
         for action in ("create", "read", "update", "delete"): func_check_table_access(app_state=state, connection="logs", table="event", group="admin", action=action)    # admin: what its admin_* lists give
-        for kwargs, message in (({"table": "task", "group": "my", "action": "delete"}, r"my delete not allowed for table: task \(add \"task\" to control.my_delete in config_postgres_schema_master\)"),
-                                ({"table": "task", "group": "public", "action": "read"}, "public read not allowed for table: task"), ({"table": "other", "group": "admin", "action": "read"}, r"admin read not allowed for table: other \(add \"other\" to control.admin_read in config_postgres_schema_master\)"),
+        for kwargs, message in (({"table": "task", "group": "my", "action": "delete"}, r"my delete not allowed for table: task \(add \"task\" to control.tier.my.delete in config_postgres_schema_master\)"),
+                                ({"table": "task", "group": "public", "action": "read"}, "public read not allowed for table: task"), ({"table": "other", "group": "admin", "action": "read"}, r"admin read not allowed for table: other \(add \"other\" to control.tier.admin.read in config_postgres_schema_master\)"),
                                 ({"table": "task", "group": "my", "action": "read", "relation": ["tags,tag,id,task_id"]}, "my read not allowed for table: tag"),
                                 ({"connection": "logs", "table": "task", "group": "my", "action": "read"}, "config_postgres_schema_logs")):
             with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, message) as raised: func_check_table_access(app_state=state, **kwargs)
@@ -154,7 +160,7 @@ class TableRuleTests(unittest.TestCase):
         self.assertEqual((func_buffer_limit(app_state=state, table="task"), func_buffer_limit(app_state=state, table="tag"), func_buffer_limit(app_state=state, table="event", connection="logs")), (500, 100, 100))
 
     def test_the_gate_applies_ownership_and_column_rules(self):
-        state = SimpleNamespace(func_check_table_access=func_check_table_access, cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": {"table": {"task": {"column": self.COLUMNS}}, "control": {"my_read": ["task"], "my_update": ["task"], "my_delete": ["task"], "private_read": ["task"], "public_create": ["task"]}}}))
+        state = SimpleNamespace(func_check_table_access=func_check_table_access, cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": {"table": {"task": {"column": self.COLUMNS}}, "control": nest(my_read=["task"], my_update=["task"], my_delete=["task"], private_read=["task"], public_create=["task"])}}))
         self.assertEqual(func_object_access(app_state=state, table="task", group="private", action="read"), ["note"])
         joined = SimpleNamespace(func_check_table_access=lambda **kwargs: None, cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": MASTER}))
         self.assertEqual(func_object_access(app_state=joined, table="test", group="admin", action="read", relation=["created_by_id,users,id,user"]), ["password", "totp_secret", "totp_recovery"])    # a joined table's read_blocked is refused too
@@ -209,14 +215,14 @@ class TableRuleTests(unittest.TestCase):
         self.assertEqual((rules["message"]["ownership"]["delete"], rules["log_users_delete"]["ownership"]["read"]), (["created_by_id", "received_by_id"], ["created_by_id", "user_id"]))
 
     def test_every_group_is_closed_unless_listed_and_outside_tables_may_be_listed(self):
-        schemas = {"master": {"table": {"task": {"column": self.COLUMNS}}, "control": {"my_read": ["task"], "admin_read": ["*"], "admin_update": ["task"], "buffer_limit": {"task": 500}}},
-                   "crm": {"control": {"public_read": ["product"], "admin_create": ["lead"]}}, "warehouse": {"table": {}, "control": {}, "sql": {}}}
+        schemas = {"master": {"table": {"task": {"column": self.COLUMNS}}, "control": nest(my_read=["task"], admin_read=["*"], admin_update=["task"], buffer_limit={"task": 500})},
+                   "crm": {"control": nest(public_read=["product"], admin_create=["lead"])}, "warehouse": {"table": {}, "control": {}, "sql": {}}}
         state = SimpleNamespace(cache_postgres_table_rule=func_postgres_table_rule_dict(schemas=schemas))
         for kwargs in ({"table": "task", "group": "admin", "action": "read"}, {"table": "anything", "group": "admin", "action": "read"}, {"table": "task", "group": "admin", "action": "update"},
                        {"connection": "crm", "table": "product", "group": "public", "action": "read"}, {"connection": "crm", "table": "lead", "group": "admin", "action": "create"}):
             func_check_table_access(app_state=state, **kwargs)    # admin_read ["*"]: every table of master; crm's tables were made outside Atom
-        for kwargs, message in (({"table": "task", "group": "admin", "action": "delete"}, r"add \"task\" to control.admin_delete in config_postgres_schema_master"),
-                                ({"connection": "crm", "table": "lead", "group": "admin", "action": "read"}, "control.admin_read in config_postgres_schema_crm"),
+        for kwargs, message in (({"table": "task", "group": "admin", "action": "delete"}, r"add \"task\" to control.tier.admin.delete in config_postgres_schema_master"),
+                                ({"connection": "crm", "table": "lead", "group": "admin", "action": "read"}, "control.tier.admin.read in config_postgres_schema_crm"),
                                 ({"connection": "warehouse", "table": "task", "group": "my", "action": "read"}, "config_postgres_schema_warehouse"),
                                 ({"connection": "replica1", "table": "task", "group": "admin", "action": "read"}, "database replica1 has no config_postgres_schema_replica1")):
             with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, message) as raised: func_check_table_access(app_state=state, **kwargs)
@@ -224,15 +230,15 @@ class TableRuleTests(unittest.TestCase):
         self.assertEqual(func_buffer_limit(app_state=state, table="task", connection="replica1"), 100, "no schema: no rules, never master's")
         self.assertFalse(state.cache_postgres_table_rule["crm"]["product"]["is_managed"])
         func_postgres_control_table_check(schemas=schemas, cache_postgres_schema_dict={"master": {"task": {}}, "crm": {"product": {}, "lead": {}}, "warehouse": {}})
-        with self.assertRaisesRegex(Exception, r"config_postgres_schema_crm: control.admin_create: lead is not a table of database crm"):
+        with self.assertRaisesRegex(Exception, r"config_postgres_schema_crm: control.tier.admin.create: lead is not a table of database crm"):
             func_postgres_control_table_check(schemas=schemas, cache_postgres_schema_dict={"master": {"task": {}}, "crm": {"product": {}}})
 
     def test_wildcard_only_in_admin_lists_and_guards_only_on_managed_tables(self):
-        for control, message in (({"public_read": ["*"]}, r"allowed only as \[\"\*\"\] in admin_create, admin_read"), ({"admin_read": ["*", "task"]}, "allowed only as"),
+        for control, message in (({"public_read": ["*"]}, r"allowed only as \[\"\*\"\] in control.tier.admin"), ({"admin_read": ["*", "task"]}, "allowed only as"),
                                  ({"admin_update": ["users"]}, "users not allowed"), ({"row_update_disabled": ["outside"]}, "not in this schema's table part"),
                                  ({"retention_day": {"outside": 5}}, "not in this schema's table part"), ({"public_read": ["bad name"]}, "is not a table name")):
-            with self.subTest(control=control), self.assertRaisesRegex(Exception, message): func_postgres_schema_config_validate(config_postgres_schema={"table": {"task": {"column": self.COLUMNS}}, "control": control})
-        func_postgres_schema_config_validate(config_postgres_schema={"control": {"private_read": ["outside"], "admin_read": ["*"]}})    # control only: a database Atom doesn't manage
+            with self.subTest(control=control), self.assertRaisesRegex(Exception, message): func_postgres_schema_config_validate(config_postgres_schema={"table": {"task": {"column": self.COLUMNS}}, "control": nest(control)})
+        func_postgres_schema_config_validate(config_postgres_schema={"control": nest(private_read=["outside"], admin_read=["*"])})    # control only: a database Atom doesn't manage
 
 
 class RoutesNeedingIdTests(unittest.IsolatedAsyncioTestCase):
