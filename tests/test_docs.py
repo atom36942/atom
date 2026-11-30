@@ -11,7 +11,7 @@ HEADING = re.compile(r"^#{1,6} +(.+?) *#*$", re.M)
 FENCE = re.compile(r"^```.*?^```", re.M | re.S)
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 ROUTE = re.compile(r"^(?:(?:GET|POST|PUT|PATCH|DELETE|WS) +)?(/(?:public|private|my|admin|auth|page)/[a-z0-9\-{}]+)")
-NAME_ALLOWED = {"config_extend", "config_check", "func_extend", "func_extend_client", "func_extend_shutdown"}    # module names, and the hooks a project defines
+NAME_ALLOWED = {"config_extend", "config_check", "config_api_method", "func_extend", "func_extend_client", "func_extend_shutdown"}    # module names, and the hooks a project defines
 # settings named per connection or per script (config_postgres_url_<name>, ...): any name after the prefix
 NAME_FAMILY = ("config_postgres_url_", "config_postgres_schema_", "config_postgres_pool_min_size_", "config_postgres_pool_max_size_", "config_postgres_buffer_flush_auto_sec_", "config_mssql_url_", "config_mssql_pool_min_size_", "config_mssql_pool_max_size_", "config_clickhouse_url_", "config_redis_url_", "config_webhook_token_", "config_webhook_secret_", "config_schedule_script_")
 # a project example's own names count when the same doc defines them (`config_x = `, `def func_x`)
@@ -52,7 +52,7 @@ def route_paths():
     """config_api's paths plus /page/<name> for each page in static/."""
     tree = ast.parse(text_read(ROOT / "config.py"))
     api = next(node.value for node in tree.body if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "config_api")
-    return {key.value for key in api.keys} | {f"/page/{path.stem}" for path in (ROOT / "static").glob("*.html")}
+    return {key.value.partition(" ")[2] for key in api.keys} | {f"/page/{path.stem}" for path in (ROOT / "static").glob("*.html")}    # keys are "METHOD /path"
 
 
 class DocsTests(unittest.TestCase):

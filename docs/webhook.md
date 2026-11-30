@@ -109,10 +109,43 @@ Atom middleware (route has webhook_verify)
 config_webhook_secret_razorpay=<from the Razorpay dashboard>
 
 # config_extend.py
-"/payment/webhook": {"id": 220, "auth": [], "webhook_verify": {"scheme": "razorpay", "secret": "config_webhook_secret_razorpay"}},
+"POST /payment/webhook": {"id": 220, "auth": [], "webhook_verify": {"scheme": "razorpay", "secret": "config_webhook_secret_razorpay"}},
 ```
 
 The route in `router_extend/` holds business logic only, no signature code, and reads the body as usual. `auth` must be `[]` (the signature is the credential); `secret` names the `config_` setting, never the secret itself. Startup refuses an unknown scheme or a bad entry; a request is 500 while the secret setting is empty.
+
+### One URL, two methods (WhatsApp)
+
+Some providers call one URL with two methods: Meta's WhatsApp Cloud API sends a GET once to verify the callback (`hub.mode=subscribe`, `hub.verify_token`, `hub.challenge`: answer the challenge as plain text when the token matches) and POSTs every status update and incoming message, signed. Each method has its own `config_api` entry, with its own id, checks and `log_api` rows:
+
+```python
+# .env
+config_webhook_secret_whatsapp=<Meta app secret>
+config_whatsapp_verify_token=<any random string, also typed in the Meta dashboard>
+
+# config_extend.py
+"GET /whatsapp/webhook": {"id": 230, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}},
+"POST /whatsapp/webhook": {"id": 231, "auth": [], "webhook_verify": {"scheme": "meta", "secret": "config_webhook_secret_whatsapp"}},
+
+# router_extend/whatsapp.py
+@router.get("/whatsapp/webhook")
+async def func_api_whatsapp_webhook_verify(request: Request):
+    return await request.app.state.func_whatsapp_webhook_verify(app_state=request.app.state, query_params=request.query_params)
+
+@router.post("/whatsapp/webhook")
+async def func_api_whatsapp_webhook_receive(request: Request):
+    return await request.app.state.func_whatsapp_webhook_receive(app_state=request.app.state, body=await request.json())
+
+# function_extend/whatsapp.py
+async def func_whatsapp_webhook_verify(*, app_state, query_params) -> PlainTextResponse:
+    """Meta's one-time GET: echo hub.challenge when hub.verify_token matches."""
+    token = app_state.config_whatsapp_verify_token
+    if query_params.get("hub.mode") != "subscribe" or not token or not hmac.compare_digest(query_params.get("hub.verify_token", ""), token): raise app_state.func_api_error(message="verify token mismatch", status_code=403)
+    return PlainTextResponse(query_params.get("hub.challenge", ""))
+
+async def func_whatsapp_webhook_receive(*, app_state, body: dict) -> str:
+    """Meta's signed POSTs (statuses: sent, delivered, read, failed; incoming messages): store and return at once; Meta retries a slow or failed answer, so it is safe to repeat (keyed on the message id)."""
+```
 
 ### Schemes are data
 
@@ -123,6 +156,7 @@ Every provider signs the same way and differs only in which header, which bytes 
 | `standard` | [Standard Webhooks](https://www.standardwebhooks.com): Svix, Clerk, Resend, and Atom's own outgoing webhooks, so one Atom app can receive another's | `webhook-signature: v1,<base64>` of `{id}.{timestamp}.{body}`; secret `whsec_…` |
 | `stripe` | Stripe | `Stripe-Signature: t=…,v1=<hex>` of `{timestamp}.{body}` |
 | `github` | GitHub | `X-Hub-Signature-256: sha256=<hex>` of `{body}` |
+| `meta` | Meta: WhatsApp Cloud API, Messenger, Instagram (secret: the Meta app secret) | `X-Hub-Signature-256: sha256=<hex>` of `{body}` |
 | `shopify` | Shopify | `X-Shopify-Hmac-Sha256: <base64>` of `{body}` |
 | `razorpay` | Razorpay | `X-Razorpay-Signature: <hex>` of `{body}` |
 
@@ -163,7 +197,7 @@ Some services push without any signature: many device and IoT clouds post each l
 config_webhook_token_devices=<long random value>
 
 # config_extend.py
-"/device/location-push": {"id": 300, "auth": [], "ip_allow": ["203.0.113.0/24"], "token_verify": {"secret": "config_webhook_token_devices"}},
+"POST /device/location-push": {"id": 300, "auth": [], "ip_allow": ["203.0.113.0/24"], "token_verify": {"secret": "config_webhook_token_devices"}},
 ```
 
 - Prefer both: the sender's published IP ranges, and a token in a header. `in` defaults to `header`, `name` to `x-webhook-token` (`token` for a query).

@@ -81,7 +81,7 @@ async def func_message_socket(*, app_state: State, websocket: WebSocket, auth_ti
     """
     # accept before any close, so browsers receive the code and reason instead of a bare 1006 handshake failure
     await websocket.accept()
-    if not app_state.config_api.get(websocket.url.path, {}).get("is_active", True): return await websocket.close(code=1008, reason="endpoint disabled")
+    if not app_state.config_api.get(f"WS {websocket.url.path}", {}).get("is_active", True): return await websocket.close(code=1008, reason="endpoint disabled")
     client_postgres = app_state.client_postgres_dict.get("master")
     if not client_postgres: return await websocket.close(code=1011, reason="postgres client not initialized")
     try: user, token_expires_at = await func_message_socket_auth(websocket=websocket, config_token_secret_key=app_state.config_token_secret_key, auth_timeout_sec=auth_timeout_sec)

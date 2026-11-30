@@ -14,7 +14,7 @@ class PasswordSetTests(AppTestCase):
     def setUpClass(cls):
         cls.db_name, cls.url = cls.database_create()
         cls.app_boot()
-        for path in ("/public/password-set", "/auth/login-email-password", "/auth/login-mobile-password", "/admin/user-create", "/admin/user-update"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
+        for path in ("POST /public/password-set", "POST /auth/login-email-password", "POST /auth/login-mobile-password", "POST /admin/user-create", "PUT /admin/user-update"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
         cls.admin = cls.bearer_login()
 
     def invite(self, username, **columns):

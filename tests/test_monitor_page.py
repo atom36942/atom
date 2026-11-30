@@ -23,7 +23,7 @@ class MonitorPageTests(unittest.TestCase):
     def test_the_route_the_page_calls_exists_and_is_admin_only(self):
         self.assertIn("api(`/admin/monitor?", PAGE)
         self.assertIn(("/admin/monitor", {"GET"}), [(route.path, route.methods) for route in admin.router.routes])
-        self.assertEqual((config.config_api["/admin/monitor"]["auth"], config.config_api["/admin/monitor"]["user_check_permission"]), (["jwt"], {"mode": "token"}))
+        self.assertEqual((config.config_api["GET /admin/monitor"]["auth"], config.config_api["GET /admin/monitor"]["user_check_permission"]), (["jwt"], {"mode": "token"}))
 
     def test_every_tab_has_a_view_the_route_allows(self):
         tabs = re.findall(r'data-tab="(\w+)"', PAGE)

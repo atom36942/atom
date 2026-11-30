@@ -15,9 +15,9 @@ class ApiKeyTests(AppTestCase):
     def setUpClass(cls):
         cls.db_name, cls.url = cls.database_create()
         cls.app_boot()
-        cls.app.state.config_api["/my/profile"]["auth"] = ["jwt", "api_key"]    # a project opts a route in from config_extend.py
-        cls.app.state.config_api["/my/object-read"]["auth"] = ["jwt", "api_key"]
-        cls.app.state.config_api["/my/api-key-create"]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}    # the limit test makes more keys than the 10 a minute allowed
+        cls.app.state.config_api["GET /my/profile"]["auth"] = ["jwt", "api_key"]    # a project opts a route in from config_extend.py
+        cls.app.state.config_api["GET /my/object-read"]["auth"] = ["jwt", "api_key"]
+        cls.app.state.config_api["POST /my/api-key-create"]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}    # the limit test makes more keys than the 10 a minute allowed
         cls.admin = app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})
         cls.alice = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "alice", "password": "alice-pass"})
         cls.alice_id = cls.client.get("/my/profile", headers=cls.bearer(cls.alice)).json()["message"]["id"]
@@ -58,10 +58,11 @@ class ApiKeyTests(AppTestCase):
                 self.assertEqual(self.message(getattr(self.client, method)(path, headers=self.apikey(key)), 401), "api_key not allowed on this route")
 
     def test_scopes_limit_the_key_and_must_name_api_key_routes(self):
-        key = self.create(scopes=["/my/object-read"])["key"]
+        key = self.create(scopes=["GET /my/object-read"])["key"]    # a scope is a config_api key: one method of a path
         self.assertEqual(self.message(self.client.get("/my/profile", headers=self.apikey(key)), 403), "api key scopes do not include this route")
         self.message(self.client.get("/my/object-read", params={"table": "test"}, headers=self.apikey(key)))
-        self.assertIn("auth has api_key", self.message(self.client.post("/my/api-key-create", json={"name": "x", "scopes": ["/admin/object-read"]}, headers=self.bearer(self.alice)), 400))
+        self.assertIn("auth has api_key", self.message(self.client.post("/my/api-key-create", json={"name": "x", "scopes": ["/my/object-read"]}, headers=self.bearer(self.alice)), 400))    # a plain path is no key
+        self.assertIn("auth has api_key", self.message(self.client.post("/my/api-key-create", json={"name": "x", "scopes": ["GET /admin/object-read"]}, headers=self.bearer(self.alice)), 400))
 
     def test_unknown_expired_and_inactive_owner_are_401(self):
         self.assertEqual(self.message(self.client.get("/my/profile", headers=self.apikey("atk_unknown")), 401), "api key invalid or expired")

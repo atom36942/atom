@@ -120,7 +120,7 @@ class NamesCheckTests(unittest.TestCase):
 
 
 class RoutesCheckTests(unittest.TestCase):
-    API = {"/": {}, "/static": {}, "/page/{name}": {}, "/info": {}, "/admin/object-read": {}, "/admin/postgres-query-ai": {}, "/my/profile": {}, "/shop/order-read": {}}
+    API = {"GET /": {}, "GET /static": {}, "GET /page/{name}": {}, "GET /info": {}, "GET /admin/object-read": {}, "POST /admin/postgres-query-ai": {}, "GET /my/profile": {}, "GET /shop/order-read": {}, "GET /hook/x": {}, "POST /hook/x": {}}
 
     def check(self, page):
         """routes_check run in a temporary project whose one page holds this text."""
@@ -147,13 +147,18 @@ fetch("https://api.other.com/admin/x"); const re = /a\/b/; const s = "a / b"; co
         for page in ['fetch("/admin/" + view)', "fetch(`/admin/${view}`)", 'fetch("/shop/order-delete")', 'fetch("/my/profile/x")']:
             with self.subTest(page=page): self.assertIs(self.check(f"<script>{page}</script>")[0], False)
 
+    def test_a_method_the_route_does_not_answer_fails_when_the_page_names_it(self):
+        self.assertEqual(self.check('<script>fetch("/hook/x", { method: "POST" }); fetch(`/hook/x?a=${a}`, { method: "GET", headers }); fetch("/info"); api("/info", opts)</script>'), (True, ""))    # no literal method: not checked
+        status, output = self.check('<script>\nfetch(`/admin/object-read?table=${t}`, { method: "DELETE" })\n</script>')
+        self.assertEqual((status, output), (False, "static_extend/shop.html:2: DELETE /admin/object-read is not a route in config_api: it answers GET"))
+
     def test_outside_a_project_the_step_is_skipped(self):
         with tempfile.TemporaryDirectory() as root: self.assertIsNone(routes_check(root=root, config_api=self.API)[0])
 
     def test_the_config_api_is_read_from_the_root_s_config_extend(self):
         with tempfile.TemporaryDirectory() as root:
-            Path(root, "config_extend.py").write_text('config_api = {"/shop/order-read": {"id": 200}}\n')
-            self.assertEqual(routes_config_api(root=root), {"/shop/order-read": {"id": 200}}, "not the working directory's config_extend")
+            Path(root, "config_extend.py").write_text('config_api = {"GET /shop/order-read": {"id": 200}}\n')
+            self.assertEqual(routes_config_api(root=root), {"GET /shop/order-read": {"id": 200}}, "not the working directory's config_extend")
 
 
 def project_make(test, files):

@@ -49,7 +49,7 @@ class CallerConfigCheckTests(unittest.TestCase):
     def app(self, cfg):
         app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
         app.post("/device/push")(lambda: None)
-        app.state.config_api = {"/device/push": {"id": 200, "auth": [], **cfg}}
+        app.state.config_api = {"POST /device/push": {"id": 200, "auth": [], **cfg}}
         app.state.config_uvicorn_workers = 1
         app.state.config_webhook_verify_scheme = config.config_webhook_verify_scheme
         return app
@@ -81,11 +81,38 @@ class BufferIntervalConfigCheckTests(unittest.TestCase):
             func_config_database_check(app_state=self.state(config_postgres_buffer_flush_auto_sec_telemetry=0))
 
 
-class OnePathOneMethodTests(unittest.TestCase):
-    def test_a_path_with_two_methods_stops_startup(self):
+class ConfigApiKeyTests(unittest.TestCase):
+    def app(self):
         app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
-        app.state.config_api, app.state.config_uvicorn_workers, app.state.config_webhook_verify_scheme = {"/user": {"id": 900, "auth": []}}, 1, config.config_webhook_verify_scheme
+        app.state.config_uvicorn_workers, app.state.config_webhook_verify_scheme = 1, config.config_webhook_verify_scheme
+        app.add_api_route("/hook/whatsapp", lambda: 1, methods=["GET"])
+        app.add_api_route("/hook/whatsapp", lambda: 1, methods=["POST"])
         app.add_api_route("/user", lambda: 1, methods=["GET"])
+        app.websocket("/user/socket")(lambda websocket: None)
+        return app
+
+    HOOK = {"GET /hook/whatsapp": {"id": 901, "auth": []}, "POST /hook/whatsapp": {"id": 902, "auth": [], "webhook_verify": {"scheme": "meta", "secret": "config_webhook_secret_whatsapp"}}}
+    BASE = {"GET /user": {"id": 900, "auth": []}, "WS /user/socket": {"id": 903}, **HOOK}
+
+    def check(self, api):
+        app = self.app()
+        app.state.config_api = api
         func_config_api_check(app=app)
-        app.add_api_route("/user", lambda: 1, methods=["DELETE"])
-        with self.assertRaisesRegex(Exception, "/user has more than one method \\(DELETE, GET\\): one path, one method"): func_config_api_check(app=app)
+
+    def test_one_entry_per_method_starts(self):
+        self.check(self.BASE)
+
+    def test_a_plain_path_key_names_its_new_keys(self):
+        with self.assertRaisesRegex(Exception, '^"/user" must be "GET /user" since Atom 35.0.0 \\(config_api keys are "METHOD /path"\\); run venv/bin/python -m script.config_api_method$'): self.check({"/user": {"id": 900, "auth": []}, "WS /user/socket": {"id": 903}, **self.HOOK})
+        with self.assertRaisesRegex(Exception, '^"/hook/whatsapp" must be "GET /hook/whatsapp" and "POST /hook/whatsapp", "/user/socket" must be "WS /user/socket" since'): self.check({"GET /user": {"id": 900, "auth": []}, "/hook/whatsapp": {"id": 901, "auth": []}, "/user/socket": {"id": 903}})
+
+    def test_an_unknown_method_or_a_method_with_no_route_stops_startup(self):
+        with self.assertRaisesRegex(Exception, "invalid config_api key: 'FETCH /user', expected \"METHOD /path\" with METHOD one of GET, POST, PUT, PATCH, DELETE, WS"): self.check({**self.BASE, "FETCH /user": {"id": 904, "auth": []}})
+        with self.assertRaisesRegex(Exception, "invalid config_api key: 'HEAD /user'"): self.check({**self.BASE, "HEAD /user": {"id": 904, "auth": []}})    # HEAD gets the GET entry
+        with self.assertRaisesRegex(Exception, "unused configuration in config_api: DELETE /user \\(route not found; /user answers GET\\)"): self.check({**self.BASE, "DELETE /user": {"id": 904, "auth": []}})
+        with self.assertRaisesRegex(Exception, "unused configuration in config_api: GET /user/socket"): self.check({**self.BASE, "GET /user/socket": {"id": 904, "auth": []}})
+
+    def test_every_method_of_a_route_needs_its_entry(self):
+        with self.assertRaisesRegex(Exception, "Route 'POST /hook/whatsapp' is missing from config_api"): self.check({key: cfg for key, cfg in self.BASE.items() if key != "POST /hook/whatsapp"})
+        with self.assertRaisesRegex(Exception, "duplicate api id: 901"): self.check({**self.BASE, "POST /hook/whatsapp": {"id": 901, "auth": []}})    # each method its own id
+        with self.assertRaisesRegex(Exception, "websocket routes accept only id and is_active"): self.check({**self.BASE, "WS /user/socket": {"id": 903, "auth": []}})

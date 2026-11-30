@@ -130,7 +130,7 @@ class SchemaInitTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("(score, id)", definitions["idx_sorted_item_score_id_btree"])
 
     async def test_root_holds_exactly_the_admin_route_ids(self):
-        config_api = {"/admin/a": {"id": 6, "user_check_permission": {"mode": "token"}}, "/admin/b": {"id": 132, "user_check_permission": {"mode": "realtime"}}, "/task/edit": {"id": 212, "user_check_permission": {"mode": "token"}}, "/health": {"id": 1}}
+        config_api = {"GET /admin/a": {"id": 6, "user_check_permission": {"mode": "token"}}, "DELETE /admin/b": {"id": 132, "user_check_permission": {"mode": "realtime"}}, "PUT /task/edit": {"id": 212, "user_check_permission": {"mode": "token"}}, "GET /health": {"id": 1}}
         await self.init()
         self.assertIsNone(await self.pool.fetchval("SELECT permissions FROM users WHERE id = 1"), "schema init no longer sets them")
         self.assertTrue(await function.func_user_root_permissions_sync(client_postgres=self.pool, config_api=config_api))

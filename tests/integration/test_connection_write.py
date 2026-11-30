@@ -1,6 +1,7 @@
 """Writes to a second database: ?connection= on write routes, buffered rows flushed to their own database, ON CONFLICT DO NOTHING on a table without id, and the ip_allow and token_verify route checks."""
 import time
 from fastapi.testclient import TestClient
+from tests.integration.support import api_set
 from tests.integration.support import AppTestCase
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
@@ -59,17 +60,17 @@ class ConnectionWriteIntegrationTests(AppTestCase):
         self.assertEqual((response.status_code, response.json()["message"]), (400, "connection not allowed on this route"), "users live in master")
 
     def test_ip_allow_and_token_verify_on_a_route(self):
-        state, path = self.app.state, "/public/object-create"
-        saved = dict(state.config_api[path])
+        state, path, key = self.app.state, "/public/object-create", "POST /public/object-create"
+        saved = dict(state.config_api[key])
         try:
-            state.config_api[path] = {**saved, "ip_allow": ["5.6.7.0/24"]}
+            api_set(self.app, {key: {**saved, "ip_allow": ["5.6.7.0/24"]}})
             outside, inside = TestClient(self.app, client=("9.9.9.9", 50000)), TestClient(self.app, client=("5.6.7.8", 50000))
             self.assertEqual(outside.post(path, params={"table": "test"}, json={"title": "x"}).status_code, 403)
             self.assertNotEqual(inside.post(path, params={"table": "test"}, json={"title": "x"}).status_code, 403)
-            state.config_api[path] = {**saved, "token_verify": {"secret": "config_webhook_token_test"}}
+            api_set(self.app, {key: {**saved, "token_verify": {"secret": "config_webhook_token_test"}}})
             state.config_webhook_token_test = "s3cret-token"
             self.assertEqual(inside.post(path, params={"table": "test"}, json={"title": "x"}).status_code, 403)
             self.assertEqual(inside.post(path, params={"table": "test"}, json={"title": "x"}, headers={"x-webhook-token": "wrong"}).status_code, 403)
             self.assertNotEqual(inside.post(path, params={"table": "test"}, json={"title": "x"}, headers={"x-webhook-token": "s3cret-token"}).status_code, 403)
         finally:
-            state.config_api[path] = saved
+            api_set(self.app, {key: saved})

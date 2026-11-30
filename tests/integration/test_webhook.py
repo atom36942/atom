@@ -155,7 +155,7 @@ class WebhookTests(AppTestCase):
         self.assertIn("not public", self.jobs()[0]["error"])
 
     def test_incoming_webhook_is_verified_before_the_route_and_the_route_still_reads_the_body(self):
-        route = self.app.state.config_api["/public/object-create"]
+        route = self.app.state.config_api["POST /public/object-create"]
         saved = dict(route)
         route["webhook_verify"] = {"scheme": "github", "secret": "config_webhook_secret_test"}    # a project sets this in config_extend.py
         route["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}

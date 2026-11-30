@@ -35,7 +35,7 @@ class VectorTests(AppTestCase):
         cls.call(state.func_postgres_schema_tables_init, client_postgres=state.client_postgres_dict["master"], tables={"doc": {"column": DOC}})
         state.cache_postgres_table_rule["master"]["doc"] = {"private_read_blocked": []}    # the table the test adds, in the schema like a project table
         state.cache_postgres_schema_dict["master"] = cls.call(state.func_postgres_schema_read, client_postgres=state.client_postgres_dict["master"])
-        for path in ("/admin/object-create", "/admin/object-read", "/admin/object-read-export"): state.config_api[path]["rate_limit"] = None
+        for path in ("POST /admin/object-create", "GET /admin/object-read", "GET /admin/object-read-export"): state.config_api[path]["rate_limit"] = None
         cls.admin = cls.bearer_login()
         response = cls.client.post("/admin/object-create", params={"table": "doc"}, json={"obj_list": [{"title": title, "embedding": vector} for title, vector in DOCS]}, headers=cls.admin)
         assert response.status_code == 200, response.text

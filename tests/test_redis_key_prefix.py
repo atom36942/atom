@@ -30,11 +30,11 @@ class RedisKeyPrefixTests(unittest.TestCase):
 
     def test_api_cache_and_rate_limit_keys_start_with_the_prefix(self):
         redis = FakeRedis("shop:")
-        asyncio.run(func_middleware_api_cache(mode="get", path="/my/task-list", query_params={"page": "1"}, cache={"mode": "redis", "ttl_sec": 60, "is_per_user": True}, client_redis=redis, user_id=5))
-        asyncio.run(func_middleware_ratelimiter_check(client_redis=redis, rate_limit={"mode": "redis", "limit": 10, "window_sec": 60}, url_path="/my/task-list", identifier="5", cache_ratelimiter={}))
-        self.assertEqual(redis.keys, ["shop:cache:api:/my/task-list?page=1:5", "shop:ratelimiter:/my/task-list:5"])
+        asyncio.run(func_middleware_api_cache(mode="get", api_id=201, path="/my/task-list", query_params={"page": "1"}, cache={"mode": "redis", "ttl_sec": 60, "is_per_user": True}, client_redis=redis, user_id=5))
+        asyncio.run(func_middleware_ratelimiter_check(client_redis=redis, rate_limit={"mode": "redis", "limit": 10, "window_sec": 60}, api_id=201, identifier="5", cache_ratelimiter={}))
+        self.assertEqual(redis.keys, ["shop:cache:api:201:/my/task-list?page=1:5", "shop:ratelimiter:201:5"])
 
     def test_inmemory_modes_are_unprefixed(self):
         store = {}
-        asyncio.run(func_middleware_ratelimiter_check(client_redis=FakeRedis("shop:"), rate_limit={"mode": "inmemory", "limit": 10, "window_sec": 60}, url_path="/x", identifier="5", cache_ratelimiter=store))
-        self.assertEqual(list(store), ["ratelimiter:/x:5"])
+        asyncio.run(func_middleware_ratelimiter_check(client_redis=FakeRedis("shop:"), rate_limit={"mode": "inmemory", "limit": 10, "window_sec": 60}, api_id=201, identifier="5", cache_ratelimiter=store))
+        self.assertEqual(list(store), ["ratelimiter:201:5"])

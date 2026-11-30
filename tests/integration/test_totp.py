@@ -18,7 +18,7 @@ class TotpTests(AppTestCase):
     def setUpClass(cls):
         cls.db_name, cls.url = cls.database_create()
         cls.app_boot(env={"config_totp_encryption_key": "totp-test-encryption-key-of-32-chars-or-more"})
-        for path in ("/auth/signup-username-password", "/auth/login-username-password", "/auth/login-totp", "/my/totp-setup", "/my/totp-enable", "/my/totp-disable"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
+        for path in ("POST /auth/signup-username-password", "POST /auth/login-username-password", "POST /auth/login-totp", "POST /my/totp-setup", "POST /my/totp-enable", "POST /my/totp-disable"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
         cls.admin = cls.bearer_login()
 
     def message(self, response, status=200):

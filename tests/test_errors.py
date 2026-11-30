@@ -64,11 +64,11 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_middleware_checks_return_their_http_status(self):
         role = dict(client_postgres=None, client_redis=None, cache_users_role={}, config_redis_cache_ttl_sec=60)
         user_state = dict(client_postgres=None, client_redis=None, cache_users={}, config_redis_cache_ttl_sec=60)
-        limiter = {"cache_ratelimiter": {}, "client_redis": None, "url_path": "/x", "identifier": "7"}
+        limiter = {"cache_ratelimiter": {}, "client_redis": None, "api_id": 201, "identifier": "7"}
         for label, coro, expected in [
             ("disabled endpoint", lambda: func_middleware_active_check(is_active=False), 404),
-            ("missing credential", lambda: func_middleware_auth_check(user_dict={}, url_path="/my/x", auth=["jwt"]), 401),
-            ("refresh token on access route", lambda: func_middleware_auth_check(user_dict={"_token_type": "refresh"}, url_path="/my/x", auth=["jwt"]), 401),
+            ("missing credential", lambda: func_middleware_auth_check(user_dict={}, api_route="GET /my/x", auth=["jwt"]), 401),
+            ("refresh token on access route", lambda: func_middleware_auth_check(user_dict={"_token_type": "refresh"}, api_route="GET /my/x", auth=["jwt"]), 401),
             ("wrong role", lambda: func_middleware_role_check(user_dict={"id": 7, "role": 9}, user_check_role={"mode": "token", "roles": [1]}, **role), 403),
             ("role claim not in token", lambda: func_middleware_role_check(user_dict={"id": 7}, user_check_role={"mode": "token", "roles": [1]}, **role), 500),
             ("deactivated user", lambda: func_middleware_user_status_check(user_dict={"id": 7, "deactivated_at": "2026-01-01"}, user_check={"mode": "token"}, column="deactivated_at", **user_state), 403),
@@ -89,17 +89,18 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
                 self.assertRegex(body["message"], "not initialized")
 
     async def test_rate_limit_returns_429_after_the_limit(self):
-        args = dict(client_redis=None, rate_limit={"mode": "inmemory", "limit": 1, "window_sec": 60}, url_path="/x", identifier="7", cache_ratelimiter={})
+        args = dict(client_redis=None, rate_limit={"mode": "inmemory", "limit": 1, "window_sec": 60}, api_id=201, identifier="7", cache_ratelimiter={})
         await func_middleware_ratelimiter_check(**args)
         self.assertEqual((await self.raised(lambda: func_middleware_ratelimiter_check(**args)))[0], 429)
+        await func_middleware_ratelimiter_check(**{**args, "api_id": 202})    # another entry (another method of the path) counts on its own
 
     async def test_in_memory_rate_limiter_stays_bounded_between_sweeps(self):
         import function.middleware as middleware
         cache = {}
         with patch.object(middleware, "RATELIMITER_INMEMORY_KEY_MAX", 100):
-            for n in range(250): await func_middleware_ratelimiter_check(client_redis=None, rate_limit={"mode": "inmemory", "limit": 5, "window_sec": 60}, url_path="/x", identifier=str(n), cache_ratelimiter=cache)
+            for n in range(250): await func_middleware_ratelimiter_check(client_redis=None, rate_limit={"mode": "inmemory", "limit": 5, "window_sec": 60}, api_id=201, identifier=str(n), cache_ratelimiter=cache)
         self.assertLessEqual(len(cache), 100)
-        self.assertIn("ratelimiter:/x:249", cache)    # the newest caller is counted
+        self.assertIn("ratelimiter:201:249", cache)    # the newest caller is counted
 
     async def test_signup_policy_denials_are_403(self):
         for allowed in ([], [5]):

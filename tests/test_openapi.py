@@ -95,7 +95,7 @@ class OpenApiTests(unittest.TestCase):
         for route, method in self.routes():
             with self.subTest(path=route.path):
                 names = [p["name"] for p in self.paths[route.path][method]["parameters"]]
-                self.assertEqual("connection" in names, bool(self.app.state.config_api.get(route.path, {}).get("is_connection_param")))
+                self.assertEqual("connection" in names, bool(self.app.state.config_api.get(f"{method.upper()} {route.path}", {}).get("is_connection_param")))
                 if "connection" in names:    # the middleware's default, shown even when the route declares the param itself
                     param = next(p for p in self.paths[route.path][method]["parameters"] if p["name"] == "connection")
                     self.assertEqual(param["schema"].get("default"), "master")

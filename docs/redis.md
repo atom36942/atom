@@ -33,9 +33,9 @@ Cache, user-state and rate-limit keys start with the app's master database name 
 
 | Key | Role | Expiry |
 |---|---|---|
-| `{app}:cache:api:{path}?{sorted query}:{user id or 0}` | api_response | the route's `cache.ttl_sec` |
+| `{app}:cache:api:{api id}:{path}?{sorted query}:{user id or 0}` | api_response | the route's `cache.ttl_sec` |
 | `{app}:cache:user:role:{id}`, `...:active:{id}`, `...:deleted_at:{id}` | user_state | `config_redis_cache_ttl_sec` (3600) |
-| `{app}:ratelimiter:{path}:{user id or client IP}` | ratelimiter | the route's `rate_limit.window_sec` |
+| `{app}:ratelimiter:{api id}:{user id or client IP}` | ratelimiter | the route's `rate_limit.window_sec` |
 | `<task>`, `<task>_processing`, `<task>_failed`, `<task>_consumer` | queue | none (the lock 60 s) |
 
 - Cache: responses are stored gzip-compressed; `is_per_user` puts the user id in the key. `?is_disable_cache=true` skips it only on routes that opt in (`"is_disable_cache": True`; Atom's: the `/private` and `/admin` groupby and distinct routes; elsewhere 400), so an anonymous caller cannot bypass the cache shielding a public read.

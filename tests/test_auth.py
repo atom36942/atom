@@ -236,13 +236,13 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tokens_round_trip_without_password_and_enforce_token_type(self):
         tokens = await self.tokens()
-        for token_type, path in [("access", "/my/profile"), ("refresh", "/my/token-refresh")]:
+        for token_type, path in [("access", "GET /my/profile"), ("refresh", "POST /my/token-refresh")]:
             user = await self.decode(tokens[token_type + "_token"])
             self.assertEqual(user, {"id": 7, "role": 5, "_token_type": token_type, "_issued_at": user["_issued_at"]})
-            func_middleware_auth_check(user_dict=user, url_path=path, auth=["jwt"])
-            wrong_path = "/my/profile" if token_type == "refresh" else "/my/token-refresh"
+            func_middleware_auth_check(user_dict=user, api_route=path, auth=["jwt"])
+            wrong_path = "GET /my/profile" if token_type == "refresh" else "POST /my/token-refresh"
             with self.assertRaisesRegex(Exception, "token required"):
-                func_middleware_auth_check(user_dict=user, url_path=wrong_path, auth=["jwt"])
+                func_middleware_auth_check(user_dict=user, api_route=wrong_path, auth=["jwt"])
 
     async def test_expired_and_wrongly_signed_tokens_are_rejected(self):
         expired = await self.tokens(config_access_token_expire_sec=-60)
@@ -258,20 +258,20 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         for auth, user, error in ((["jwt"], jwt_user, None), (["api_key"], key_user, None), (["jwt", "api_key"], jwt_user, None), (["jwt", "api_key"], key_user, None), ([], key_user, None), ([], jwt_user, None),
                                   (["jwt"], key_user, "api_key not allowed"), (["api_key"], jwt_user, "jwt not allowed")):
             with self.subTest(auth=auth, credential=user["_token_type"]):
-                if error is None: self.assertIs(func_middleware_auth_check(user_dict=user, url_path="/my/profile", auth=auth), user)
+                if error is None: self.assertIs(func_middleware_auth_check(user_dict=user, api_route="GET /my/profile", auth=auth), user)
                 else:
-                    with self.assertRaisesRegex(Exception, error): func_middleware_auth_check(user_dict=user, url_path="/my/profile", auth=auth)
+                    with self.assertRaisesRegex(Exception, error): func_middleware_auth_check(user_dict=user, api_route="GET /my/profile", auth=auth)
         with self.assertRaisesRegex(Exception, "api_key not allowed"):
-            func_middleware_auth_check(user_dict=key_user, url_path="/my/token-refresh", auth=["jwt"])
-        scoped = {**key_user, "_api_key_scopes": ["/my/object-read"]}
-        func_middleware_auth_check(user_dict=scoped, url_path="/my/object-read", auth=["jwt", "api_key"])
-        with self.assertRaisesRegex(Exception, "scopes do not include"):
-            func_middleware_auth_check(user_dict=scoped, url_path="/my/profile", auth=["jwt", "api_key"])
+            func_middleware_auth_check(user_dict=key_user, api_route="POST /my/token-refresh", auth=["jwt"])
+        scoped = {**key_user, "_api_key_scopes": ["GET /hook/x"]}    # a scope is one config_api key: one method of a path
+        func_middleware_auth_check(user_dict=scoped, api_route="GET /hook/x", auth=["jwt", "api_key"])
+        for other in ("POST /hook/x", "GET /my/profile"):
+            with self.subTest(route=other), self.assertRaisesRegex(Exception, "scopes do not include"): func_middleware_auth_check(user_dict=scoped, api_route=other, auth=["jwt", "api_key"])
 
     async def test_on_a_public_route_only_an_access_token_or_api_key_identifies_the_caller(self):
         for token_type, expected in (("access", True), ("api_key", True), ("refresh", False), ("mfa", False), (None, False)):
             user = {"id": 7, "role": 5, "_token_type": token_type}
-            with self.subTest(token_type=token_type): self.assertEqual(func_middleware_auth_check(user_dict=user, url_path="/public/object-create", auth=[]), user if expected else {}, "a refresh or 2FA token proves no session: it never stamps created_by_id or keys the rate limit")
+            with self.subTest(token_type=token_type): self.assertEqual(func_middleware_auth_check(user_dict=user, api_route="POST /public/object-create", auth=[]), user if expected else {}, "a refresh or 2FA token proves no session: it never stamps created_by_id or keys the rate limit")
 
     async def test_bearer_api_key_is_not_read_as_a_jwt(self):
         self.assertEqual(func_token_decode(headers={"Authorization": "Bearer atk_abc"}, config_token_secret_key=self.secret), {})
@@ -284,10 +284,10 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_auth_is_public_only(self):
         self.assertEqual(func_token_decode(headers={}, config_token_secret_key=self.secret), {})
-        self.assertEqual(func_middleware_auth_check(user_dict={}, url_path="/public/example", auth=[]), {})
+        self.assertEqual(func_middleware_auth_check(user_dict={}, api_route="GET /public/example", auth=[]), {})
         for auth in (["jwt"], ["api_key"], ["jwt", "api_key"]):
             with self.subTest(auth=auth), self.assertRaisesRegex(Exception, "authorization missing"):
-                func_middleware_auth_check(user_dict={}, url_path="/my/profile", auth=auth)
+                func_middleware_auth_check(user_dict={}, api_route="GET /my/profile", auth=auth)
 
     async def test_missing_secret_stops_auth_routes_before_side_effects(self):
         for route in router.routes:

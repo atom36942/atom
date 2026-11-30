@@ -19,7 +19,7 @@ Reads skip soft-deleted rows and need `message` in `control.tier.my.read` (403).
 
 ### Live socket
 
-`/my/message-socket` is a WebSocket, off by default: turn it on with `"/my/message-socket": {"id": 33, "is_active": True}` in `config_extend.py` (WebSocket entries take only `id` and `is_active`; the HTTP middleware never runs for them).
+`/my/message-socket` is a WebSocket, off by default: turn it on with `"WS /my/message-socket": {"id": 33, "is_active": True}` in `config_extend.py` (WebSocket entries take only `id` and `is_active`; the HTTP middleware never runs for them).
 
 1. Connect, then send `{"token": "<access_token>"}` as the first message (never in the URL). A missing (after `auth_timeout_sec`), invalid, expired or refresh token, or a deleted or deactivated user (per the `config_api_global_user_check_*` modes), closes with 1008 (1011 on a server error). Reply: `{"type": "connected", "message": {"user_id": 1}}`.
 2. Send `{"received_by_id": 42, "description": "Hello"}`: inserted into `message` on master, then `{"type": "message", "message": <row>}` goes to every open socket of both users. An offline recipient reads it later through the inbox and thread routes, which stay the source of truth.

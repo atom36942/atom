@@ -193,7 +193,7 @@ config_postgres_buffer_flush_auto_sec_telematics=2    # write device points ever
 config_webhook_token_devices=<long random value>
 
 # config_extend.py: the sender can't log in or sign, so it is checked by IP and a shared token
-"/gps/point-push": {"id": 300, "auth": [], "ip_allow": ["203.0.113.0/24"], "token_verify": {"secret": "config_webhook_token_devices"}},
+"POST /gps/point-push": {"id": 300, "auth": [], "ip_allow": ["203.0.113.0/24"], "token_verify": {"secret": "config_webhook_token_devices"}},
 
 # function_extend/gps.py
 async def func_gps_point_push(*, app_state, point: dict) -> str:

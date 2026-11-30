@@ -35,8 +35,8 @@ def func_monitor_buckets(*, group: str) -> list:
 LOG_METHOD_NAME = {code: name for name, code in LOG_METHOD.items()}    # log_api.method's codes, from the middleware that writes them
 
 def func_monitor_api_named(*, rows: list, api_names: dict) -> list:
-    """log_api rows with their api_id and method codes said as the route's path (config_api) and the method's name."""
-    return [{**dict(row), **({"path": api_names.get(row["api_id"], f"API {row['api_id']}")} if "api_id" in row.keys() else {}), **({"method": LOG_METHOD_NAME.get(row["method"], "")} if "method" in row.keys() else {})} for row in rows]
+    """log_api rows with their api_id and method codes said as the route's config_api key ("GET /info") and the method's name."""
+    return [{**dict(row), **({"api": api_names.get(row["api_id"], f"API {row['api_id']}")} if "api_id" in row.keys() else {}), **({"method": LOG_METHOD_NAME.get(row["method"], "")} if "method" in row.keys() else {})} for row in rows]
 
 async def func_monitor_requests(*, client_postgres: asyncpg.Pool | None, hours: int, api_names: dict, group: str = "day", top: int = 20, timeout_sec: int = 15) -> dict:
     """Traffic from log_api: totals, the busiest and slowest APIs (by api_id, named from config_api), methods, status codes and the most active users over the last hours, and a timeline of its own,
@@ -234,7 +234,7 @@ def func_monitor_config_value(*, name: str, value) -> object:
 
 async def func_monitor_users(*, client_postgres: asyncpg.Pool | None, labels: dict, group: str = "day", timeout_sec: int = 15) -> dict:
     """The users of master, counted in SQL: per role (with its label, config_users_role_label) all, active, deactivated, deleted, new in the last 30 days and last active in the last 24 hours (last_active_at),
-    every API permission (a config_api route with user_check_permission: its id and path) with the users holding it, deleted users left out (a permission held but no longer a route shows without a path),
+    every API permission (a config_api route with user_check_permission: its id and config_api key) with the users holding it, deleted users left out (a permission held but no longer a route shows without a key),
     and the users created, and the users last active (deleted left out), per day, week or month (group) over TIMELINE_GROUPS[group] of them, quiet ones as zero (UTC)."""
     buckets = func_monitor_buckets(group=group)
     if not client_postgres: return {"is_enabled": False}
@@ -250,7 +250,7 @@ async def func_monitor_users(*, client_postgres: asyncpg.Pool | None, labels: di
             SELECT date_trunc('{group}', last_active_at AT TIME ZONE 'UTC') AS bucket, count(*) AS users FROM users WHERE last_active_at >= $1 AND deleted_at IS NULL GROUP BY 1""", buckets[0], timeout=timeout_sec)}    # noqa: S608 (group is one of TIMELINE_GROUPS)
     role_label, permission_label = labels.get("role") or {}, labels.get("permissions") or {}
     totals = {key: sum(row[key] for row in roles) for key in ("users", "active", "deactivated", "deleted", "new", "seen")}
-    permissions = [{"id": code, "path": permission_label.get(code), "users": held.get(code, 0)} for code in sorted(set(permission_label) | set(held))]
+    permissions = [{"id": code, "api": permission_label.get(code), "users": held.get(code, 0)} for code in sorted(set(permission_label) | set(held))]
     return {"is_enabled": True, "totals": totals, "roles": [{**dict(row), "label": role_label.get(row["role"])} for row in roles], "permissions": permissions,
             "unit": group, "created": [{"bucket": bucket, "users": created.get(bucket, 0)} for bucket in buckets],
             "seen": [{"bucket": bucket, "users": seen.get(bucket, 0)} for bucket in buckets]}
@@ -277,7 +277,7 @@ async def func_monitor_report(*, app_state: State, view: str, hours: int = 24, g
     elif view == "memory": report = await func_memory_report(app_state=app_state)
     elif view == "log_api":
         client_postgres = getattr(app_state, "client_postgres_log_api", None)    # the log database: config_postgres_db_log_api, master by default
-        api_names = func_postgres_api_name_dict(config_api=getattr(app_state, "config_api", None) or {})    # api_id -> the route's path
+        api_names = func_postgres_api_name_dict(config_api=getattr(app_state, "config_api", None) or {})    # api_id -> the route's config_api key
         report = {**await func_monitor_requests(client_postgres=client_postgres, hours=hours, api_names=api_names, group=group), "errors": await func_monitor_errors(client_postgres=client_postgres, hours=hours, api_names=api_names),
                   "database": getattr(app_state, "cache_log_api_database", None)}    # which database the log is in (config_postgres_db_log_api)
     elif view == "database": report = await func_monitor_database(app_state=app_state, connection=connection)

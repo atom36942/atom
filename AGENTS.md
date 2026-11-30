@@ -39,7 +39,7 @@ One feature, one name in every folder (`<f>`); a big one splits into `<f>_<part>
 ## Backend ([backend.md](docs/backend.md))
 Enforced:
 - Atom owns every unsuffixed path (`function/`, `router/`, `docs/`, `script/`, `static/`, `files/`, `config.py`, `main.py`, `sync.py`, `AGENTS.md`, ...); sync overwrites them. A project's code lives only in `*_extend` paths, `config_extend.py` and `.env`.
-- Every route has a `config_api` entry: a unique `id` (a project's from 200) and `auth` (`[]`, `["jwt"]`, `["api_key"]` or both); `/admin/*` needs `user_check_permission` (the route's id in `users.permissions`; root holds every one) or `user_check_role`; a permission id's label is its route's path.
+- Every route has a `config_api` entry per method, keyed `"METHOD /path"` (`"GET /info"`, `"WS /my/message-socket"`): a unique `id` (a project's from 200) and `auth` (`[]`, `["jwt"]`, `["api_key"]` or both); `/admin/*` needs `user_check_permission` (the route's id in `users.permissions`; root holds every one) or `user_check_role`; a permission id's label is its route's key.
 - `func_*` names are unique across `function/` and `function_extend/`; `config_extend.py` has sections `# base`, `# atom`, `# extend` and only extends Atom's dicts (dropping an Atom route, table or role code fails).
 - A schema `config_postgres_schema_<name>` (one per database) is `{"table", "control", "sql"}`; each table is only `{"column": [...]}`; startup stops on an unknown or removed key and names its replacement ([config.md](docs/config.md#parts)).
 - Column access is column keys: `read_blocked` / `write_blocked` (lists of `my`, `public`, `private`, `admin`), `ownership` (`read`, `update`, `delete`: the `/my` actions that may find a user's rows by it; `created_by_id` is always the owner); formats `regex` + `regex_message` (API and database `CHECK`), `allowed_values`; labels `int_mapping` ([config.md](docs/config.md#column-keys)).
@@ -71,7 +71,7 @@ Rules:
 Defaults:
 - Scale to 100× today's data: one SQL statement per screen read, an index for every filter and sort, aggregates in SQL, streamed exports, batched resumable scripts ([backend.md](docs/backend.md#scale-and-speed)).
 - Thin route in `router_extend/<f>.py` → logic in `function_extend/<f>.py` (`func_<f>_*`); files named after the feature in every folder ([extend.md](docs/extend.md)).
-- One path, one method (startup stops otherwise): the path names the API (its `config_api` entry, its `log_api` row), the action is in the path, the method only says how it is called: `/user/user-read` and `/user/user-delete`, never GET and DELETE on `/users`.
+- One path, one action: the action is in the path, the method only says how it is called: `/user/user-read` and `/user/user-delete`, never GET and DELETE on `/users`. A path a provider fixes (a webhook's GET handshake and POST events) may answer several methods, one `config_api` entry each ([webhook.md](docs/webhook.md#one-url-two-methods-whatsapp)).
 - Method: GET reads, PUT updates, DELETE deletes (query params only: a DELETE body has no defined meaning), POST everything else and a read or delete that needs a body (SQL text, a list of URLs).
 - Paths `/<feature>/<thing>-<verb>`; use Atom's generic routes (`/private/object-read`, `/my/object-*`, and the admin object routes granted by id for selected users' create, read, update, delete on the tables in `control.tier.admin`) before writing one ([auth-permission.md](docs/auth-permission.md#admin-routes-one-id-each)).
 - Roles: 1 is Atom's admin; a project's users start at 2, each new kind takes the next number.

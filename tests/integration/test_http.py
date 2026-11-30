@@ -8,6 +8,7 @@ import json
 import os
 import time
 
+from tests.integration.support import api_set
 from tests.integration.support import AppTestCase
 from tests.integration.support import app_login
 from tests.integration.support import fetch
@@ -198,13 +199,28 @@ class HttpIntegrationTests(AppTestCase):
                 self.assertIn(response.status_code, (401, 404))
                 self.assertEqual(response.headers["x-content-type-options"], "nosniff")
 
+    def test_two_methods_on_one_path_are_two_entries_with_their_own_checks_limit_and_log(self):
+        self.app.add_api_route("/test-hook", lambda: {"status": 1, "message": "get"}, methods=["GET", "HEAD"])
+        self.app.add_api_route("/test-hook", lambda: {"status": 1, "message": "post"}, methods=["POST"])
+        api_set(self.app, {"GET /test-hook": {"id": 9005, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 2, "window_sec": 60}}, "POST /test-hook": {"id": 9006, "auth": ["jwt"], "rate_limit": {"mode": "inmemory", "limit": 5, "window_sec": 60}}})
+        self.assertEqual(self.client.get("/test-hook").json()["message"], "get")    # public
+        self.assertEqual(self.client.post("/test-hook").status_code, 401)    # POST's own auth
+        self.assertEqual(self.client.head("/test-hook").status_code, 200)    # HEAD gets GET's entry: its second request
+        self.assertEqual(self.client.get("/test-hook").status_code, 429)    # GET's limit is reached ...
+        self.assertEqual(self.client.post("/test-hook", headers=self.auth()).json()["message"], "post")    # ... POST counts on its own
+        deadline, rows = time.time() + 10, []
+        while time.time() < deadline and len(rows) < 2:
+            rows = fetch(self.reports_url, "SELECT DISTINCT api_id FROM log_api WHERE api_id IN (9005, 9006) ORDER BY api_id")
+            time.sleep(0.1)
+        self.assertEqual(rows, [{"api_id": 9005}, {"api_id": 9006}])
+
     def test_error_after_response_started_is_logged_without_a_second_response(self):
         from fastapi.responses import StreamingResponse
         async def rows():
             yield "id\n1\n"
             raise RuntimeError("export failed midway")
         self.app.add_api_route("/test-stream-error", lambda: StreamingResponse(rows(), media_type="text/csv"))
-        self.app.state.config_api["/test-stream-error"] = {"id": 9001, "auth": []}    # only config_api routes are logged
+        api_set(self.app, {"GET /test-stream-error": {"id": 9001, "auth": []}})    # only config_api routes are logged
         response = self.client.get("/test-stream-error")
         self.assertEqual(response.status_code, 200)    # the started CSV response stands; no JSON error is sent after it
         self.assertNotIn("export failed", response.text)
@@ -241,10 +257,10 @@ class HttpIntegrationTests(AppTestCase):
     def test_api_usage_reads_the_log_database_and_rejects_postgres_param(self):
         self.client.get("/my/profile", headers=self.auth())
         deadline, usage = time.time() + 10, []
-        while time.time() < deadline and "/my/profile" not in [r["api"] for r in usage]:
+        while time.time() < deadline and "GET /my/profile" not in [r["api"] for r in usage]:
             usage = self.client.get("/my/api-usage-read", params={"days": 1}, headers=self.auth()).json()["message"]
             time.sleep(0.1)
-        self.assertIn("/my/profile", [r["api"] for r in usage])
+        self.assertIn("GET /my/profile", [r["api"] for r in usage])
         response = self.client.get("/my/api-usage-read", params={"days": 1, "connection": "reports"}, headers=self.auth())
         self.assertEqual((response.status_code, response.json()["message"]), (400, "connection not allowed on this route"))
 
@@ -274,7 +290,7 @@ class HttpIntegrationTests(AppTestCase):
         self.assertEqual(rows, [{"status_code": 401}])
 
     def api_id(self, path):
-        return self.app.state.config_api[path]["id"]
+        return next(cfg["id"] for key, cfg in self.app.state.config_api.items() if key.partition(" ")[2] == path)
 
     def logged_count(self, path):
         return fetch(self.reports_url, "SELECT count(*) AS n FROM log_api WHERE api_id = $1", self.api_id(path))[0]["n"]
@@ -298,9 +314,7 @@ class HttpIntegrationTests(AppTestCase):
         self.app.add_api_route("/test-detail-json", echo, methods=["POST"])
         self.app.add_api_route("/test-detail-csv", lambda: PlainTextResponse("id\n1\n", media_type="text/csv"))
         self.app.add_api_route("/test-detail-xml", lambda: PlainTextResponse("<Ack><Token>t</Token><Id>7</Id></Ack>", media_type="application/xml"))
-        self.app.state.config_api["/test-detail-json"] = {"id": 9002, "auth": []}
-        self.app.state.config_api["/test-detail-csv"] = {"id": 9003, "auth": []}
-        self.app.state.config_api["/test-detail-xml"] = {"id": 9004, "auth": []}
+        api_set(self.app, {"POST /test-detail-json": {"id": 9002, "auth": []}, "GET /test-detail-csv": {"id": 9003, "auth": []}, "GET /test-detail-xml": {"id": 9004, "auth": []}})
         self.app.state.config_is_log_api_detail, self.app.state.config_is_log_api_detail_mask = True, True
         try:
             self.client.post("/test-detail-json", params={"note": "a=1", "token": "q"}, json={"password": "secret-1"}, headers={"X-Api-Key": "abc", "x-request-id": "detail-json-0001"})

@@ -22,6 +22,7 @@ from fastapi.routing import APIRoute
 from starlette.routing import compile_path
 from starlette.routing import Match
 from .api import func_api_error
+from .api import func_api_route_split
 from .client import func_client_check
 from .postgres_crud import func_postgres_create
 from .postgres_schema import func_postgres_buffer_limit_read
@@ -53,18 +54,18 @@ def func_middleware_active_check(*, is_active: bool = True) -> None:
     """Check whether current API endpoint is active/enabled."""
     if not is_active: raise func_api_error(message="API endpoint is disabled", status_code=404)
 
-def func_middleware_auth_check(*, user_dict: dict, url_path: str, auth: list | tuple | None) -> dict:
-    """Check the caller's credential against the route's auth list and return the caller (request.state.user): [] is public, where only an access token or an API key identifies the caller (a refresh or 2FA token is {}: it proves no session); "jwt" accepts an access token (/my/token-refresh only a refresh token); "api_key" accepts an API key, within its scopes when it has any."""
+def func_middleware_auth_check(*, user_dict: dict, api_route: str | None, auth: list | tuple | None) -> dict:
+    """Check the caller's credential against the route's auth list and return the caller (request.state.user): [] is public, where only an access token or an API key identifies the caller (a refresh or 2FA token is {}: it proves no session); "jwt" accepts an access token (/my/token-refresh only a refresh token); "api_key" accepts an API key, within its scopes (config_api keys "METHOD /path") when it has any; api_route is the request's config_api key."""
     if not auth: return user_dict if isinstance(user_dict, dict) and user_dict.get("_token_type") in ("access", "api_key") else {}
     if not user_dict: raise func_api_error(message="authorization missing", status_code=401)
     credential = user_dict.get("_token_type") if isinstance(user_dict, dict) else None
     if credential == "api_key":
         if "api_key" not in auth: raise func_api_error(message="api_key not allowed on this route", status_code=401)
         scopes = user_dict.get("_api_key_scopes")
-        if scopes and url_path not in scopes: raise func_api_error(message="api key scopes do not include this route", status_code=403)
+        if scopes and api_route not in scopes: raise func_api_error(message="api key scopes do not include this route", status_code=403)
         return user_dict
     if "jwt" not in auth: raise func_api_error(message="jwt not allowed on this route", status_code=401)
-    if url_path == "/my/token-refresh":
+    if api_route == "POST /my/token-refresh":
         if credential != "refresh": raise func_api_error(message="refresh token required", status_code=401)
     elif credential != "access":
         raise func_api_error(message="access token required", status_code=401)
@@ -150,13 +151,13 @@ def func_middleware_ratelimiter_trim(*, cache_ratelimiter: dict, now: float) -> 
     if len(expired) < RATELIMITER_INMEMORY_KEY_MAX // 10:
         for key in list(itertools.islice(cache_ratelimiter, RATELIMITER_INMEMORY_KEY_MAX // 10)): del cache_ratelimiter[key]
 
-async def func_middleware_ratelimiter_check(*, client_redis: Any, rate_limit: dict | None = None, url_path: str, identifier: str, cache_ratelimiter: dict) -> None:
-    """Check and enforce API rate limits using either Redis or in-memory storage: rate_limit is the route's {"mode", "limit", "window_sec"}."""
+async def func_middleware_ratelimiter_check(*, client_redis: Any, rate_limit: dict | None = None, api_id: int, identifier: str, cache_ratelimiter: dict) -> None:
+    """Check and enforce API rate limits using either Redis or in-memory storage: rate_limit is the route's {"mode", "limit", "window_sec"}, counted per config_api entry (api_id: each method of a path its own) and caller."""
     if not rate_limit: return
     mode, limit, window = rate_limit.get("mode"), rate_limit.get("limit", 0), rate_limit.get("window_sec", 0)
     limit, window = int(limit), int(window)
     if limit <= 0 or window <= 0: return
-    cache_key = func_redis_key(client_redis=client_redis if mode == "redis" else None, key=f"ratelimiter:{url_path}:{identifier}")
+    cache_key = func_redis_key(client_redis=client_redis if mode == "redis" else None, key=f"ratelimiter:{api_id}:{identifier}")
     if mode == "redis":
         func_client_check(client=client_redis, name="redis")
         # one atomic round trip: count the request and give a new (or expiry-less) key its window
@@ -188,8 +189,8 @@ def func_middleware_query_flag(*, api_cfg: dict, query_params: dict, name: str) 
     if api_cfg.get(name) is not True: raise func_api_error(message=f"{name} is not enabled on this route (config_api {name}: True)", status_code=400)
     return True
 
-async def func_middleware_api_cache(*, mode: str, path: str, query_params: dict, cache: dict | None = None, client_redis: Any = None, user_id: int = 0, cache_api_response: dict = None, cache_api_response_bytes: dict = None, response: Any = None, is_gzip_accepted: bool = False, config_api_cache_inmemory_max_kb: int = 102400, is_disable_cache: bool = False) -> Any:
-    """Get or set middleware API cache for a request (is_disable_cache: neither, func_middleware_query_flag). Bodies are stored gzipped with their media type, which the hit is served with; a hit is sent still gzipped when the client accepts gzip (no decompress, fewer bytes). The inmemory cache holds at most config_api_cache_inmemory_max_kb of stored bodies per worker: over it, the oldest entries are dropped (they are read from the route again on their next request). cache_api_response_bytes ({"total": n}) keeps the stored size, so a set does not re-add every entry; without it the size is counted."""
+async def func_middleware_api_cache(*, mode: str, api_id: int, path: str, query_params: dict, cache: dict | None = None, client_redis: Any = None, user_id: int = 0, cache_api_response: dict = None, cache_api_response_bytes: dict = None, response: Any = None, is_gzip_accepted: bool = False, config_api_cache_inmemory_max_kb: int = 102400, is_disable_cache: bool = False) -> Any:
+    """Get or set middleware API cache for a request, keyed by its config_api entry (api_id), path, query and user (is_disable_cache: neither, func_middleware_query_flag). Bodies are stored gzipped with their media type, which the hit is served with; a hit is sent still gzipped when the client accepts gzip (no decompress, fewer bytes). The inmemory cache holds at most config_api_cache_inmemory_max_kb of stored bodies per worker: over it, the oldest entries are dropped (they are read from the route again on their next request). cache_api_response_bytes ({"total": n}) keeps the stored size, so a set does not re-add every entry; without it the size is counted."""
     if mode not in ("get", "set"): raise func_api_error(message=f"invalid cache operation: {mode}, allowed: get, set", status_code=500)
     cfg = cache or {}
     cache_mode, ttl, is_user_cache = cfg.get("mode"), int(cfg.get("ttl_sec", 0)), cfg.get("is_per_user") is True
@@ -198,7 +199,7 @@ async def func_middleware_api_cache(*, mode: str, path: str, query_params: dict,
     if mode == "get" and not is_enabled: return None
     if cache_api_response is None: cache_api_response = {}
     uid = user_id if is_user_cache else 0
-    key = func_redis_key(client_redis=client_redis if cache_mode == "redis" else None, key=f"cache:api:{path}?{urlencode(sorted(query_params.items()))}:{uid}")    # encoded, so a value holding & or = cannot match another query
+    key = func_redis_key(client_redis=client_redis if cache_mode == "redis" else None, key=f"cache:api:{api_id}:{path}?{urlencode(sorted(query_params.items()))}:{uid}")    # encoded, so a value holding & or = cannot match another query
     if mode == "get":
         if cache_mode == "redis":
             raw = await client_redis.get(key)
@@ -416,9 +417,16 @@ def func_middleware_api_user_check_fill(*, config_api: dict, config_api_global_u
         filled[path] = cfg
     return filled
 
-def func_middleware_api_template_read(*, config_api: dict) -> list:
-    """config_api routes with path parameters (/page/{name}) as (compiled pattern, route), built once at startup for func_middleware_api_config."""
-    return [(compile_path(route)[0], route) for route in config_api if "{" in route]
+def func_middleware_api_lookup_read(*, config_api: dict) -> tuple:
+    """The request lookup of config_api, built once at startup for func_middleware_api_config: ({path: {method: (key, entry)}}, [(compiled pattern, {method: (key, entry)})] for paths with parameters such as /page/{name}). HEAD gets GET's (key, entry): Starlette runs the GET route for it. WS keys stay out (the middleware sees only HTTP)."""
+    by_path = {}
+    for key, cfg in config_api.items():
+        method, path = func_api_route_split(key=key)
+        if method is None or method == "WS": continue
+        by_method = by_path.setdefault(path, {})
+        by_method[method] = (key, cfg)
+        if method == "GET": by_method["HEAD"] = by_method["GET"]
+    return {path: by_method for path, by_method in by_path.items() if "{" not in path}, [(compile_path(path)[0], by_method) for path, by_method in by_path.items() if "{" in path]
 
 def func_middleware_route_path(*, scope: dict) -> str:
     """The path the router matches: scope path without the ASGI root_path (uvicorn --root-path puts it in front), as Starlette strips it, so config_api (auth, checks, log) is looked up by the same path the route runs on."""
@@ -426,13 +434,15 @@ def func_middleware_route_path(*, scope: dict) -> str:
     if not root_path or not path.startswith(root_path) or path[len(root_path):len(root_path) + 1] not in ("", "/"): return path
     return path[len(root_path):] or "/"
 
-def func_middleware_api_config(*, config_api: dict, path: str, cache_config_api_template: list) -> dict:
-    """This request's config_api entry: the exact path first (one dict lookup), else the first route with path parameters that matches (/page/monitor → /page/{name}), else {} (not a route)."""
-    api_cfg = config_api.get(path)
-    if api_cfg is not None: return api_cfg
-    for pattern, route in cache_config_api_template:
-        if pattern.match(path): return config_api[route]
-    return {}
+API_CONFIG_NONE = (None, {})    # not a route: no key, no entry
+
+def func_middleware_api_config(*, path: str, method: str, cache_config_api_path: dict, cache_config_api_template: list) -> tuple:
+    """This request's (config_api key, entry): the exact path's entry for the method first (two dict lookups, no new string: every ordinary route), else the first route with path parameters that has the method and matches (/page/monitor → "GET /page/{name}"), else (None, {}) (not a route, or a method the path doesn't answer: the router answers 404 or 405)."""
+    by_method = cache_config_api_path.get(path)
+    if by_method is not None and (found := by_method.get(method)) is not None: return found
+    for pattern, by_method in cache_config_api_template:
+        if (found := by_method.get(method)) is not None and pattern.match(path): return found
+    return API_CONFIG_NONE
 
 def func_middleware_log_ip(*, request: Request) -> str | None:
     """The client IP for log_api.ip_address (inet): the address when it is one, else None (a test client or a Unix socket names no address; one bad value would fail the whole buffered batch)."""
