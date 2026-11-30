@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [35.0.1] - 2026-11-30
+
+**Docs:**
+- [auth.md](docs/auth.md#your-own-token-check): checking a credential Atom doesn't know (a partner's token, custom logic) in a public route; send it in its own header or `Authorization: Token`, never `Bearer` (Atom reads that on every route); `token_verify` for a fixed shared secret.
+
 ## [35.0.0] - 2026-11-30
 
 **Upgrade (projects must change):**
