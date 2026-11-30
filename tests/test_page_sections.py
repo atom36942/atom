@@ -21,7 +21,3 @@ class PageSectionTests(unittest.TestCase):
         for path in sorted((ROOT / "static").glob("*.html")):
             loose = [line.strip() for line in path.read_text().splitlines() if "====" in line and not SECTION.match(line)]
             with self.subTest(page=path.name): self.assertEqual(loose, [], "markers are /* ==== name ==== */ or <!-- ==== name ==== -->")
-
-
-if __name__ == "__main__":
-    unittest.main()

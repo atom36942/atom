@@ -43,7 +43,3 @@ class MonitorRedisTests(unittest.TestCase):
         self.assertEqual(row["status"], "ok")
         self.assertIsNotNone(row["used_memory_bytes"])
         self.assertGreaterEqual(row["ping_ms"], 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

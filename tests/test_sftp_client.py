@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from unittest.mock import patch
 
-from function.clients import func_client_sftp
+from function.client import func_client_sftp
 
 
 class SftpClientTests(unittest.IsolatedAsyncioTestCase):
@@ -26,7 +26,3 @@ class SftpClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_host_no_connection(self):
         self.assertIsNone(await func_client_sftp(host=None, port=None, username=None, password=None))
-
-
-if __name__ == "__main__":
-    unittest.main()

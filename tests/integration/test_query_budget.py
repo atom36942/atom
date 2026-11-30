@@ -9,7 +9,7 @@ then is counted on its second run.
 import time
 import unittest
 
-import function.clients
+import function.client
 
 from tests.integration.support import app_login
 from tests.integration.support import app_start
@@ -27,7 +27,7 @@ BUDGET = {
     "object-create": ("POST", "/my/object-create?table=test", True, {"title": "budget"}, 1),
     "object-read-my": ("GET", "/my/object-read?table=test&limit=20", True, None, 1),
     "object-read-public-cached": ("GET", "/public/object-read?table=test&limit=20", False, None, 0),
-    "object-read-public-uncached": ("GET", "/public/object-read?table=test&limit=20&is_disable_cache=true", False, None, 1),
+    "object-read-public-uncached": ("GET", "/public/object-read?table=test&limit=20&is_disable_cache=true", False, None, 1),    # the route opted in for this test (setUpClass)
     "object-update": ("PUT", "/my/object-update?table=test", True, {"id": 1, "title": "budget 2"}, 1),
     "info": ("GET", "/info", False, None, 0),
 }
@@ -38,7 +38,7 @@ class QueryBudgetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.queries = []
-        cls.pool_class = function.clients._FairPool
+        cls.pool_class = function.client._FairPool
         def counting_pool(*args, **kwargs):
             # every pool connection reports each query it runs (asyncpg query logger)
             init = kwargs.pop("init", None)
@@ -46,17 +46,19 @@ class QueryBudgetTests(unittest.TestCase):
                 conn.add_query_logger(lambda record: cls.queries.append(record.query))
                 if init: await init(conn)
             return cls.pool_class(*args, init=counting_init, **kwargs)
-        function.clients._FairPool = counting_pool
+        function.client._FairPool = counting_pool
         cls.db_name, cls.url = create_database()
         url = cls.url
         try:
             # periodic tasks (buffer flush, cleanups) stay quiet so only requests send queries; API logging goes to the buffer, not a query
             cls.handle = app_start(env={"config_postgres_url_master": url, "config_postgres_buffer_flush_auto_sec": "3600"})
         except BaseException:
-            function.clients._FairPool = cls.pool_class
+            function.client._FairPool = cls.pool_class
             drop_database(cls.db_name)
             raise
         cls.client = cls.handle["client"]
+        config_api = cls.handle["app"].state.config_api
+        config_api["/public/object-read"] = {**config_api["/public/object-read"], "is_disable_cache": True}    # ?is_disable_cache only on a route that opts in
         app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "budget", "password": "budget-pass"})
         tokens = cls.client.post("/auth/login-username-password", json={"username": "budget", "password": "budget-pass"}).json()["message"]
         cls.tokens = {True: tokens["access_token"], "refresh": tokens["refresh_token"]}
@@ -65,7 +67,7 @@ class QueryBudgetTests(unittest.TestCase):
     def tearDownClass(cls):
         try: app_stop(cls.handle)
         finally:
-            function.clients._FairPool = cls.pool_class
+            function.client._FairPool = cls.pool_class
             drop_database(cls.db_name)
 
     def idle_wait(self):
@@ -98,7 +100,3 @@ class QueryBudgetTests(unittest.TestCase):
         self.assertEqual(len(self.request_queries(method="GET", path="/my/profile", token="new", body=None)), 2, "never recorded: read and update")
         self.assertIsNotNone(fetch(self.url, "SELECT last_active_at FROM users WHERE username = 'budget-new'")[0]["last_active_at"])
         self.assertEqual(len(self.request_queries(method="GET", path="/my/profile", token="new", body=None)), 1, "recorded a moment ago: read only")
-
-
-if __name__ == "__main__":
-    unittest.main()

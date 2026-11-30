@@ -4,13 +4,14 @@ import time
 from typing import Any
 import asyncpg
 import jwt
-from .auth import func_auth_check_signup_role
-from .auth import func_auth_check_user_active
-from .middleware import func_api_error
+from .api import func_api_error
+from .auth import func_auth_signup_role_check
+from .auth import func_auth_user_active_check
+from .client import func_client_check
 
 # function
 def func_oidc_provider_check(*, name: str, provider: Any) -> None:
-    """Stop startup on a bad config_oidc_provider entry: a lowercase name (it names the users column oidc_<name>), issuers (the first an https URL), a client_id, optional https jwks_uri (required with a {tenantid} issuer), tenants only with such an issuer, link_email true or false."""
+    """Stop startup on a bad config_oidc_provider entry: a lowercase name (it names the users column oidc_<name>), issuers (the first an https URL), a client_id, optional https jwks_uri (required with a {tenantid} issuer), tenants only with such an issuer, link_email true or false (with such an issuer only when tenants is set)."""
     where = f"config_oidc_provider[{name!r}]"
     if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", name): raise ValueError(f"{where}: the name must be lowercase a-z, 0-9 or _ (it names the users column oidc_<name>)")
     if not isinstance(provider, dict): raise ValueError(f"{where}: must be a dict")
@@ -24,6 +25,7 @@ def func_oidc_provider_check(*, name: str, provider: Any) -> None:
     if is_template and not provider.get("jwks_uri"): raise ValueError(f"{where}: an issuer with {{tenantid}} needs jwks_uri")
     if provider.get("tenants") is not None and (not is_template or not isinstance(provider["tenants"], (list, tuple)) or not all(isinstance(t, str) and t for t in provider["tenants"])): raise ValueError(f"{where}: tenants is a list of tenant ids, used with an issuer that has {{tenantid}}")
     if provider.get("link_email") not in (None, True, False): raise ValueError(f"{where}: link_email must be true or false")
+    if provider.get("link_email") and is_template and not provider.get("tenants"): raise ValueError(f"{where}: link_email with a {{tenantid}} issuer needs tenants: without it every tenant may sign in, and any tenant could link to an existing user by email")
 
 def func_oidc_config_apply(*, values: dict) -> None:
     """Check config_oidc_provider and give each provider its users column oidc_<name> (the provider's sub, unique per role), blocked for the user's own edits (write_blocked ["my"]) like the other login columns."""
@@ -78,9 +80,9 @@ async def func_oidc_verify(*, client_http: Any, cache_oidc: dict, provider: dict
     if not isinstance(claims["sub"], str) or not 0 < len(claims["sub"]) <= 255: raise invalid("sub")
     return claims
 
-async def func_auth_oidc_user(*, client_postgres: asyncpg.Pool | None, name: str, provider: dict, claims: dict, role: int, source: int = None, config_signup_allowed_roles: list = None) -> dict:
+async def func_oidc_user_find_or_create(*, client_postgres: asyncpg.Pool | None, name: str, provider: dict, claims: dict, role: int, source: int = None, config_signup_allowed_roles: list = None) -> dict:
     """The user of a verified OIDC sign-in: found by oidc_<name> (the token's sub) and role; else the user with the same email and role, now linked, when the email can be trusted (email_verified, or link_email for the provider); else a new user (signup policy applies). An untrusted email that another user has is refused."""
-    if not client_postgres: raise func_api_error(message="postgres client not initialized", status_code=500)
+    func_client_check(client=client_postgres, name="postgres")
     column, sub = f"oidc_{name}", claims["sub"]
     email = str(claims.get("email") or "").strip().lower() or None
     if email and "@" not in email: email = None
@@ -90,11 +92,11 @@ async def func_auth_oidc_user(*, client_postgres: asyncpg.Pool | None, name: str
         if not user and email and (same := await conn.fetchrow('SELECT * FROM users WHERE lower("email")=$1 AND role=$2 ORDER BY id DESC LIMIT 1;', email, role)):
             if not is_email_trusted: raise func_api_error(message="email already used: log in with it first", status_code=409)
             if same[column] is not None: raise func_api_error(message=f"email already linked to another {name} account", status_code=409)
-            func_auth_check_user_active(user=dict(same))
+            func_auth_user_active_check(user=dict(same))
             user = await conn.fetchrow(f'UPDATE users SET "{column}"=$1, name=coalesce(name, $2) WHERE id=$3 RETURNING *;', sub, claims.get("name"), same["id"])  # noqa: S608 - column from a checked provider name
         if user:
-            func_auth_check_user_active(user=dict(user))
+            func_auth_user_active_check(user=dict(user))
             return dict(user)
-        func_auth_check_signup_role(role=role, config_signup_allowed_roles=config_signup_allowed_roles)
+        func_auth_signup_role_check(role=role, config_signup_allowed_roles=config_signup_allowed_roles)
         user = await conn.fetchrow(f'INSERT INTO users (role, "{column}", email, name, source) VALUES ($1, $2, $3, $4, $5) RETURNING *;', role, sub, email if is_email_trusted else None, claims.get("name"), source)  # noqa: S608 - column from a checked provider name
         return dict(user)

@@ -4,7 +4,7 @@
 # command: python3 sync.py --no-outdated    (same, without the PyPI lookup)
 # command: python3 sync.py --no-venv    (files only: venv managed yourself, Docker)
 # command: python3 sync.py --no-venv --no-outdated    (CI: files only, no PyPI lookup)
-# command: python3 sync.py --status    (which Atom version this project has and the latest; changes nothing)
+# command: python3 sync.py --status    (which Atom version this project has and the latest; fetches into .git, changes no files)
 # command: python3 sync.py --ref v15.6.1    (that Atom version, or --ref <commit>, instead of main's latest: a repeatable update, or going back to the Atom a project ran before)
 
 # command (Windows): py sync.py    (same flags; from a new PowerShell window, outside the venv)
@@ -21,7 +21,7 @@
 # - .gitignore: reset everything above # extend to Atom's, keep the project's lines under # extend
 # - rebuild venv/ to match requirements.txt (skip: --no-venv)
 # - list newer # extend packages on PyPI (skip: --no-outdated)
-# - roll back on a write failure; never touches the Git index. Details: docs/sync.md
+# - roll back on a write failure; the Git index changes only for a renamed Atom file (git mv). Details: docs/sync.md
 
 # import
 from contextlib import contextmanager
@@ -43,8 +43,8 @@ from concurrent.futures import ThreadPoolExecutor
 # config
 
 # setting
-# Atom's version: raised by hand when a change is worth a new number (no tags); a project's sync.py shows the version it has
-ATOM_VERSION = "33.0.1"
+# Atom's version, raised by semver on every release (CI tags it vX.Y.Z); a project's sync.py shows the version it has
+ATOM_VERSION = "34.0.0"
 REPO_URL = "https://github.com/atom36942/atom.git"
 # Single files replaced from upstream on every sync.
 SYNC_FILES = [
@@ -93,13 +93,13 @@ config_api = {
 """
 # The readme.md sync writes into each *_extend folder whenever it is missing (rules in full: docs/backend.md "Where code goes").
 EXTEND_README = {
-    "router_extend": "# router_extend\nAPI routes: one `<feature>.py` with `router = APIRouter()`. A route with params reads them with `app_state.func_request_param_read`, calls a `func_*` and returns `{\"status\": 1, \"message\": result}`; no business logic. Every route needs a `config_api` entry (id 200+) in `config_extend.py`. See docs/backend.md (Routes and functions, config_api).\n",
-    "function_extend": "# function_extend\nBusiness logic: `<feature>.py` (a big feature may split into `<feature>_<part>.py`) with keyword-only `func_*` functions, available as `app_state.func_*`; names are unique across Atom and the project. Optional `func_extend_client(*, app_state)` adds clients (`{\"client_<name>\": (open, close)}`, opened and closed with Atom's), `func_extend(*, app_state)` runs at startup and `func_extend_shutdown(*, app_state)` at shutdown. Reuse Atom's clients (`app_state.client_*`) and `func_*` helpers before writing your own. See docs/backend.md (Routes and functions, Reuse Atom).\n",
-    "files_extend": "# files_extend\nShared constants and `param_specs` (`import files_extend.<module>`), plus JSON, prompts and templates read by path from the project root. Never written at runtime: generated files go in `tmp/<feature>/`, data in the database. See docs/backend.md (Where code goes).\n",
-    "static_extend": "# static_extend\nWeb pages, served at `/static/<name>` and opened at `/page/<app>`: one file `<app>.html` or a folder `<app>/index.html` with its assets linked absolutely (`/static/<app>/js/app.js`). Lowercase names keep URLs clean; state such as a tab goes in the query (`/page/<app>?tab=x`). See docs/backend.md (Where code goes).\n",
-    "script_extend": "# script_extend\nProject scripts and jobs: one `.py` per job with sections `# command`, `# info`, `# import`, `# config` (values from `config.py` or the environment only), `# setting`, `# logic`, `# main`. Imports stdlib, packages, `config`, `function` and the project's `function_extend`/`files_extend` (move helpers there when a script grows); runtime data in `tmp/<script>/`, deleted on success. See docs/backend.md (Scripts).\n",
-    "tests_extend": "# tests_extend\nProject tests (`unittest`), one `test_<feature>.py` each; keep `__init__.py`. Run with ruff: `venv/bin/python -m script.check`\n",
-    "docs_extend": "# docs_extend\nShort project docs, one `<feature>.md` each: what it does and how to use it, no SQL or code dumps. Rules live only in Atom's `AGENTS.md` and the docs it links (synced).\n",
+    "router_extend": "# router_extend\nAPI routes, one `<feature>.py` each. Rules: AGENTS.md and docs/backend.md (Routes and functions).\n",
+    "function_extend": "# function_extend\nBusiness logic, keyword-only `func_<feature>_*` in `<feature>.py`. Rules: AGENTS.md and docs/backend.md (Routes and functions).\n",
+    "files_extend": "# files_extend\nConstants, `param_specs`, JSON, prompts and templates; read-only at runtime. Rules: AGENTS.md and docs/backend.md (Where code goes).\n",
+    "static_extend": "# static_extend\nWeb pages, opened at `/page/<app>`. Rules: AGENTS.md and docs/frontend.md.\n",
+    "script_extend": "# script_extend\nProject scripts and jobs, one `.py` each. Rules: AGENTS.md and docs/backend.md (Scripts).\n",
+    "tests_extend": "# tests_extend\nProject tests (`unittest`), one `test_<feature>.py` each; keep `__init__.py`. Run: `venv/bin/python -m script.check`\n",
+    "docs_extend": "# docs_extend\nShort project docs, one `<feature>.md` each: behaviour and business rules. Rules: AGENTS.md.\n",
 }
 # The starter .env sync creates when it is missing: sample values, commented out.
 ENV_STARTER = (
@@ -135,6 +135,19 @@ def git(*args, root):
     """Never consume stale FETCH_HEAD or partial output after a failed command."""
     result = subprocess.run(["git", *args], cwd=root, capture_output=True, check=True)  # noqa: S603, S607 - fixed git command from PATH, arguments as a list, no shell
     return result.stdout
+
+def git_blobs(*, oids, root):
+    """{oid: content} of the blobs, read in one `git cat-file --batch` (one git process instead of one per file)."""
+    result = subprocess.run(["git", "cat-file", "--batch"], cwd=root, input="".join(f"{oid}\n" for oid in oids).encode(), capture_output=True, check=True)  # noqa: S607 - fixed git command from PATH, arguments as a list, no shell
+    blobs, data, position = {}, result.stdout, 0
+    while position < len(data):
+        end = data.index(b"\n", position)
+        header = data[position:end].decode().split()    # "<oid> blob <size>", or "<oid> missing"
+        if len(header) != 3 or header[1] != "blob": raise ValueError(f"Unsupported upstream object: {header[0]}")
+        size = int(header[2])
+        blobs[header[0]] = data[end + 1:end + 1 + size]
+        position = end + 2 + size
+    return blobs
 
 def safe_path(*, root, name):
     path = PurePosixPath(name)
@@ -271,8 +284,9 @@ def prepare_update(*, root, revision):
 
     plan = {}
     owned = {}
+    blobs = git_blobs(oids=[oid for oid, _ in entries.values()], root=root)
     for name, (oid, mode) in sorted(entries.items()):
-        content = git("cat-file", "blob", oid, root=root)
+        content = blobs[oid]
         if name.endswith(".py"):
             compile(content, name, "exec")
         plan[name] = (content, mode)

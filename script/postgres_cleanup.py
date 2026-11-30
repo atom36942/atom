@@ -13,9 +13,10 @@ from function import func_config_read
 from function import func_postgres_control_flat
 from function import func_postgres_schema_dict
 from function import func_script_run
-from function import func_table_retention_cleanup
+from function import func_postgres_retention_delete
 
 # config
+config = func_config_read()    # config.py, config_extend.py and .env, as the app reads them
 
 # setting
 BATCH_PAUSE_SEC = 0.1
@@ -29,7 +30,7 @@ async def rows_delete(*, postgres_url, table, retention_day) -> int:
             cutoff = await conn.fetchval("SELECT CURRENT_TIMESTAMP - ($1::integer * INTERVAL '1 day')", retention_day)
             total = 0
             while True:
-                deleted = await func_table_retention_cleanup(conn=conn, table=table, cutoff=cutoff, timeout_sec=QUERY_TIMEOUT_SEC)
+                deleted = await func_postgres_retention_delete(conn=conn, table=table, cutoff=cutoff, timeout_sec=QUERY_TIMEOUT_SEC)
                 total += deleted
                 if deleted < 5000: return total
                 await asyncio.sleep(BATCH_PAUSE_SEC)
@@ -49,7 +50,6 @@ async def cleanup_run(*, config) -> None:
         print(f"deleted rows: {', '.join(result) or 'none (no table in control.table.retention_day)'}", flush=True)
 
 def main():
-    config = func_config_read()
     asyncio.run(cleanup_run(config=config))
     sys.exit(0)
 

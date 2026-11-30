@@ -10,8 +10,13 @@ from urllib.parse import urlsplit
 import asyncpg
 import orjson
 from starlette.datastructures import State
+from .app import func_app_state_values
+from .consumer import func_consumer_tasks
+from .memory import func_memory_report
+from .middleware import LOG_METHOD
 from .postgres_crud import func_postgres_buffer_key_read
-from .postgres_schema import func_config_api_names
+from .postgres_metadata import func_postgres_slow_queries_read
+from .postgres_schema import func_postgres_api_name_dict
 
 # function
 TIMELINE_GROUPS = {"day": 7, "week": 12, "month": 24}    # a timeline's own window: the last 7 days, 12 weeks or 24 months (the page scrolls a long one sideways)
@@ -27,7 +32,7 @@ def func_monitor_buckets(*, group: str) -> list:
         buckets.insert(0, prev - timedelta(days=1) if group == "day" else prev - timedelta(weeks=1) if group == "week" else (prev - timedelta(days=1)).replace(day=1))
     return buckets
 
-LOG_METHOD_NAME = {1: "GET", 2: "POST", 3: "PUT", 4: "PATCH", 5: "DELETE"}    # log_api.method's codes
+LOG_METHOD_NAME = {code: name for name, code in LOG_METHOD.items()}    # log_api.method's codes, from the middleware that writes them
 
 def func_monitor_api_named(*, rows: list, api_names: dict) -> list:
     """log_api rows with their api_id and method codes said as the route's path (config_api) and the method's name."""
@@ -84,7 +89,7 @@ async def func_monitor_database(*, app_state: State, connection: str, top: int =
     if not client_postgres: return {"connection": connection, "pools": pools, "is_enabled": False}
     async with client_postgres.acquire() as conn:
         info = dict(await conn.fetchrow("""
-            SELECT current_setting('server_version') AS version, pg_database_size(current_database()) AS size_bytes, current_setting('max_connections')::int AS max_connections,
+            SELECT current_database() AS name, host(inet_server_addr()) AS host, current_setting('server_version') AS version, pg_database_size(current_database()) AS size_bytes, current_setting('max_connections')::int AS max_connections,
                    (SELECT round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2)::float FROM pg_stat_database WHERE datname = current_database()) AS cache_hit_percent,
                    (SELECT count(*) FROM pg_stat_activity) AS connections,
                    (SELECT count(*) FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS locks_waiting""", timeout=timeout_sec))
@@ -104,7 +109,7 @@ async def func_monitor_database(*, app_state: State, connection: str, top: int =
                    (SELECT sum((n_tup_ins - n_tup_del) * pg_total_relation_size(relid)::float / greatest(n_live_tup, 1)) FROM pg_stat_user_tables) AS net_bytes
             FROM pg_stat_database WHERE datname = current_database()""", timeout=timeout_sec))
         wal = await func_monitor_wal_read(conn=conn, version_num=stats["version_num"], timeout_sec=timeout_sec)
-    slow_queries = await app_state.func_postgres_slow_queries_read(client_postgres=client_postgres, limit=top, order="total_time")
+    slow_queries = await func_postgres_slow_queries_read(client_postgres=client_postgres, limit=top, order="total_time")
     upgrade = func_monitor_database_upgrade(info=info, stats=stats, wal=wal)
     return {"connection": connection, "pools": pools, "is_enabled": True, "info": info, "long_queries": [dict(row) for row in queries], "tables": [dict(row) for row in tables], "slow_queries": slow_queries, "upgrade": upgrade}
 
@@ -215,7 +220,7 @@ def func_monitor_background(*, app_state: State) -> dict:
         "tasks": tasks,
         "buffers": sorted(buffers, key=lambda item: item["rows"], reverse=True),
         "buffer_rows_max": getattr(app_state, "config_buffer_rows_max", None),
-        "background_tasks_running": len(getattr(app_state, "runtime_background_tasks", set())),
+        "background_tasks_running": len(getattr(app_state, "runtime_background_tasks", set())) + len(getattr(app_state, "runtime_request_background_tasks", set())),
         "websockets": sum(len(value) if isinstance(value, (dict, list, set)) else 1 for value in list(sockets.values())),
         "errors": [{"name": name, "count": count} for name, count in sorted(getattr(app_state, "runtime_error_count", {}).items())],
     }
@@ -230,7 +235,7 @@ def func_monitor_config_value(*, name: str, value) -> object:
 async def func_monitor_users(*, client_postgres: asyncpg.Pool | None, labels: dict, group: str = "day", timeout_sec: int = 15) -> dict:
     """The users of master, counted in SQL: per role (with its label, config_users_role_label) all, active, deactivated, deleted, new in the last 30 days and last active in the last 24 hours (last_active_at),
     every API permission (a config_api route with user_check_permission: its id and path) with the users holding it, deleted users left out (a permission held but no longer a route shows without a path),
-    and the users created per day, week or month (group) over TIMELINE_GROUPS[group] of them, quiet ones as zero (UTC)."""
+    and the users created, and the users last active (deleted left out), per day, week or month (group) over TIMELINE_GROUPS[group] of them, quiet ones as zero (UTC)."""
     buckets = func_monitor_buckets(group=group)
     if not client_postgres: return {"is_enabled": False}
     async with client_postgres.acquire() as conn:
@@ -241,15 +246,18 @@ async def func_monitor_users(*, client_postgres: asyncpg.Pool | None, labels: di
         held = {row["id"]: row["users"] for row in await conn.fetch("SELECT p AS id, count(*) AS users FROM users, unnest(permissions) AS p WHERE deleted_at IS NULL GROUP BY 1", timeout=timeout_sec)}
         created = {row["bucket"].replace(tzinfo=UTC): row["users"] for row in await conn.fetch(f"""
             SELECT date_trunc('{group}', created_at AT TIME ZONE 'UTC') AS bucket, count(*) AS users FROM users WHERE created_at >= $1 GROUP BY 1""", buckets[0], timeout=timeout_sec)}    # noqa: S608 (group is one of TIMELINE_GROUPS)
+        seen = {row["bucket"].replace(tzinfo=UTC): row["users"] for row in await conn.fetch(f"""
+            SELECT date_trunc('{group}', last_active_at AT TIME ZONE 'UTC') AS bucket, count(*) AS users FROM users WHERE last_active_at >= $1 AND deleted_at IS NULL GROUP BY 1""", buckets[0], timeout=timeout_sec)}    # noqa: S608 (group is one of TIMELINE_GROUPS)
     role_label, permission_label = labels.get("role") or {}, labels.get("permissions") or {}
     totals = {key: sum(row[key] for row in roles) for key in ("users", "active", "deactivated", "deleted", "new", "seen")}
     permissions = [{"id": code, "path": permission_label.get(code), "users": held.get(code, 0)} for code in sorted(set(permission_label) | set(held))]
     return {"is_enabled": True, "totals": totals, "roles": [{**dict(row), "label": role_label.get(row["role"])} for row in roles], "permissions": permissions,
-            "unit": group, "created": [{"bucket": bucket, "users": created.get(bucket, 0)} for bucket in buckets]}
+            "unit": group, "created": [{"bucket": bucket, "users": created.get(bucket, 0)} for bucket in buckets],
+            "seen": [{"bucket": bucket, "users": seen.get(bucket, 0)} for bucket in buckets]}
 
 def func_monitor_app(*, app_state: State, app_routes: list) -> dict:
     """What this server runs: Atom's version, Python, mode flags, workers and routes (with the project's), which clients are connected, and every setting (secrets masked)."""
-    state = vars(app_state)["_state"]
+    state = func_app_state_values(app_state=app_state)
     project_routes = sum(1 for route in app_routes if str(getattr(getattr(route, "endpoint", None), "__module__", "")).startswith("router_extend"))
     clients = []
     for name, value in sorted(state.items()):
@@ -266,16 +274,16 @@ def func_monitor_app(*, app_state: State, app_routes: list) -> dict:
 async def func_monitor_report(*, app_state: State, view: str, hours: int = 24, group: str = "day", connection: str = "master", app_routes: list = None) -> dict:
     """One monitor view: users, log_api (the log_api table's traffic, with its failed requests under "errors"), database, memory or app (with this worker's background work and every Redis)."""
     if view == "users": report = await func_monitor_users(client_postgres=getattr(app_state, "client_postgres_dict", {}).get("master"), group=group, labels=((getattr(app_state, "cache_int_mapping", None) or {}).get("master") or {}).get("users") or {})
-    elif view == "memory": report = await app_state.func_memory_report(app_state=app_state)
+    elif view == "memory": report = await func_memory_report(app_state=app_state)
     elif view == "log_api":
         client_postgres = getattr(app_state, "client_postgres_log_api", None)    # the log database: config_postgres_db_log_api, master by default
-        api_names = func_config_api_names(config_api=getattr(app_state, "config_api", None) or {})    # api_id -> the route's path
+        api_names = func_postgres_api_name_dict(config_api=getattr(app_state, "config_api", None) or {})    # api_id -> the route's path
         report = {**await func_monitor_requests(client_postgres=client_postgres, hours=hours, api_names=api_names, group=group), "errors": await func_monitor_errors(client_postgres=client_postgres, hours=hours, api_names=api_names),
                   "database": getattr(app_state, "cache_log_api_database", None)}    # which database the log is in (config_postgres_db_log_api)
     elif view == "database": report = await func_monitor_database(app_state=app_state, connection=connection)
     elif view == "app":
         report = {**func_monitor_app(app_state=app_state, app_routes=app_routes or []),
-                  "background": {**func_monitor_background(app_state=app_state), "queues": await func_monitor_queues(client_redis=app_state.client_redis_dict.get("queue"), tasks=list(app_state.func_consumer_tasks()))},
+                  "background": {**func_monitor_background(app_state=app_state), "queues": await func_monitor_queues(client_redis=app_state.client_redis_dict.get("queue"), tasks=list(func_consumer_tasks()))},
                   "redis": await func_monitor_redis(client_redis_dict=getattr(app_state, "client_redis_dict", None) or {}, url_dict=getattr(app_state, "config_redis_url_dict", None) or {})}
     else: raise Exception(f"invalid view: {view}")
     return report

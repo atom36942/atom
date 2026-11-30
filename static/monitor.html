@@ -41,7 +41,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);fon
 [hidden]{display:none!important}
 h1,h2,h3{font-family:var(--font)}
 :where(button,select,input,textarea){font-family:var(--font);font-size:var(--fs);color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:var(--radius);height:var(--control-h);padding:0 12px}
-/* every dropdown draws its arrow as Pulse does: 12px in from the right edge, the text kept clear of it */
+/* every dropdown draws its arrow 12px in from the right edge, the text kept clear of it */
 select:not([multiple]):not([size]){appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 5l4 4 4-4' fill='none' stroke='%239aa0a6' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:14px;padding-right:36px}
 :root[data-theme="light"] select:not([multiple]):not([size]){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 5l4 4 4-4' fill='none' stroke='%235f6b7a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 :where(textarea){height:auto;min-height:80px;padding:8px 12px;resize:vertical;font-family:var(--mono);font-size:var(--fs-small)}
@@ -992,14 +992,15 @@ const renderUsers = r => {
     tile({ label: "New", value: formatNumber(t.new), detail: "last 30 days", go: "users:new" }),
     tile({ label: "Last active", value: formatNumber(t.seen), detail: "within 24 hours", go: "users:seen" }),
   ])
-  + `<div class="two even">${createdChart(r)}${table("Roles", roleCols, r.roles, { go: x => `role:${x.role}` })}</div>`
-  + `${table("API permissions", [["ID", x => esc(x.id), "key"], ["API", x => x.path ? `<span class="mono">${esc(x.path)}</span>` : "—"], ["Users", x => formatNumber(x.users), "num"]], r.permissions, { go: x => x.users ? `permission:${x.id}` : "" })}`;
+  + `<div class="two even">${table("Roles", roleCols, r.roles, { go: x => `role:${x.role}` })}${table("API permissions", [["ID", x => esc(x.id), "key"], ["API", x => x.path ? `<span class="mono">${esc(x.path)}</span>` : "—"], ["Users", x => formatNumber(x.users), "num"]], r.permissions, { go: x => x.users ? `permission:${x.id}` : "" })}</div>`
+  + `<div class="two even">${timelineChart(r, r.created, "Users created", "created", groupTabs(r.unit))}${timelineChart(r, r.seen, "Users last active", "last active")}</div>`;
 };
-// users created per day, week or month: the same chart and Day / Week / Month tabs as Log API
-const createdChart = r => {
-  const peak = Math.max(1, ...r.created.map(b => b.users)), first = r.created[0], last = r.created[r.created.length - 1];
-  const bars = r.created.map(b => `<div ${chartCol(bucketName(r.unit, b.bucket), `${formatNumber(b.users)} users created`)}><span class="v">${shortNumber(b.users)}</span><div class="ok" style="height:${b.users / peak * 100 * BAR}%"></div></div>`).join("");
-  return chartCard("Users created", r.created.length ? bars : "", [first ? bucketLabel(r.unit, first.bucket) : "", "", last ? bucketLabel(r.unit, last.bucket) : ""], groupTabs(r.unit));
+// users per day, week or month (users created, users last active): one chart look, the last row under the tables; the Day / Week / Month tabs sit on Users created and drive both
+const timelineChart = (r, rows, title, verb, side = "") => {
+  rows = rows || [];
+  const peak = Math.max(1, ...rows.map(b => b.users)), first = rows[0], last = rows[rows.length - 1];
+  const bars = rows.map(b => `<div ${chartCol(bucketName(r.unit, b.bucket), `${formatNumber(b.users)} users ${verb}`)}><span class="v">${shortNumber(b.users)}</span><div class="ok" style="height:${b.users / peak * 100 * BAR}%"></div></div>`).join("");
+  return chartCard(title, rows.length ? bars : "", [first ? bucketLabel(r.unit, first.bucket) : "", "", last ? bucketLabel(r.unit, last.bucket) : ""], side);
 };
 // the users behind a figure, in the dialog, 20 at a time after a cursor (no total count), as every Atom list
 const LIST_PAGE = 20;
@@ -1176,27 +1177,26 @@ const renderApp = r => {
 /* ==== loading and boot ==== */
 // one route, /admin/monitor?view=<tab>, read when its tab opens or Refresh is pressed
 const RENDER = { users: renderUsers, log_api: renderLogApi, database: renderDatabase, memory: renderMemory, app: renderApp };    // Log API: traffic, then its failed requests
-let current = "users", loading = false;
+// each load has a run number: a newer one (another tab, Refresh, a chart's Day / Week / Month) wins, and an older answer, error or finish is dropped
+let current = "users", loadRun = 0;
 const load = async (trace = "") => {
-  if (loading || !Page.loggedIn()) return;
-  loading = true;
+  if (!Page.loggedIn()) return;
+  const run = ++loadRun, tab = current, params = new URLSearchParams({ view: tab });
   $("refreshBtn").disabled = true;
-  const tab = current, params = new URLSearchParams({ view: tab });
   if (trace) params.set("trace", trace);
   if (CHART_GROUP[tab]) params.set("group", CHART_GROUP[tab]);
   try {
     const report = await api(`/admin/monitor?${params}`);
-    if (tab !== current) return;
+    if (run !== loadRun) return;
     $("view").innerHTML = RENDER[tab](report);
     $("view").querySelectorAll(".chart").forEach(chart => { chart.scrollLeft = chart.scrollWidth });    // a long timeline opens at its latest bars
     showError($("error"), "");
     if (tab === "log_api") namesFill();
   } catch (error) {
-    if (error.status === 401) return;    // the account block logged out
+    if (error.status === 401 || run !== loadRun) return;    // 401: the account block logged out
     showError($("error"), error.status === 403 ? "This account is not an admin (role 1)." : `Could not load ${tab}: ${error.message}`);
   } finally {
-    loading = false;
-    $("refreshBtn").disabled = false;
+    if (run === loadRun) $("refreshBtn").disabled = false;
   }
 };
 const openTab = tab => {
@@ -1204,7 +1204,6 @@ const openTab = tab => {
   writeStore({ tab: current });
   document.querySelectorAll("#tabs .tab").forEach(button => button.classList.toggle("active", button.dataset.tab === current));
   $("view").innerHTML = '<div class="loading">Loading...</div>';
-  loading = false;
   load();
 };
 $("tabs").addEventListener("click", e => { const button = e.target.closest("[data-tab]"); if (button) openTab(button.dataset.tab) });

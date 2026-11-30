@@ -1,78 +1,26 @@
-# 🔄 Syncing Atom
-
-Move existing custom files into the matching `*_extend/` folders before syncing, and save your work in Git. Files left in Atom folders will be replaced or removed. See [migration instructions](extend.md#migrating-existing-custom-files).
-
-When new Atom versions ship, pull the latest core files with `sync.py`:
+# Sync
+`python3 sync.py` updates a project to Atom's latest `main` (or a pinned version), or starts a project in an empty Git folder. Run it from the Git root with your installed Python, outside the venv (Windows: `py sync.py` from a new PowerShell window), after committing, with the app stopped; restart the app after.
 
 ```bash
-python3 sync.py
+python3 sync.py                              # update files, rebuild venv/, list newer # extend packages
+python3 sync.py --no-outdated                # same, without the PyPI lookup
+python3 sync.py --no-venv                    # files only (Docker, a venv managed elsewhere)
+python3 sync.py --no-venv --no-outdated      # CI
+python3 sync.py --status                     # this project's Atom version and the latest; changes no files
+python3 sync.py --ref v34.0.0                # that version (a tag vX.Y.Z or a commit on main) instead of the latest
 ```
 
-The updater first fetches upstream `main`, pins that commit, validates its
-`sync.py`, and replaces the local updater. It then starts that latest version in a
-fresh process using the same Python interpreter. The latest version applies its
-sync rules immediately, in this same invocation; there is no second manual run.
-The child uses the pinned commit without re-fetching or restarting again, while
-the parent holds the sync lock. A per-run token passed to the child validates
-the handoff without depending on parent process IDs, which Windows virtual
-environment launchers can change.
-
-The latest updater prepares and validates the selected project files before
-replacing them. Missing required files, invalid Python, failed Git commands, or
-symlinked destinations stop the update. Files are written to the working tree;
-the Git index is left unchanged. If the project sync fails, the newly installed
-`sync.py` remains in place, while project write failures use in-memory rollback.
-If the new process cannot be launched, the old updater is restored from memory.
-
-- `docs/`, `router/`, `function/`, `script/`, `static/`, and `files/` belong entirely to Atom. Sync mirrors all upstream files and removes every local file absent upstream, including edited files, local-only modules, and caches, on every run including the first.
-- Project scripts, web assets, and extra files go in `script_extend/`, `static_extend/`, and `files_extend/`; anything left in an Atom folder is removed on the next sync.
-- `config.py` and files listed in `SYNC_FILES` are replaced from upstream. Other paths are preserved.
-- Root files in `SYNC_FILES` (`main.py`, `Dockerfile`, `README.md`, `AGENTS.md`, `ruff.toml`, `.gitignore`, ...) are replaced on every sync and have no `_extend` version. Keep project notes in `docs_extend/<feature>.md`; agent rules live only in Atom's `AGENTS.md` and the docs it links; a project that needs its own Dockerfile or root files is outside the sync model.
-- `.gitignore` commits only listed paths. It has two headers, like `requirements.txt`: sync resets the `# atom` part (everything above `# extend`) to Atom's and keeps the project's pattern lines under `# extend`: to commit a folder that is not `*_extend` (such as `infra/`), add `!infra/` and `!infra/**` under `# extend`.
-- Every `<name>_extend/` folder (`docs_extend/`, `router_extend/`, `function_extend/`, `script_extend/`, `static_extend/`, `files_extend/`, `tests_extend/`), `config_extend.py`, and `.env` are never overwritten or removed; a missing `_extend` folder, `config_extend.py` or `.env` (a commented starter: uncomment the lines you need and put your values) is created locally, and each `_extend` folder gets a short `readme.md` (what goes there); every one of these starter files (`readme.md`, `tests_extend/__init__.py`, `config_extend.py`, `.env`) is created again whenever it is missing, and an existing one is never changed. They are outside the explicit sync file and folder lists, so upstream copies of these paths are also ignored.
-- `requirements.txt` has two sections, and sync checks every line against Atom's list. Names match the way pip does (`PyJWT` = `pyjwt`).
-  - `# atom` becomes exactly Atom's list on every sync; never edit it. A package there that Atom no longer lists is dropped, so packages Atom stops using leave your project too; sync names each one, and a project that still imports one adds it to `# extend`.
-  - `# extend` holds your project's packages, pinned with `==`, plus option lines (`-e`, `--index-url`). Sync keeps your versions, sorts the list by name and drops comment lines. A line for a package Atom also lists is removed (Atom's version is installed), and a repeated package keeps its last line.
-  - Every change is printed, along with lines not pinned with `==`.
-  - After syncing, sync looks up your `# extend` packages on PyPI and lists newer versions; it never upgrades them, and it stays silent when offline. `python3 sync.py --no-outdated` skips the lookup.
-- `venv/` is made to match `requirements.txt` exactly (`# atom` plus `# extend`): no missing packages, no other versions, and nothing installed by hand. Sync rebuilds it from scratch, on the Python version the `Dockerfile` names (`FROM python:3.14-slim` → `python3.14`), whenever that version, `requirements.txt`, or the installed packages differ from the last build; otherwise it leaves it alone (about 0.1 s). A full rebuild takes about 20 s with pip's download cache. The old venv is kept as `venv_old/` until the new one installs and is put back if anything fails, so there is always a working venv. Stop the app before syncing. Run sync with your installed Python, not the venv's (`python3 sync.py`; on Windows `py sync.py`): the venv is built with the Dockerfile's Python either way, and Windows cannot replace a venv while anything runs from it. If the venv is in use (the app, `uvicorn --reload`, or on Windows VS Code's Python extension), sync still updates the files, leaves the venv as it was, and says what to close before running it again. Skip this step with `python3 sync.py --no-venv` (CI, Docker, or a venv elsewhere). When the `Dockerfile` moves to a new Python, the next sync rebuilds the venv on it; install that Python first (macOS: `brew install python@3.15`; Windows: the python.org installer, which adds the `py` launcher; Linux: your distribution's `python3.15` package). CI builds a real venv this way on Linux, macOS and Windows on every change.
-- `.atom-sync/state.json` records the synced revision and files; deletion inside Atom folders no longer depends on previous ownership records.
-- Write failures trigger rollback using previous contents held in memory. No
-  backup files are saved. No success message is printed on failure, and
-  the command exits nonzero. A lock prevents overlapping updater runs.
-
-Ownership state and the sync lock are excluded from Git and Docker builds. The state file records the last successful update. After a sync, restart the app.
+## What it changes
+- It fetches Atom, hands over to that version's own `sync.py` (in the same run), then applies it. Files are validated before any is written; a write failure rolls back from memory and exits nonzero. A lock (`.atom-sync/lock`) stops overlapping runs; `.atom-sync/state.json` records the synced revision.
+- Atom's folders (`docs/`, `router/`, `function/`, `script/`, `static/`, `files/`) mirror Atom exactly: every other file in them is deleted, edited ones included. Root files in `SYNC_FILES` (`config.py`, `main.py`, `AGENTS.md`, `README.md`, `Dockerfile`, `ruff.toml`, `.gitignore`, ...) are replaced; they have no `_extend` version, so a project needing its own Dockerfile or root files is outside the sync model.
+- A file Atom renamed is moved with `git mv` when Git tracks it (the only change to the Git index); everything else is written to the working tree.
+- Never overwritten: every `*_extend/` folder, `config_extend.py`, `.env`. Each is created when missing: `*_extend/` folders with a short `readme.md`, `tests_extend/__init__.py`, a starter `config_extend.py` (`# base`, `# atom`, `# extend`), a commented `.env`.
+- `.gitignore`: everything above `# extend` becomes Atom's (deny-all plus Atom's paths); the project's lines under `# extend` stay (to commit `infra/`, add `!infra/` and `!infra/**`).
+- `requirements.txt`: `# atom` becomes exactly Atom's list (a package Atom dropped leaves too; a project still importing it adds it to `# extend`). `# extend` keeps the project's pins (`==`) and option lines, sorted, comments dropped; a package Atom also lists, or a repeat, is removed. Every change and every unpinned line is printed; newer `# extend` versions on PyPI are listed, never installed.
+- `venv/` is rebuilt from scratch to match `requirements.txt` exactly, on the Python the `Dockerfile` names (`FROM python:3.14-slim` → `python3.14`), whenever that version, the requirements or the installed packages changed; otherwise it is left alone. The old venv is kept as `venv_old/` until the new one installs. If the venv is in use (the app, `uvicorn --reload`, VS Code's Python extension on Windows), the files still update and sync says what to close. A project inside OneDrive or Dropbox gets files only. When the `Dockerfile` moves to a new Python, install it first.
 
 ## Versions
+`ATOM_VERSION` in `sync.py`, semver: major when projects must change code (its `CHANGELOG.md` entry has **Upgrade** steps), minor for features, patch for fixes. It is printed by sync (`Atom 33.0.1 -> 34.0.0`, `Already on Atom 34.0.0`), at app startup, and by `/info` (`atom_version`). Each version is a tag `vX.Y.Z` and a GitHub Release, created by CI from the `CHANGELOG.md` entry once the tests pass. `--ref` takes a tag or a commit id on `main`; anything else is refused before a file changes.
 
-Atom's version is `ATOM_VERSION` in `sync.py` (for example `ATOM_VERSION = "1.2.0"`). Sync replaces `sync.py`, so a project's own `sync.py` always shows the Atom version it has, and its commit diff shows a version change.
-
-| Where | Shows |
-|---|---|
-| `sync.py` | `ATOM_VERSION = "1.2.0"` |
-| `python3 sync.py` | `Atom 1.2.0 -> 1.3.0` before it applies, `Already on Atom 1.3.0`, or `Atom 1.3.0 (newer commits on main)` |
-| `python3 sync.py --status` | This project's version and the latest on main; changes nothing |
-| `python3 sync.py --ref v1.2.0` (or a commit id) | `Pinned to v1.2.0 (1d4f8a1)`, then applies that version instead of the latest |
-| App startup | `Atom 1.3.0` |
-| `GET /info` | `"atom_version": "1.3.0"` |
-
-Versions follow semver: major (`2.0.0`) when projects must change their code, minor (`1.1.0`) for new features, patch (`1.0.1`) for fixes. Sync takes the latest `main` unless `--ref` pins a version. To release, raise `ATOM_VERSION`, add its entry at the top of [CHANGELOG.md](../CHANGELOG.md) (a test checks they agree), and push to `main`: once the tests pass on that commit, CI creates the tag `vX.Y.Z` and a GitHub Release with that entry as its notes. Every earlier version has its tag too. Commits in between keep the last version. A project synced before versions existed shows `unknown` until its next sync. If a sync fails after installing the new `sync.py`, that file already shows the new version while the other files may be older; the error says so, and running sync again finishes it.
-
-### A fixed version: `--ref`
-
-`python3 sync.py --ref v15.6.1` applies that Atom version instead of main's latest: the same update on every machine and in CI, or going back to the Atom a project ran before. It takes a version tag (`vX.Y.Z`, listed on GitHub under Tags and Releases) or a commit id on Atom's `main` (a short id such as `1d4f8a1` works); anything else is refused before a file changes. It combines with `--no-venv` and `--no-outdated`. The pinned commit's own `sync.py` does the update, so a commit from before 3.24.0 installs an updater without `--ref`: run `python3 sync.py` (the latest) to get it back.
-
-## Recovering an interrupted update
-
-Rollback is available only while the updater process is running. If rollback
-cannot finish, or the process is forcibly killed, review the working tree and
-recover affected files from your saved Git version. Uncommitted changes have no
-persistent recovery copy. Remove `.atom-sync/lock` only after confirming no updater
-is running. Review the diff and run your application tests before deploying;
-syntax validation does not verify runtime compatibility.
-
-See the [extension guide](extend.md) for keeping custom configuration, routers, and functions separate from framework files.
-
----
-
-📚 [Back to README](../README.md)
+## When a sync fails
+Rollback works only while the updater runs. If it was killed, restore files from Git (uncommitted changes have no copy), and remove `.atom-sync/lock` only once no updater is running. If the new `sync.py` installed but the rest failed, run sync again.

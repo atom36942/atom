@@ -26,7 +26,7 @@ Users log in with an account they already have at an identity provider (Google, 
 | `client_id` | yes | Text, or a list (web and mobile apps) |
 | `jwks_uri` | with `{tenantid}` | The key set URL, skipping discovery (Microsoft multi-tenant: `https://login.microsoftonline.com/common/discovery/v2.0/keys`) |
 | `tenants` | no | With `{tenantid}`: only these tenant ids (`tid`) |
-| `link_email` | no | `true`: trust the token's email to link an existing user even without `email_verified` (your own Microsoft tenant) |
+| `link_email` | no | `true`: trust the token's email to link an existing user even without `email_verified` (your own Microsoft tenant); with a `{tenantid}` issuer only when `tenants` is set (startup stops otherwise: any tenant could sign a victim's email) |
 
 Startup refuses a bad entry. `/info` returns `oidc_provider` (`{name: {issuer, client_id}}`) so a page draws one button per provider.
 
@@ -58,7 +58,7 @@ So one person can log in with email OTP, Google and Microsoft and always reach t
 | `oidc_<name>` | That provider's `sub`, unique per role; added at startup for each provider; blocked for `/my/user-update` |
 | `email`, `name` | Filled from the token only for a new user (`name` also when empty at linking) |
 
-Nothing else from the token is stored. `oidc_google` is always there: it is the old `google_login_id`, renamed with its data in 19.0.0.
+Nothing else from the token is stored. `oidc_google` is always in `users`.
 
 ## Not covered
 - Providers without ID tokens (GitHub, X, classic Facebook login): they give only an access token, which Atom cannot prove was issued to this app. A project adds its own route for one.

@@ -1,7 +1,9 @@
 # import
 import asyncpg
 from starlette.datastructures import State
-from .middleware import func_api_error
+from .api import func_api_error
+from .postgres_crud import func_postgres_row_count
+from .postgres_query import func_postgres_relation_parse
 
 # function
 AUDIT_COLUMNS = {    # never sent by a request: Atom or the database fills them, in every table that has them
@@ -26,7 +28,7 @@ def func_object_access(*, app_state: State, connection: str = None, table: str, 
     for create / update, no row sends an audit column (AUDIT_COLUMNS) or a column whose write_blocked lists the group, 400.
     Returns the columns the group may not read for read (the read_blocked of the table, and of every joined table, for the group); [] otherwise."""
     if action not in OBJECT_ACTIONS: raise ValueError(f"func_object_access: action {action!r}; one of {', '.join(OBJECT_ACTIONS)}")
-    app_state.func_check_table_access(app_state=app_state, connection=connection, table=table, group=group, action=action, relation=relation)
+    func_object_table_access_check(app_state=app_state, connection=connection, table=table, group=group, action=action, relation=relation)
     rule = func_object_rule(app_state=app_state, table=table, connection=connection)
     if group == "my" and ownership_column is not None:
         if action == "create": raise ValueError("func_object_access: a create has no ownership_column (Atom sets created_by_id)")
@@ -36,7 +38,7 @@ def func_object_access(*, app_state: State, connection: str = None, table: str, 
         blocked = set(AUDIT_COLUMNS) | set((rule.get("write_blocked") or {}).get(group) or [])
         if columns := sorted({column for obj in obj_list or [] if isinstance(obj, dict) for column in obj if column in blocked}): raise func_api_error(message=f"{', '.join(columns)}: not writable by {group} ({'set by Atom' if set(columns) <= set(AUDIT_COLUMNS) else 'write_blocked'})", status_code=400)
     if OBJECT_ACTIONS[action] == "read":    # the table's read_blocked for the group, plus that of every table the read joins (relation "key,table,..."), so a joined users row never shows its password
-        joined = [parts[1] for rel in relation or [] if len(parts := [p.strip() for p in str(rel).split(",", 4)]) >= 2]
+        joined = [parts[1] for rel in relation or [] if len(parts := func_postgres_relation_parse(relation=rel)) >= 2]
         blocked = []
         for name in [table, *joined]:
             blocked += [column for column in ((func_object_rule(app_state=app_state, table=name, connection=connection).get("read_blocked") or {}).get(group) or []) if column not in blocked]
@@ -69,4 +71,33 @@ async def func_object_soft_delete(*, client_postgres: asyncpg.Pool, cache_postgr
     sql = f"UPDATE \"{table}\" SET {', '.join(sets)} WHERE {' AND '.join(where)}"  # noqa: S608 - table and ownership_column are columns of the cached schema, values are bound
     if "$2" not in sql: sql, values = sql.replace("$3", "$2"), [values[0], *values[2:]]
     result = await client_postgres.execute(sql, *values)
-    return int(result.split()[-1]) if isinstance(result, str) and result.split()[-1].isdigit() else 0
+    return func_postgres_row_count(status=result)
+
+def func_object_table_access_check(*, app_state: State, connection: str = None, table: str, group: str, action: str, relation: list = None) -> None:
+    """Refuse a table (and every table a read joins through relation) not listed in control.tier.<tier>.<action> (tier.public.create, tier.private.read, tier.my.update, tier.admin.read, ...) of config_postgres_schema_<connection>: a table is closed unless listed, for every group, admin included (["*"] in admin_read: every table of that database). A database without a schema is closed to every table route (403)."""
+    database = connection or "master"
+    rules = (getattr(app_state, "cache_postgres_table_rule", None) or {}).get(database)
+    tables = [(table, action)] + [(parts[1], "read") for rel in relation or [] if len(parts := func_postgres_relation_parse(relation=rel)) >= 2]
+    for name, needed in tables:
+        if rules is None: raise func_api_error(message=f"{group} {needed} not allowed for table: {name} (database {database} has no config_postgres_schema_{database}: add one whose control lists the tables to open)", status_code=403)
+        if needed in ((rules.get(name) or {}).get(group) or []) or needed in ((rules.get("*") or {}).get(group) or []): continue
+        raise func_api_error(message=f"{group} {needed} not allowed for table: {name} (add \"{name}\" to control.tier.{group}.{needed} in config_postgres_schema_{database})", status_code=403)
+
+def func_object_table_users_check(*, table: str) -> None:
+    """Refuse the users table in a generic object API: users rows are written only through their own APIs (/my/user-*, /admin/user-*)."""
+    if table == "users": raise Exception("write disabled for table: users")
+
+def func_object_honeypot_check(*, app_state: State, obj_list: list) -> list:
+    """Refuse public rows whose hidden honeypot field (config_public_create_honeypot) was filled, as only bots fill it; drop the field from the rest."""
+    key = getattr(app_state, "config_public_create_honeypot", None)
+    if not key:
+        return obj_list
+    if any(str(item.get(key) or "").strip() for item in obj_list):
+        raise Exception("refused")
+    return [{column: value for column, value in item.items() if column != key} for item in obj_list]
+
+def func_object_batch_check(*, app_state: State, items: list) -> None:
+    """Ensure batch item list length does not exceed config_batch_items_max."""
+    limit = getattr(app_state, "config_batch_items_max", None)
+    if limit and len(items) > limit:
+        raise Exception(f"maximum {limit} objects allowed")

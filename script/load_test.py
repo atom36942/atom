@@ -21,7 +21,7 @@ token = os.getenv("ATOM_LOAD_TOKEN")    # a test user's access token, for routes
 ROUTE_LIST = [
     ("info", "GET", "/info", None, False, False),
     ("public-read-cached", "GET", "/public/object-read?table=test&limit=20", None, False, False),
-    ("public-read-db", "GET", "/public/object-read?table=test&limit=20&is_disable_cache=true", None, False, False),
+    ("private-read-db", "GET", "/private/object-read?table=test&limit=20", None, True, False),    # uncached: ?is_disable_cache works only on routes that opt in
     ("my-read", "GET", "/my/object-read?table=test&limit=20", None, True, False),
     ("my-create", "POST", "/my/object-create?table=test", {"title": "load test"}, True, True),
 ]

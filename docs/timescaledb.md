@@ -40,7 +40,7 @@ A guideline, not a fixed recipe: adapt it to the feature.
    ```
    `gps_point` has no `id`: a point is device + time, and the key must include `time`. `lat`/`lng` as plain numbers compress far better than a geography column.
 
-   **Access.** Only `tier.admin` names tables in `control`, so `/public`, `/private` and `/my` refuse both tables (403). An admin route needs both its id in `master.users.permissions` (root holds every id) and the table in this `control`: `"admin": {"read": ["*"]}` opens every table of `telematics` to the admin reads (`GET /admin/object-read?connection=telematics&table=gps_point&order=time desc`), `"create": ["gps_point"]` only `gps_point` to `/admin/object-create`; without a schema, every table route refuses the database. To let any logged-in user read the live table, add `"private": {"read": ["gps_point_latest"]}` to this `control.tier`. The feature's own routes need nothing there. `/admin/object-create` can write points by hand (`tier.admin.create`); `/my` and `/public` creates need a `created_by_id` column, so device points are written by the feature's code with `func_postgres_create` ([below](#points-from-a-device-webhook)).
+   **Access.** Only `tier.admin` names tables here, so `/public`, `/private` and `/my` refuse both (403); an admin route needs its id in `users.permissions` and the table in this `control` (`"read": ["*"]` opens every table to admin reads). Add `"private": {"read": ["gps_point_latest"]}` to let any logged-in user read the live table. Device points are written by the feature's code with `func_postgres_create` ([below](#points-from-a-device-webhook)): `/my` and `/public` creates need a `created_by_id` column.
 
    **Retention.** `control.table.retention_day` deletes by a `created_at` column (startup refuses a table without one, such as `gps_point`); on a hypertable `add_retention_policy` (or a scheduled `drop_chunks`) in `sql` drops whole chunks, much faster.
 5. **Start Atom.** It applies the schema to that database (master first), then reads it into the schema cache. Before a deploy, `venv/bin/python -m script.postgres_schema_plan --db telematics` shows what the next start would change.
@@ -55,8 +55,8 @@ async def func_gps_route_read(*, client_postgres, device_id: int, start, end) ->
     return [dict(r) for r in rows]
 
 # router_extend/gps.py
-@router.get("/gps/route")
-async def func_api_gps_route(*, request: Request):
+@router.get("/gps/route-read")
+async def func_api_gps_route_read(*, request: Request):
     app_state = request.app.state
     p = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "device_id", "type": "int", "required": True}, {"name": "start", "type": "str", "required": True}, {"name": "end", "type": "str", "required": True}], strict=True, strict_types=True, reject_unknown=True)
     rows = await app_state.func_gps_route_read(client_postgres=app_state.client_postgres_dict["telematics"], device_id=p["device_id"], start=datetime.fromisoformat(p["start"]), end=datetime.fromisoformat(p["end"]))
@@ -67,18 +67,14 @@ async def func_api_gps_route(*, request: Request):
 
 | Practice | Why |
 |---|---|
-| A separate database, `config_postgres_url_<name>`, named for what it holds | Heavy time-series load stays off `master`; the pool can be sized alone (`config_postgres_pool_max_size_<name>`) |
-| Its schema only in `config_postgres_schema_<name>` | One source of the schema, reviewed with the code, applied at every start; never change the database by hand |
-| Tables in `table`, TimescaleDB objects in `sql` | Atom manages columns, indexes and checks; hypertables, compression, policies and rollups are TimescaleDB calls |
-| A key that includes the time column, no `id` | A hypertable's primary and unique keys must include its time column; `id` is optional in Atom |
-| Every `sql` statement safe to run again ([forms below](#safe-to-run-again)) | `sql` runs at every startup; what is already there is skipped |
-| The feature's own routes for reports, maps and writes | Atom's generic routes read a table without `id` (with an `order`), but can't update, delete or relation-fetch it, and only admin creates in a table without `created_by_id` |
-| Compression and retention from the first day | Raw points grow fast; old chunks shrink about 90% and expire without a slow `DELETE` (Apache edition: retention by a scheduled `drop_chunks`, disk sized for uncompressed data) |
-| Every read filters on the time column | Only the chunks in range are read |
-| Rollups for reports, a `<table>_latest` table for live views | Long ranges and live maps without scanning raw points |
-| Batched writes with `ON CONFLICT DO NOTHING` | One round trip per batch; a retried batch is not written twice ([from a webhook](#points-from-a-device-webhook): `mode="buffer"`, `on_conflict="nothing"`) |
+| A separate database named for what it holds | Time-series load stays off `master`; its pool is sized alone (`config_postgres_pool_max_size_<name>`) |
+| Tables in `table`, TimescaleDB objects in `sql`, never changed by hand | One reviewed source, applied at every start |
+| A key that includes the time column, no `id` | Hypertable keys must include time; without `id` Atom's routes read (with `order`) but can't update, delete or relation-fetch, so writes and reports are the feature's own routes |
+| Compression and retention from day one | Old chunks shrink about 90% and expire without a slow `DELETE` |
+| Every read filters on time; rollups for reports; a `<table>_latest` table for live views | Only chunks in range are read |
+| Batched writes with `ON CONFLICT DO NOTHING` | One round trip per batch; a retried batch is not written twice |
 
-**On `master` instead** (no separate database): skip steps 2 and 3, and put the tables and statements in `config_postgres_schema_master` in `config_extend.py`.
+On `master` instead: skip steps 2 and 3 and put the tables and statements in `config_postgres_schema_master` in `config_extend.py`.
 
 ## Safe to run again
 
@@ -205,14 +201,14 @@ async def func_gps_point_push(*, app_state, point: dict) -> str:
     row = {"time": datetime.fromtimestamp(point["time_ms"] / 1000, UTC), "device_id": point["device_id"], "lat": point["lat"], "lng": point["lng"], "speed": point.get("speed")}
     return await app_state.func_postgres_create(client_postgres=app_state.client_postgres_dict["telematics"], client_postgres_conn=None, client_password_hasher=None,
         cache_postgres_schema=app_state.cache_postgres_schema_dict["telematics"], buffer_postgres=app_state.buffer_postgres_create,
-        buffer_rows_max=app_state.config_buffer_rows_max, buffer_full_mode="reject", column_regex=app_state.func_column_regex(app_state=app_state, table="gps_point", connection="telematics"),
-        buffer_limit=app_state.func_buffer_limit(app_state=app_state, table="gps_point", connection="telematics"), mode="buffer", table="gps_point", obj_list=[row],
+        buffer_rows_max=app_state.config_buffer_rows_max, buffer_full_mode="reject", column_regex=app_state.func_postgres_column_regex_read(app_state=app_state, table="gps_point", connection="telematics"),
+        buffer_limit=app_state.func_postgres_buffer_limit_read(app_state=app_state, table="gps_point", connection="telematics"), mode="buffer", table="gps_point", obj_list=[row],
         connection="telematics", on_conflict="nothing")
 ```
 
 | Part | Why |
 |---|---|
-| `connection="telematics"` | Buffered points keep their database and are flushed through its pool ([database.md](database.md#4-in-memory-write-buffering)) |
+| `connection="telematics"` | Buffered points keep their database and are flushed through its pool ([database.md](database.md#buffered-writes)) |
 | `on_conflict="nothing"` | The key `(device_id, time)` skips a point sent twice; a batch never fails on a duplicate |
 | No `id` column | Fine: the insert asks for `RETURNING id` only when the table has one |
 | `config_postgres_buffer_flush_auto_sec_telematics` | A short interval keeps the points that only live in memory few; a crash loses at most that many seconds |
@@ -237,15 +233,8 @@ Code written this way also runs on the Community edition; moving there later add
 
 ## What Atom does with these tables
 
-Atom manages the tables in the database's schema: it creates them, adds columns, indexes and checks, and removes the indexes and checks it made that the schema no longer lists. A table not in the schema is never dropped or altered. Triggers go only on the tables that schema lists and follow its `control` (`row.update_disabled`, `row.delete_disabled`, `row.delete_max`: none listed, none added; the switches `global.is_updated_at_set` and `global.is_protected_delete_disabled` act only on a table with those columns):
-
-| Key | Effect on a hypertable |
-|---|---|
-| `control.global` `"is_truncate_disabled": True` (default) | `TRUNCATE` is refused; retention and `drop_chunks` still work |
-| the table in `control.row.delete_max` | its trigger uses a transition table, which hypertables refuse: leave it off a hypertable |
-
-Also:
-- With `config_is_postgres_schema_init` off, startup changes nothing and stops when the database differs from its schema, until `script.postgres_schema_plan --apply` runs the changes.
-- The schema cache lists the tables after the start (`GET /admin/postgres-schema?connection=telematics`). Admin reads, exports, group-by and distinct work with `?connection=telematics` (reads with `order=time desc`); `/admin/object-create?connection=telematics&table=gps_point` writes points (it sets `created_by_id` only when the table has it), while `/my` and `/public` creates answer 400 `table 'gps_point' lacks required 'created_by_id' column`; update, delete and relation fetch answer 400 `table 'gps_point' has no id`; public and private reads only reach a table in `control.tier.public.read` / `tier.private.read`.
-- Login, users and permissions stay on master: the same token reaches `telematics`, and the user checks read master.
-- `script.postgres_backup` copies the master database only: back the time-series database up with database tools.
+Schema sync, guards and the generic routes work as for any database ([database.md](database.md#schema-sync)). For a hypertable:
+- `control.global.is_truncate_disabled` (default on) refuses `TRUNCATE`; retention and `drop_chunks` still work.
+- Never list a hypertable in `control.row.delete_max`: its trigger uses a transition table, which hypertables refuse.
+- `control.table.retention_day` needs `created_at`; use a retention policy in `sql` instead.
+- `script.postgres_backup` copies master only: back the time-series database up with database tools.

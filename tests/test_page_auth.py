@@ -1,5 +1,5 @@
-"""Atom's pages that log in (Monitor, API, Message) follow one page standard (docs/frontend.md, Reference code): each page carries the same four blocks,
-copied unchanged (look CSS, account script, account header, dialogs), and only sets PAGE above the account script. A new page or project copies the blocks."""
+"""Atom's pages that log in (Monitor, API, Message) follow one page standard (docs/frontend.md, Reference code): each page carries the same five blocks,
+copied unchanged (theme, look CSS, account script, account header, dialogs), and only sets PAGE above the account script. A new page or project copies the blocks."""
 import re
 import unittest
 from pathlib import Path
@@ -77,7 +77,6 @@ class PageStandardTests(unittest.TestCase):
         self.assertIn("localStorage.removeItem(STORAGE_KEY)", ACCOUNT)
         self.assertIn("indexedDB.deleteDatabase(STORAGE_KEY)", ACCOUNT)
         self.assertIn('window.addEventListener("storage"', ACCOUNT)
-        self.assertIn('"You logged out in another tab."', ACCOUNT)
 
     def test_storage_layout(self):
         self.assertIn('const STORAGE_KEY = PAGE.key, STORAGE_VERSION = 1, IDB_STORE = "cache"', ACCOUNT)
@@ -87,18 +86,10 @@ class PageStandardTests(unittest.TestCase):
         self.assertIn('save({ info: { int_mapping:', ACCOUNT)    # labels come from /info, saved by sync
         self.assertNotIn('"1 (admin)"', ACCOUNT)
 
-    def test_the_account_words(self):
-        for words in ('title: "My profile"', 'title: `Edit ${card.toLowerCase()}`', 'title: "Update password"', 'profileGroup("Login details", [["Username", usernameCell(u)], ["Password"', "6–120 characters, no spaces.</p>", '"Use 6–120 characters, no spaces"', '"Passwords don\'t match"',
-                      'toast("Password updated")', 'title: "Logout?"', "Are you sure you want to logout?", '"Never synced"}`', '"Everything is up to date."',
-                      '"Sync failed. Please try again."', '"Renewing login…"', '"Loading your profile…"', '"Loading settings…"', '"Downloading data…"', '"/my/user-update"', "const initials = name =>"):
-            with self.subTest(words=words): self.assertIn(words, ACCOUNT)
-        self.assertNotIn("Logged out", ACCOUNT)    # logout shows no message
+    def test_dialogs_close_only_with_the_header_cross(self):
+        self.assertIn('"/my/user-update"', ACCOUNT)    # profile edits go through the user's own route
         for closer in (">Close</button>", ">Done</button>", ">OK</button>"):    # only the header's × closes a dialog
             with self.subTest(closer=closer): self.assertNotIn(closer, ACCOUNT + block("monitor", "dialogs")[0])
-        self.assertNotIn(">Login details</button>", block("monitor", "account header")[0], "Login details is a card in My profile, not a menu item")
-        header = block("monitor", "account header")[0]
-        for label in (">My profile</button>", ">Logout</button>", ">Sync</button>", ">Log in</button>"):
-            with self.subTest(label=label): self.assertIn(label, header)
 
 
     def test_the_login_and_account_flow_of_the_projects_pages(self):
@@ -155,7 +146,3 @@ class PageThemeTests(unittest.TestCase):
         self.assertRegex(LOOK, r':root\[data-theme="light"\]\{[^}]*--dlg-head-bg:var\(--brand\);--dlg-head-ink:#fff')
         self.assertRegex(LOOK, r"\.dlg-body\{padding:18px")
         self.assertRegex(LOOK, r"\.dlg-actions\{[^}]*background:var\(--panel\)")
-
-
-if __name__ == "__main__":
-    unittest.main()

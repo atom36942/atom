@@ -24,7 +24,7 @@ class ServiceErrorTests(unittest.IsolatedAsyncioTestCase):
             (func_auth_signup_password, dict(username="alice", password="x", role=2, config_signup_allowed_roles=[2])),
         ]:
             with self.subTest(operation=operation.__name__):
-                with self.assertRaisesRegex(Exception, "password hasher not initialized") as caught:
+                with self.assertRaisesRegex(Exception, "password hasher client not initialized") as caught:
                     await operation(client_postgres=pool, client_password_hasher=None, **args)
                 self.assertEqual(caught.exception.status_code, 500)
                 conn.fetch.assert_not_awaited()
@@ -33,8 +33,8 @@ class ServiceErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_database_precedes_ai_client_and_profile_read(self):
         for operation, args in [
             (func_user_read_single, dict(user_id=7)),
-            (func_postgres_query_ai, dict(client_gemini=None, client_openai=None, client_anthropic=None,
-                cache_postgres_schema={}, config_query_runner_read_limit=10, ai="openai", question="x")),
+            (func_postgres_query_ai, dict(model="test-model", client_ai=None,
+                cache_postgres_schema={}, config_query_runner_rows_max=10, ai="openai", question="x")),
         ]:
             with self.subTest(operation=operation.__name__):
                 with self.assertRaisesRegex(Exception, "postgres client not initialized") as caught:
@@ -63,10 +63,10 @@ class ServiceErrorTests(unittest.IsolatedAsyncioTestCase):
              "post", httpx.Response(401, text="private provider details")),
             (func_otp_send_mobile, dict(service="fast2sms", mobile="123", otp=123456),
              SimpleNamespace(config_fast2sms_key="key", config_fast2sms_url="https://service.test"),
-             "get", httpx.Response(503, text="private provider details")),
+             "post", httpx.Response(503, text="private provider details")),
             (func_otp_send_mobile, dict(service="fast2sms", mobile="123", otp=123456),
              SimpleNamespace(config_fast2sms_key="key", config_fast2sms_url="https://service.test"),
-             "get", httpx.Response(200, json={"return": False})),
+             "post", httpx.Response(200, json={"return": False})),
         ]
         for operation, args, state, method, response in cases:
             with self.subTest(service=args["service"], status=response.status_code):
@@ -77,7 +77,43 @@ class ServiceErrorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(status, 502)
                 self.assertNotIn("private provider details", body["message"])
 
+    async def test_fast2sms_key_and_code_stay_out_of_the_url(self):
+        state = SimpleNamespace(config_fast2sms_key="secret-key", config_fast2sms_url="https://service.test/dev/bulkV2", client_http=MagicMock(post=AsyncMock(return_value=httpx.Response(200, json={"return": True}))))
+        await func_otp_send_mobile(app_state=state, service="fast2sms", mobile="9999999999", otp=123456)
+        args, kwargs = state.client_http.post.await_args
+        self.assertEqual((args, kwargs["headers"], kwargs["json"]), (("https://service.test/dev/bulkV2",), {"authorization": "secret-key"}, {"route": "otp", "variables_values": "123456", "numbers": "9999999999"}))
+        self.assertNotIn("params", kwargs)
+
+    async def test_otp_send_uses_only_settings_and_limits_each_recipient(self):
+        from function import func_otp_send
+        pool, conn = database()
+        pool.fetchval = AsyncMock(return_value=0)
+        sns = SimpleNamespace(publish=AsyncMock())
+        state = SimpleNamespace(client_sns=sns, client_ses=None, config_otp_email_sender=None, config_sns_otp_template=None, config_otp_send_per_hour_max=2, config_otp_length=6)
+        for args, message in ((dict(service="ses", email="a@b.test"), "config_otp_email_sender not configured"), (dict(service="sns", mobile="+911234567890", is_sns_template=True), "config_sns_otp_template not configured")):
+            with self.subTest(message=message), self.assertRaisesRegex(Exception, message) as caught:
+                await func_otp_send(app_state=state, client_postgres=pool, **args)
+            self.assertEqual(caught.exception.status_code, 500)
+        pool.fetchval.assert_not_awaited()    # not configured: answered before the database
+        state.config_sns_otp_template = {"message": "Code {otp} for Atom", "template_id": "t", "entity_id": "e", "sender_id": "ATOM"}
+        await func_otp_send(app_state=state, client_postgres=pool, service="sns", mobile=" +911234567890 ", is_sns_template=True)
+        self.assertRegex(sns.publish.await_args.kwargs["Message"], r"^Code \d{6} for Atom$")
+        self.assertEqual(sns.publish.await_args.kwargs["MessageAttributes"]["AWS.SNS.SMS.SenderID"]["StringValue"], "ATOM")
+        self.assertEqual(pool.fetchval.await_args.args[1:], ("+911234567890",))    # counted by the stored (trimmed) recipient
+        pool.fetchval.return_value = 2
+        sns.publish.reset_mock()
+        with self.assertRaisesRegex(Exception, "too many codes") as caught:
+            await func_otp_send(app_state=state, client_postgres=pool, service="sns", mobile="+911234567890")
+        self.assertEqual(caught.exception.status_code, 429)
+        sns.publish.assert_not_awaited()
+
     async def test_programming_errors_are_generic_500(self):
-        for error in (AttributeError("private state"), KeyError("private field"), TypeError("private type")):
+        for error in (AttributeError("private state"), KeyError("private field"), TypeError("private type"), IndexError("private"), OSError("/srv/private/path"), RuntimeError("private"), ZeroDivisionError("private"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "private")):
             with self.subTest(error=type(error).__name__):
                 self.assertEqual(await status_of(error), (500, {"status": 0, "message": "internal server error"}))
+
+    async def test_client_messages_stay_400_and_timeouts_are_503(self):
+        self.assertEqual(await status_of(Exception("title required")), (400, {"status": 0, "message": "title required"}))
+        self.assertEqual(await status_of(ValueError("invalid boolean query value")), (400, {"status": 0, "message": "invalid boolean query value"}))
+        for error in (TimeoutError(), ConnectionError("host unreachable")):
+            with self.subTest(error=type(error).__name__): self.assertEqual(await status_of(error), (503, {"status": 0, "message": "service unavailable"}))

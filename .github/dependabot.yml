@@ -11,11 +11,6 @@ updates:
     groups:
       python:
         patterns: ["*"]
-    # boto3 must match the botocore range aiobotocore supports, which Dependabot does not check for requirements.txt.
-    # Update both by hand together: pick the newest aiobotocore, then the boto3 version inside its botocore range.
-    ignore:
-      - dependency-name: boto3
-      - dependency-name: aiobotocore
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions

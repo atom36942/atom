@@ -15,7 +15,7 @@ import jwt
 from function import func_user_last_active_is_due
 from function import func_user_last_active_update
 from function import func_background_run
-from function import func_auth_check_config
+from function import func_auth_config_check
 from function import func_auth_login_password
 from function import func_auth_signup_password
 from function import func_auth_user_find_or_create
@@ -24,7 +24,7 @@ from function import func_token_encode
 from function import func_token_decode
 from function import func_api_key_decode
 from function import func_api_key_hash
-from function import func_middleware_check_auth
+from function import func_middleware_auth_check
 from function import func_api_error
 from tests.support import database
 from router.auth import router
@@ -71,12 +71,12 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def tokens(self, **changes):
         args = dict(user=self.user, config_token_secret_key=self.secret,
-                    config_access_token_expires_sec=60, config_refresh_token_expires_sec=120,
+                    config_access_token_expire_sec=60, config_refresh_token_expire_sec=120,
                     token_column=["id", "role"])
-        return await func_token_encode(**(args | changes))
+        return func_token_encode(**(args | changes))
 
     async def decode(self, token, **changes):
-        return await func_token_decode(**(dict(headers={"Authorization": "Bearer " + token},
+        return func_token_decode(**(dict(headers={"Authorization": "Bearer " + token},
                                               config_token_secret_key=self.secret) | changes))
 
     async def test_token_cache_reuses_verified_tokens_until_exp(self):
@@ -112,6 +112,9 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         tokens = [(await self.tokens(user={**self.user, "id": i}))["access_token"] for i in range(1, 5)]
         for token in tokens: await self.decode(token, cache_token=cache, config_token_cache_max=3)
         self.assertEqual(list(cache), tokens[1:])
+        await self.decode(tokens[1], cache_token=cache, config_token_cache_max=3)    # a hit: now the most recently used
+        await self.decode(tokens[0], cache_token=cache, config_token_cache_max=3)
+        self.assertEqual(list(cache), [tokens[3], tokens[1], tokens[0]], "the least recently used (tokens[2]) is dropped, not the oldest added")
         off = OrderedDict()
         await self.decode(tokens[0], cache_token=off, config_token_cache_max=0)
         self.assertEqual(len(off), 0)
@@ -128,6 +131,35 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
                 self.conn.fetch.return_value = rows
                 with self.assertRaisesRegex(Exception, "^invalid credentials$"):
                     await self.login()
+
+    async def test_unknown_user_costs_one_argon2_verify_like_a_known_one(self):
+        from unittest.mock import patch
+        for rows in ([], [{**self.user, "password": None}], [self.user]):
+            with self.subTest(rows=rows and rows[0]["password"] is not None), patch.object(PasswordHasher, "verify", autospec=True, side_effect=PasswordHasher.verify) as verify:
+                self.conn.fetch.return_value = rows
+                with self.assertRaisesRegex(Exception, "^invalid credentials$"): await self.login(password="wrong")
+                self.assertEqual(verify.call_count, 1)
+
+    async def test_tokens_carry_iat_and_a_refresh_from_before_a_password_change_is_refused(self):
+        from datetime import UTC
+        from datetime import datetime
+        from function import func_auth_token_issued_check
+        user = await self.decode((await self.tokens())["refresh_token"])
+        self.assertLessEqual(abs(user["_issued_at"] - time.time()), 2)
+        func_auth_token_issued_check(user={"password_changed_at": None}, issued_at=user["_issued_at"])    # never changed
+        func_auth_token_issued_check(user={"password_changed_at": datetime.fromtimestamp(user["_issued_at"], UTC)}, issued_at=user["_issued_at"])    # changed in the same second, then logged in
+        func_auth_token_issued_check(user={"password_changed_at": datetime.fromtimestamp(user["_issued_at"] + 5, UTC)}, issued_at=user["_issued_at"])    # the database clock 5 s ahead of the app's
+        for issued_at in (user["_issued_at"] - 6, None):    # before the change by more than the clock tolerance, or a token without iat
+            with self.subTest(issued_at=issued_at), self.assertRaisesRegex(Exception, "password changed since this token was issued") as caught:
+                func_auth_token_issued_check(user={"password_changed_at": datetime.fromtimestamp(user["_issued_at"], UTC)}, issued_at=issued_at)
+            self.assertEqual(caught.exception.status_code, 401)
+
+    async def test_role_is_mandatory_only_after_the_right_password(self):
+        other = {**self.user, "id": 8, "role": 6, "password": self.hasher.hash("other")}
+        self.conn.fetch.return_value = [other, self.user]    # the same username in two roles, no role sent
+        with self.assertRaisesRegex(Exception, "^invalid credentials$"): await self.login(role=None, password="wrong")
+        for password in ("correct", "other"):
+            with self.subTest(password=password), self.assertRaisesRegex(Exception, "^role is mandatory$"): await self.login(role=None, password=password)
 
     async def test_login_rejects_missing_ambiguous_and_invalid_identifiers(self):
         for rows, changes, message in [([self.user, self.user], {"role": None}, "role is mandatory"),
@@ -193,14 +225,14 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         tokens = await self.tokens()
         for token_type, path in [("access", "/my/profile"), ("refresh", "/my/token-refresh")]:
             user = await self.decode(tokens[token_type + "_token"])
-            self.assertEqual(user, {"id": 7, "role": 5, "_token_type": token_type})
-            await func_middleware_check_auth(user_dict=user, url_path=path, auth=["jwt"])
+            self.assertEqual(user, {"id": 7, "role": 5, "_token_type": token_type, "_issued_at": user["_issued_at"]})
+            func_middleware_auth_check(user_dict=user, url_path=path, auth=["jwt"])
             wrong_path = "/my/profile" if token_type == "refresh" else "/my/token-refresh"
             with self.assertRaisesRegex(Exception, "token required"):
-                await func_middleware_check_auth(user_dict=user, url_path=wrong_path, auth=["jwt"])
+                func_middleware_auth_check(user_dict=user, url_path=wrong_path, auth=["jwt"])
 
     async def test_expired_and_wrongly_signed_tokens_are_rejected(self):
-        expired = await self.tokens(config_access_token_expires_sec=-60)
+        expired = await self.tokens(config_access_token_expire_sec=-60)
         with self.assertRaises(jwt.ExpiredSignatureError):
             await self.decode(expired["access_token"])
         tokens = await self.tokens()
@@ -213,18 +245,23 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         for auth, user, error in ((["jwt"], jwt_user, None), (["api_key"], key_user, None), (["jwt", "api_key"], jwt_user, None), (["jwt", "api_key"], key_user, None), ([], key_user, None), ([], jwt_user, None),
                                   (["jwt"], key_user, "api_key not allowed"), (["api_key"], jwt_user, "jwt not allowed")):
             with self.subTest(auth=auth, credential=user["_token_type"]):
-                if error is None: await func_middleware_check_auth(user_dict=user, url_path="/my/profile", auth=auth)
+                if error is None: self.assertIs(func_middleware_auth_check(user_dict=user, url_path="/my/profile", auth=auth), user)
                 else:
-                    with self.assertRaisesRegex(Exception, error): await func_middleware_check_auth(user_dict=user, url_path="/my/profile", auth=auth)
+                    with self.assertRaisesRegex(Exception, error): func_middleware_auth_check(user_dict=user, url_path="/my/profile", auth=auth)
         with self.assertRaisesRegex(Exception, "api_key not allowed"):
-            await func_middleware_check_auth(user_dict=key_user, url_path="/my/token-refresh", auth=["jwt"])
+            func_middleware_auth_check(user_dict=key_user, url_path="/my/token-refresh", auth=["jwt"])
         scoped = {**key_user, "_api_key_scopes": ["/my/object-read"]}
-        await func_middleware_check_auth(user_dict=scoped, url_path="/my/object-read", auth=["jwt", "api_key"])
+        func_middleware_auth_check(user_dict=scoped, url_path="/my/object-read", auth=["jwt", "api_key"])
         with self.assertRaisesRegex(Exception, "scopes do not include"):
-            await func_middleware_check_auth(user_dict=scoped, url_path="/my/profile", auth=["jwt", "api_key"])
+            func_middleware_auth_check(user_dict=scoped, url_path="/my/profile", auth=["jwt", "api_key"])
+
+    async def test_on_a_public_route_only_an_access_token_or_api_key_identifies_the_caller(self):
+        for token_type, expected in (("access", True), ("api_key", True), ("refresh", False), ("mfa", False), (None, False)):
+            user = {"id": 7, "role": 5, "_token_type": token_type}
+            with self.subTest(token_type=token_type): self.assertEqual(func_middleware_auth_check(user_dict=user, url_path="/public/object-create", auth=[]), user if expected else {}, "a refresh or 2FA token proves no session: it never stamps created_by_id or keys the rate limit")
 
     async def test_bearer_api_key_is_not_read_as_a_jwt(self):
-        self.assertEqual(await func_token_decode(headers={"Authorization": "Bearer atk_abc"}, config_token_secret_key=self.secret), {})
+        self.assertEqual(func_token_decode(headers={"Authorization": "Bearer atk_abc"}, config_token_secret_key=self.secret), {})
 
     async def test_api_key_decode_ignores_other_headers_and_stores_only_a_hash(self):
         self.assertEqual(await func_api_key_decode(headers={"Authorization": "Bearer x"}, client_postgres=None, cache_token=None, config_token_cache_max=0, config_api_key_cache_sec=60, token_column=["id"]), {})
@@ -233,11 +270,11 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("atk_x", func_api_key_hash(key="atk_x"))
 
     async def test_missing_auth_is_public_only(self):
-        self.assertEqual(await func_token_decode(headers={}, config_token_secret_key=self.secret), {})
-        await func_middleware_check_auth(user_dict={}, url_path="/public/example", auth=[])
+        self.assertEqual(func_token_decode(headers={}, config_token_secret_key=self.secret), {})
+        self.assertEqual(func_middleware_auth_check(user_dict={}, url_path="/public/example", auth=[]), {})
         for auth in (["jwt"], ["api_key"], ["jwt", "api_key"]):
             with self.subTest(auth=auth), self.assertRaisesRegex(Exception, "authorization missing"):
-                await func_middleware_check_auth(user_dict={}, url_path="/my/profile", auth=auth)
+                func_middleware_auth_check(user_dict={}, url_path="/my/profile", auth=auth)
 
     async def test_missing_secret_stops_auth_routes_before_side_effects(self):
         for route in router.routes:
@@ -247,7 +284,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(path=route.path, secret=secret):
                     state = SimpleNamespace(
                         config_token_secret_key=secret,
-                        func_auth_check_config=func_auth_check_config,
+                        func_auth_config_check=func_auth_config_check,
                         func_request_param_read=AsyncMock(),
                         func_auth_signup_password=AsyncMock(),
                         func_auth_user_find_or_create=AsyncMock(),
@@ -271,7 +308,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
                     read = AsyncMock()
                     request = SimpleNamespace(
                         app=SimpleNamespace(state=SimpleNamespace(
-                            config_token_secret_key=secret, func_auth_check_config=func_auth_check_config, func_request_param_read=read)),
+                            config_token_secret_key=secret, func_auth_config_check=func_auth_config_check, func_request_param_read=read)),
                         state=SimpleNamespace(client_postgres=None))
                     with self.assertRaisesRegex(Exception, "postgres client not initialized") as caught:
                         await route.endpoint(request=request)
@@ -293,10 +330,17 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Exception, "token secret key missing"):
             await self.tokens(config_token_secret_key="")
 
+    async def test_static_otp_still_needs_exactly_one_identifier(self):
+        verify = lambda **kw: func_otp_verify(client_postgres=self.pool, otp=111111, config_otp_expire_sec=300, config_otp_static=111111, **kw)
+        self.assertEqual(await verify(email="a@example.test", mobile=None), "done")
+        for kw, message in ((dict(email=None, mobile=None), "missing both email and mobile"), (dict(email="a@example.test", mobile="+91"), "provide only one identifier")):
+            with self.subTest(message=message), self.assertRaisesRegex(Exception, message): await verify(**kw)
+        self.conn.fetch.assert_not_awaited()
+
     async def test_otp_success_normalizes_identifier_and_consumes_code(self):
         self.conn.fetch.return_value = [{"id": 8, "otp": 123456, "is_valid": True}]
         result = await func_otp_verify(client_postgres=self.pool, otp=123456,
-                                      email=" A@Example.Test ", mobile=None, config_otp_expiry_sec=300)
+                                      email=" A@Example.Test ", mobile=None, config_otp_expire_sec=300)
         self.assertEqual(result, "done")
         self.assertEqual(self.conn.fetch.await_args.args[1:], ("a@example.test", 300.0))
         self.conn.execute.assert_awaited_once_with("DELETE FROM otp WHERE id = $1;", 8)
@@ -309,14 +353,14 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
                 self.conn.fetch.return_value = rows
                 with self.assertRaisesRegex(Exception, message):
                     await func_otp_verify(client_postgres=self.pool, otp=123456,
-                                          email="a@example.test", mobile=None, config_otp_expiry_sec=300)
+                                          email="a@example.test", mobile=None, config_otp_expire_sec=300)
         self.conn.execute.assert_not_awaited()
 
     async def test_each_guess_is_counted_against_the_attempt_cap_before_comparing(self):
         self.conn.fetch.return_value = [{"id": 8, "otp": 654321, "is_valid": True}]
         with self.assertRaisesRegex(Exception, "invalid otp"):
             await func_otp_verify(client_postgres=self.pool, otp=123456, email="a@example.test", mobile=None,
-                                  config_otp_expiry_sec=300, config_otp_max_attempt=3)
+                                  config_otp_expire_sec=300, config_otp_attempt_max=3)
         sql, otp_id, cap = self.conn.fetchval.await_args.args
         self.assertIn("SET attempt = attempt + 1 WHERE id = $1 AND attempt < $2", sql)
         self.assertEqual((otp_id, cap), (8, 3))
@@ -325,14 +369,14 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.conn.fetch.return_value = [{"id": 8, "otp": 123456, "is_valid": True}]
         self.conn.fetchval.return_value = None
         with self.assertRaisesRegex(Exception, "attempts exceeded") as caught:
-            await func_otp_verify(client_postgres=self.pool, otp=123456, email="a@example.test", mobile=None, config_otp_expiry_sec=300)
+            await func_otp_verify(client_postgres=self.pool, otp=123456, email="a@example.test", mobile=None, config_otp_expire_sec=300)
         self.assertEqual(caught.exception.status_code, 429)
         self.conn.execute.assert_not_awaited()
 
     async def test_expired_code_does_not_spend_an_attempt(self):
         self.conn.fetch.return_value = [{"id": 8, "otp": 123456, "is_valid": False}]
         with self.assertRaisesRegex(Exception, "expired"):
-            await func_otp_verify(client_postgres=self.pool, otp=123456, email="a@example.test", mobile=None, config_otp_expiry_sec=300)
+            await func_otp_verify(client_postgres=self.pool, otp=123456, email="a@example.test", mobile=None, config_otp_expire_sec=300)
         self.conn.fetchval.assert_not_awaited()
 
     async def test_password_verify_does_not_block_the_event_loop(self):

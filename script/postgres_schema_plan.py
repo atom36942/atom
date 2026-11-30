@@ -12,10 +12,8 @@
 # import
 import argparse
 import asyncio
-import os
 import sys
 from types import SimpleNamespace
-from dotenv import load_dotenv
 import function
 from function import func_client_password_hasher
 from function import func_client_postgres
@@ -24,11 +22,13 @@ from function import func_postgres_advisory_lock
 from function import func_postgres_schema_dict
 from function import func_postgres_schema_init
 from function import func_postgres_schema_plan
+from function.postgres_connection import ADVISORY_LOCK_SCHEMA_INIT
 
 # config
-load_dotenv(os.environ.get("ATOM_ENV_FILE", ".env"))
-config_postgres_url_master = os.getenv("config_postgres_url_master")
-config_root_user_password = os.getenv("config_root_user_password")
+config = func_config_read()    # config.py, config_extend.py and .env, as the app reads them
+config_postgres_url_dict = config.get("config_postgres_url_dict") or {}
+config_root_user_password = config.get("config_root_user_password")
+config_postgres_lock_timeout_sec = config["config_postgres_lock_timeout_sec"]
 
 # setting
 SQL_PREVIEW_CHARS = 300
@@ -70,17 +70,15 @@ async def plan_apply(*, postgres_url, config, database, root_user_password, lock
     """Run the schema steps as startup does: one app at a time (the same advisory lock), each table lock waited for at most config_postgres_lock_timeout_sec."""
     pool = await func_client_postgres(dsn=postgres_url, min_size=1, max_size=2)    # one connection holds the lock, one runs the steps
     try:
-        async with func_postgres_advisory_lock(client_postgres=pool, lock_id=3):
-            password_hash = func_client_password_hasher().hash(str(root_user_password)) if root_user_password else None
-            return await func_postgres_schema_init(app_state=app_state_build(settings=settings), client_postgres=pool, config_postgres_schema=config, database=database, root_user_password_hash=password_hash, lock_timeout_sec=lock_timeout_sec)
+        async with func_postgres_advisory_lock(client_postgres=pool, lock_id=ADVISORY_LOCK_SCHEMA_INIT):
+            return await func_postgres_schema_init(app_state=app_state_build(settings=settings), client_postgres=pool, config_postgres_schema=config, database=database, root_user_password=root_user_password, client_password_hasher=func_client_password_hasher(), lock_timeout_sec=lock_timeout_sec)
     finally: await pool.close()
 
 
 def main():
     args = args_read()
-    if not config_postgres_url_master: sys.exit("Error: config_postgres_url_master is not set in .env")
-    config = func_config_read()
-    urls = config.get("config_postgres_url_dict") or {}
+    if not config_postgres_url_dict.get("master"): sys.exit("Error: config_postgres_url_master is not set in .env")
+    urls = config_postgres_url_dict
     schemas = {name: schema for name, schema in func_postgres_schema_dict(values=config).items() if args.db in (None, name)}
     if args.db and args.db not in schemas: sys.exit(f"Error: no config_postgres_schema_{args.db}")
     for name, schema in schemas.items():
@@ -91,7 +89,7 @@ def main():
         changes = plan_print(plan=asyncio.run(plan_read(postgres_url=urls[name], config=schema, database=name, settings=config)))
         if args.apply and not changes: print("Nothing to apply.")
         elif args.apply:
-            asyncio.run(plan_apply(postgres_url=urls[name], config=schema, database=name, settings=config, root_user_password=config_root_user_password, lock_timeout_sec=config["config_postgres_lock_timeout_sec"]))
+            asyncio.run(plan_apply(postgres_url=urls[name], config=schema, database=name, settings=config, root_user_password=config_root_user_password, lock_timeout_sec=config_postgres_lock_timeout_sec))
             print(f"Applied {changes} changes.")
         print()
 

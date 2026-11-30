@@ -5,10 +5,10 @@ import unittest
 from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 
-from function.clients import func_client_redis
-from function.middleware import func_middleware_check_ratelimiter
-from function.middleware import func_middleware_check_role
-from function.middleware import func_middleware_check_user_status
+from function.client import func_client_redis
+from function.middleware import func_middleware_ratelimiter_check
+from function.middleware import func_middleware_role_check
+from function.middleware import func_middleware_user_status_check
 from tests.support import service_setting
 
 REDIS_URL = service_setting("ATOM_TEST_REDIS_URL")
@@ -36,7 +36,7 @@ class RedisCheckTests(unittest.IsolatedAsyncioTestCase):
         await self.redis.aclose()
 
     async def status_check(self, column, row):
-        return await func_middleware_check_user_status(user_dict={"id": USER_ID}, user_check={"mode": "redis"}, column=column, client_postgres=pool_returning(row), client_redis=self.redis, cache_users={}, config_redis_cache_ttl_sec=60)
+        return await func_middleware_user_status_check(user_dict={"id": USER_ID}, user_check={"mode": "redis"}, column=column, client_postgres=pool_returning(row), client_redis=self.redis, cache_users={}, config_redis_cache_ttl_sec=60)
 
     async def test_active_user_passes_on_cache_miss_and_hit(self):
         for column in ("deactivated_at", "deleted_at"):
@@ -53,7 +53,7 @@ class RedisCheckTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(caught.exception.status_code, 403)
 
     async def test_role_is_read_back_from_cache_and_null_role_is_403(self):
-        role_check = lambda row: func_middleware_check_role(user_dict={"id": USER_ID}, user_check_role={"mode": "redis", "roles": [2]}, client_postgres=pool_returning(row), client_redis=self.redis, cache_users_role={}, config_redis_cache_ttl_sec=60)
+        role_check = lambda row: func_middleware_role_check(user_dict={"id": USER_ID}, user_check_role={"mode": "redis", "roles": [2]}, client_postgres=pool_returning(row), client_redis=self.redis, cache_users_role={}, config_redis_cache_ttl_sec=60)
         for _ in range(2): await role_check({"role": 2})
         await self.redis.delete(*self.keys)
         for _ in range(2):
@@ -61,7 +61,7 @@ class RedisCheckTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(caught.exception.status_code, 403)
 
     async def rate(self, limit=3, window=60):
-        await func_middleware_check_ratelimiter(client_redis=self.redis, rate_limit={"mode": "redis", "limit": limit, "window_sec": window}, url_path="/test/rate", identifier=str(USER_ID), cache_ratelimiter={})
+        await func_middleware_ratelimiter_check(client_redis=self.redis, rate_limit={"mode": "redis", "limit": limit, "window_sec": window}, url_path="/test/rate", identifier=str(USER_ID), cache_ratelimiter={})
 
     async def test_rate_limit_allows_limit_then_429_and_sets_window(self):
         for _ in range(3): await self.rate()
@@ -84,7 +84,3 @@ class RedisCheckTests(unittest.IsolatedAsyncioTestCase):
             results = await asyncio.gather(*(client.blpop(["atom_test:empty_list"], timeout=0.05) for _ in range(10)), return_exceptions=True)
             self.assertEqual([r for r in results if isinstance(r, Exception)], [])
         finally: await client.aclose()
-
-
-if __name__ == "__main__":
-    unittest.main()

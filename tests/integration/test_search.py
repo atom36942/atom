@@ -1,17 +1,12 @@
 """Full-text search end to end on Atom's test table, given a search column here: the generated search column, the @@ filter, ranking with cursor paging, the column never returned, export, and the column rebuilt when its expression changes.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database.
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database.
 """
 import copy
 import functools
 import json
-import unittest
 
-from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
+from tests.integration.support import AppTestCase
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
@@ -29,20 +24,14 @@ config_postgres_schema_master = {**base_config_postgres_schema_master, "table": 
 
 
 @requires_postgres
-class SearchTests(unittest.TestCase):
+class SearchTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url}, config_extend=SEARCH_ON_TEST)
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.db_name, cls.url = cls.database_create()
+        cls.app_boot(config_extend=SEARCH_ON_TEST)
         for path in ("/admin/object-read", "/admin/object-read-export"): cls.app.state.config_api[path]["rate_limit"] = None
-        cls.admin = {"Authorization": "Bearer " + app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})}
+        cls.admin = cls.bearer_login()
         cls.ids = [fetch(cls.url, "INSERT INTO test (title, description) VALUES ($1, $2) RETURNING id", title, description)[0]["id"] for title, description in ROWS]
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
 
     def read(self, status=200, **params):
         query = {"table": "test", **{k: json.dumps(v) if isinstance(v, list) else v for k, v in params.items()}}
@@ -101,7 +90,3 @@ class SearchTests(unittest.TestCase):
         column["generated"] = "to_tsvector('simple', coalesce(title, ''))"
         sql = [step["sql"] for step in plan(changed)]
         self.assertTrue(any('DROP COLUMN "search"' in s for s in sql) and any("GENERATED ALWAYS AS (to_tsvector('simple'" in s for s in sql), sql)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -25,11 +25,26 @@ class ConfigOverrideTests(unittest.TestCase):
         self.assertEqual((result["config_is_prod"], result["config_otp_length"], result["config_cors_allow_origins"], result["config_sentry_dsn"]),
                          (False, 8, ("https://a.com",), "https://x"))
 
+    def test_credentials_urls_and_phone_numbers_stay_text_however_they_look(self):
+        env = {"config_kafka_password": "123456", "config_sftp_port": "2222", "config_otp_static": "123456", "config_azure_sms_from_number": "15551234567",
+               "config_webhook_secret_partner": "000123", "config_partner_api_key": "true", "config_partner_retry_max": "3", "config_is_partner_on": "true"}
+        result = override(env, config_kafka_password=None, config_sftp_port=None, config_otp_static=None, config_azure_sms_from_number=None)
+        self.assertEqual({k: result[k] for k in env}, {"config_kafka_password": "123456", "config_sftp_port": 2222, "config_otp_static": 123456, "config_azure_sms_from_number": "15551234567",
+                                                       "config_webhook_secret_partner": "000123", "config_partner_api_key": "true", "config_partner_retry_max": 3, "config_is_partner_on": True})
+
     def test_decimal_settings_are_parsed_as_numbers(self):
         result = override({"config_sentry_traces_sample_rate": "0.2"}, config_sentry_traces_sample_rate=0.05)
         self.assertEqual(result["config_sentry_traces_sample_rate"], 0.2)
         with self.assertRaisesRegex(ValueError, "invalid number for config_sentry_traces_sample_rate"):
             override({"config_sentry_traces_sample_rate": "high"}, config_sentry_traces_sample_rate=0.05)
+
+    def test_malformed_json_or_integer_stops_startup_naming_the_key(self):
+        for env, config, message in (({"config_cors_allow_origins": "[https://a.com"}, {"config_cors_allow_origins": []}, "invalid JSON for config_cors_allow_origins"),
+                                     ({"config_cors_allow_origins": '{"a": 1}'}, {"config_cors_allow_origins": []}, "config_cors_allow_origins in .env must be a JSON list"),
+                                     ({"config_users_role_label": "[1]"}, {"config_users_role_label": {}}, "config_users_role_label in .env must be a JSON object"),
+                                     ({"config_otp_length": "six"}, {"config_otp_length": 6}, "invalid integer for config_otp_length")):
+            with self.subTest(env=env), self.assertRaisesRegex(ValueError, message):
+                override(env, **config)
 
     def test_invalid_boolean_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "invalid boolean value for config_is_prod"):
@@ -84,7 +99,3 @@ class ConfigOverrideTests(unittest.TestCase):
         result = override({"config_new_flag": "yes", "config_new_limit": "-3", "config_new_list": "[1, 2]", "config_new_text": "hello", "other_key": "x"})
         self.assertEqual((result["config_new_flag"], result["config_new_limit"], result["config_new_list"], result["config_new_text"]), (True, -3, (1, 2), "hello"))
         self.assertNotIn("other_key", result)
-
-
-if __name__ == "__main__":
-    unittest.main()

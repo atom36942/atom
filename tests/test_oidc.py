@@ -67,6 +67,7 @@ class ProviderCheckTests(unittest.TestCase):
             ("no client_id", "x", {"issuer": ISSUER}, "client_id"),
             ("template without jwks_uri", "x", {**PROVIDER, "issuer": "https://idp.test/{tenantid}"}, "needs jwks_uri"),
             ("tenants without template", "x", {**PROVIDER, "tenants": ["t1"]}, "tenants"),
+            ("link_email on any tenant", "x", {**PROVIDER, "issuer": "https://idp.test/{tenantid}", "jwks_uri": JWKS_URI, "link_email": True}, "link_email with a {tenantid} issuer needs tenants"),
             ("link_email not a bool", "x", {**PROVIDER, "link_email": "yes"}, "link_email"),
         ):
             with self.subTest(label), self.assertRaisesRegex(ValueError, message): func_oidc_provider_check(name=name, provider=provider)
@@ -126,7 +127,3 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "signing key not found"): verify(self.http, token(key=OTHER_KEY, kid="k2"), cache=cache)
         cache[("jwks", JWKS_URI)]["at"] -= 61
         self.assertEqual(verify(self.http, token(key=OTHER_KEY, kid="k2"), cache=cache)["sub"], "user-1")
-
-
-if __name__ == "__main__":
-    unittest.main()

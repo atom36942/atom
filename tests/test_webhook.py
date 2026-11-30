@@ -3,6 +3,8 @@ import base64
 import hashlib
 import hmac
 import unittest
+from unittest.mock import AsyncMock
+from unittest.mock import patch
 
 import config
 
@@ -10,6 +12,7 @@ from function import func_webhook_event_check
 from function import func_webhook_secret_create
 from function import func_webhook_sign
 from function import func_webhook_url_check
+from function import func_webhook_client
 from function import func_webhook_verify
 from function import func_webhook_verify_scheme_check
 
@@ -34,17 +37,70 @@ class WebhookSignTests(unittest.TestCase):
             with self.subTest(event=event), self.assertRaisesRegex(Exception, "invalid webhook event"): func_webhook_event_check(event=event)
 
 
+class WebhookLoopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_hanging_receiver_holds_one_loop_and_the_others_deliver(self):
+        import asyncio
+        import function.webhook as webhook
+        calls, hang = [], asyncio.Event()
+        async def take(**kwargs):
+            calls.append(1)
+            if len(calls) == 1: await hang.wait()    # the first delivery never answers
+            return "done" if len(calls) < 6 else None
+        with patch.object(webhook, "func_queue_postgres_job_take", take):
+            task = asyncio.create_task(webhook.func_webhook_deliver_periodic_task(client_postgres=None, runtime_error_count={}, poll_sec=10))
+            await asyncio.sleep(0.05)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError): await task
+        self.assertGreaterEqual(len(calls), 6, "the other loops kept taking deliveries")
+
+    async def test_the_loops_take_at_most_a_quarter_of_the_pool(self):
+        import asyncio
+        import function.webhook as webhook
+        for max_size, loops in ((2, 1), (8, 2), (40, 4)):
+            started, hang = [], asyncio.Event()
+            async def take(started=started, hang=hang, **kwargs):
+                started.append(1)
+                await hang.wait()
+            pool = type("Pool", (), {"get_max_size": lambda self, n=max_size: n})()
+            with self.subTest(max_size=max_size), patch.object(webhook, "func_queue_postgres_job_take", take):
+                task = asyncio.create_task(webhook.func_webhook_deliver_periodic_task(client_postgres=pool, runtime_error_count={}))
+                await asyncio.sleep(0.02)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                self.assertEqual(len(started), loops)
+
+
 class WebhookUrlTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_delivery_connects_only_to_the_checked_address_and_keeps_its_host_name(self):
+        import httpcore
+        import function.webhook as webhook
+        connects = []
+        class Backend:
+            async def connect_tcp(self, host, port, **kwargs):
+                connects.append((host, port))
+                return httpcore.AsyncMockStream([b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"])
+        client = func_webhook_client(backend=Backend())
+        try:
+            self.assertFalse(client.trust_env, "no proxy from the environment: a proxy would look the host up itself")
+            with self.assertRaisesRegex(Exception, "webhook host not checked: partner.test"): await client.post("http://partner.test:8080/hook")
+            pin = webhook.WEBHOOK_PIN.set({"partner.test": "93.184.215.14"})
+            try: response = await client.post("http://partner.test:8080/hook")
+            finally: webhook.WEBHOOK_PIN.reset(pin)
+            self.assertEqual((response.status_code, response.request.url.host, response.request.headers["host"]), (200, "partner.test", "partner.test:8080"))
+            self.assertEqual(connects, [("93.184.215.14", 8080)])
+        finally: await client.aclose()
+
+    async def test_a_host_with_any_private_address_is_refused(self):
+        infos = [(None, None, None, None, ("93.184.215.14", 443)), (None, None, None, None, ("10.0.0.5", 443))]
+        with patch("asyncio.BaseEventLoop.getaddrinfo", AsyncMock(return_value=infos)), self.assertRaisesRegex(Exception, "not public"):
+            await func_webhook_url_check(url="https://partner.test/hook")
+
     async def test_only_https_to_a_public_address(self):
-        self.assertEqual(await func_webhook_url_check(url="https://93.184.215.14/hook"), "https://93.184.215.14/hook")
+        self.assertEqual(await func_webhook_url_check(url="https://93.184.215.14/hook"), "93.184.215.14", "the address that passed, for the delivery to connect to")
         for url, message in (("http://93.184.215.14/hook", "must be https"), ("ftp://x/", "must be https"), ("", "must be https"),
                              ("https://127.0.0.1/", "not public"), ("https://10.1.2.3/", "not public"), ("https://192.168.0.5:8443/", "not public"),
                              ("https://169.254.169.254/latest/meta-data", "not public"), ("https://[::1]/", "not public"), ("https://0.0.0.0/", "not public")):
             with self.subTest(url=url), self.assertRaisesRegex(Exception, message): await func_webhook_url_check(url=url)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class WebhookVerifyTests(unittest.TestCase):

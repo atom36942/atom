@@ -2,9 +2,9 @@
 import re
 import unittest
 import config
-from function.query_runners import func_postgres_write_sql_check
+from function.postgres_query_runner import func_postgres_write_sql_check
 
-ADMIN_WRITES = {"blob-container-ops", "blob-delete-url", "blob-container-sas", "clickhouse-query-runner-write", "mssql-query-runner-write", "postgres-query-runner-write", "mongodb-import", "object-create", "object-delete", "object-update", "postgres-import", "postgres-slow-queries-reset", "user-create", "user-delete", "user-update", "webhook-create"}
+ADMIN_WRITES = {"blob-container-update", "blob-delete-url", "blob-container-sas-create", "clickhouse-query-runner-write", "mssql-query-runner-write", "postgres-query-runner-write", "mongodb-import", "object-create", "object-delete", "object-update", "postgres-import", "postgres-slow-queries-reset", "user-create", "user-delete", "user-update", "webhook-create"}
 
 
 class AdminGuardTests(unittest.TestCase):
@@ -17,9 +17,16 @@ class AdminGuardTests(unittest.TestCase):
                 self.assertEqual(cfg["user_check_deactivated"], {"mode": "realtime"})
                 self.assertIn("rate_limit", cfg)
 
+    def test_public_reads_that_scan_or_stream_are_rate_limited(self):
+        for path in ("/public/object-read-export", "/public/table-column-groupby", "/public/table-column-distinct"):
+            with self.subTest(path=path): self.assertIn("rate_limit", config.config_api[path])
+
+    def test_sql_write_runner_ships_inactive(self):
+        self.assertIs(config.config_api["/admin/postgres-query-runner-write"]["is_active"], False)    # a project turns it on in config_extend.py
+
     def test_a_new_admin_write_route_is_listed_here(self):
         # an /admin route that is not a read must be in ADMIN_WRITES, so it gets the guards above
-        reads = {"monitor", "object-read", "object-read-export", "postgres-info", "postgres-schema", "postgres-slow-queries", "postgres-query-runner-read", "postgres-query-runner-read-export", "postgres-query-ai", "mssql-query-runner-read", "mssql-query-runner-read-export", "clickhouse-query-runner-read", "clickhouse-query-runner-read-export", "clickhouse-query-ai", "table-column-groupby", "table-column-distinct", "blob-container-read", "blob-preview-urls", "sync"}
+        reads = {"monitor", "object-read", "object-read-export", "postgres-info-read", "postgres-schema-read", "postgres-slow-queries-read", "postgres-query-runner-read", "postgres-query-runner-read-export", "postgres-query-ai", "mssql-query-runner-read", "mssql-query-runner-read-export", "clickhouse-query-runner-read", "clickhouse-query-runner-read-export", "clickhouse-query-ai", "table-column-groupby", "table-column-distinct", "blob-container-read", "blob-preview-url-read", "cache-sync"}
         routes = {path.removeprefix("/admin/") for path in config.config_api if path.startswith("/admin/")}
         self.assertEqual(sorted(routes - reads - ADMIN_WRITES), [])
 
@@ -31,7 +38,7 @@ class AdminGuardTests(unittest.TestCase):
             with open(f"router/{name}.py") as file: lines = file.readlines()
             for line in lines:
                 if (match := re.match(r'@router\.\w+\("([^"]+)"', line)): path = match.group(1)
-                if ("func_object_access(" in line or "func_route_" in line) and path: routes.append(path); path = None    # the gate, called in the route or in its shared func_route_* body
+                if ("func_object_access(" in line or "func_route_object_" in line or "func_route_table_" in line) and path: routes.append(path); path = None    # the gate, called in the route or in its shared func_route_object_* or func_route_table_* body
         routes = sorted({*routes, *[path for path in config.config_api if path.startswith("/admin/postgres-")]})
         self.assertGreaterEqual(len(routes), 30)
         self.assertEqual([path for path in routes if not config.config_api[path].get("is_connection_param")], [])
@@ -53,7 +60,3 @@ class AdminGuardTests(unittest.TestCase):
                              ("INSERT INTO t (a) VALUES (1) RETURNING id", "RETURNING"), ("SELECT 1", "read SQL"), ("update t set a = 'x where'", "UPDATE needs a WHERE"), ("", "SQL required")):
             with self.subTest(refused=sql):
                 with self.assertRaisesRegex(Exception, message): func_postgres_write_sql_check(sql=sql)
-
-
-if __name__ == "__main__":
-    unittest.main()

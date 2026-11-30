@@ -15,9 +15,11 @@ from function import func_auth_signup_password
 from function import func_otp_generate
 from function import func_otp_save
 from function import func_otp_verify
+from function import func_postgres_buffer_flush
 from function import func_postgres_create
 from function import func_postgres_delete
 from function import func_postgres_export
+from function import func_postgres_query_runner_read
 from function import func_postgres_read
 from function import func_postgres_read_export
 from function import func_postgres_schema_init
@@ -38,7 +40,7 @@ async def schema_init(url):
     try:
         app_state = SimpleNamespace(**{name: getattr(function, name) for name in function.__all__})
         return await func_postgres_schema_init(app_state=app_state, client_postgres=pool, config_postgres_schema=config_postgres_schema_master(),
-                                               root_user_password_hash=HASHER.hash("root-test-password"))
+                                               root_user_password="root-test-password", client_password_hasher=HASHER)
     finally:
         await pool.close()
 
@@ -70,8 +72,8 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
                                           column_regex={}, buffer_limit=10, mode=mode, table=table, obj_list=rows)
 
     async def page(self, **changes):
-        args = dict(client_postgres=self.pool, client_password_hasher=HASHER, cache_postgres_schema=self.schema,
-                    config_sql_read_limit_max=1000, config_sql_read_relation_fetch_limit_max=100, table="test", filter=[],
+        args = dict(client_postgres=self.pool, cache_postgres_schema=self.schema,
+                    config_sql_read_rows_max=1000, config_sql_read_relation_rows_max=100, table="test", filter=[],
                     limit=100, order="id asc", column="*", relation=[], read_blocked=["password"])
         return await func_postgres_read(**(args | changes))
 
@@ -115,6 +117,9 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ([{"tags": "overlap,api|ui"}], ["alpha", "beta"]), ([{"tags": "contains,api|db"}], ["alpha"]),
             ([{"metadata": "contains,k|v"}], ["alpha"]), ([{"metadata": "exists,k"}], ["alpha", "beta"]),
             (["title = alpha OR title = gamma"], ["alpha", "gamma"]), (["status >= 1", "title != alpha"], ["beta"]),
+            (["status not in 1"], ["beta"]), (["status in 1,null"], ["alpha"]), (["status not in 2,null"], []),    # = ANY / <> ALL: NULLs behave as in IN and NOT IN
+            (["title in alpha,gamma"], ["alpha", "gamma"]), (["rating in 4.5,2"], ["alpha", "beta"]), (["created_by_id not in 2"], ["alpha", "beta"]),
+            (["created_at in 2001-01-01T00:00:00Z"], []), (["tags in ui"], ["beta"]),    # an array column compares whole arrays
         ]:
             with self.subTest(filters=filters):
                 self.assertEqual(await self.titles(*filters), expected)
@@ -129,6 +134,16 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all("password" not in r for r in await read()))
         stored = await self.pool.fetchval("SELECT password FROM users WHERE username = 'u1'")
         self.assertTrue(HASHER.verify(stored, "secret"))
+
+    async def test_in_filters_and_pages_reuse_one_statement(self):
+        await self.seed_tests()
+        pool = await asyncpg.create_pool(self.url, min_size=1, max_size=1)    # one connection, so one statement cache to look at
+        try:
+            for size in range(1, 30): await self.read(client_postgres=pool, filter=["id in " + ",".join(str(n) for n in range(size))], limit=1)
+            for page in range(1, 30): await self.read(client_postgres=pool, page=page, limit=1)
+            async with pool.acquire() as conn: cached = [key for key in conn._con._stmt_cache._entries if '"test"' in key[0]]    # asyncpg's per-connection cache: one entry per SQL text (the others are its own type lookups)
+        finally: await pool.close()
+        self.assertEqual(len(cached), 3, "the in filter, page 1 (no OFFSET) and every later page: one statement each, whatever the list length or page number")
 
     async def test_pages_follow_the_cursor_in_any_order_and_end_with_none(self):
         await self.seed_tests()
@@ -156,27 +171,40 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_export_streams_any_query_in_order_up_to_the_limit(self):
         sql = "SELECT g AS id, 'n' || g AS name FROM generate_series(1, $1) g ORDER BY g DESC"
-        lines = await self.csv_lines(await func_postgres_export(client_postgres=self.pool, config_export_limit=2100, sql=sql, values=[2500]))
+        lines = await self.csv_lines(await func_postgres_export(client_postgres=self.pool, config_export_rows_max=2100, sql=sql, values=[2500]))
         self.assertEqual((lines[0], lines[1], len(lines) - 1), (["id", "name"], ["2500", "n2500"], 2100))
-        fewer = await func_postgres_export(client_postgres=self.pool, config_export_limit=2100, sql=sql, values=[2500], limit=7)
+        fewer = await func_postgres_export(client_postgres=self.pool, config_export_rows_max=2100, sql=sql, values=[2500], limit=7)
         self.assertEqual(len(await self.csv_lines(fewer)) - 1, 7)
         with self.assertRaises(asyncpg.PostgresError):    # a bad query fails before the download starts
-            await func_postgres_export(client_postgres=self.pool, config_export_limit=10, sql="SELECT missing FROM test")
+            await func_postgres_export(client_postgres=self.pool, config_export_rows_max=10, sql="SELECT missing FROM test")
         with self.assertRaises(asyncpg.PostgresError):    # read-only: a write inside the query is refused
-            await self.csv_lines(await func_postgres_export(client_postgres=self.pool, config_export_limit=10, sql="WITH x AS (INSERT INTO test (title) VALUES ('w') RETURNING id) SELECT * FROM x"))
+            await self.csv_lines(await func_postgres_export(client_postgres=self.pool, config_export_rows_max=10, sql="WITH x AS (INSERT INTO test (title) VALUES ('w') RETURNING id) SELECT * FROM x"))
+
+    async def test_a_query_ending_in_a_line_comment_runs(self):
+        sql = "SELECT 1 AS id -- the last line is a comment"
+        self.assertEqual(await func_postgres_query_runner_read(client_postgres=self.pool, config_query_runner_rows_max=10, sql=sql), [{"id": 1}])
+        self.assertEqual(await self.csv_lines(await func_postgres_export(client_postgres=self.pool, config_export_rows_max=10, sql=sql)), [["id"], ["1"]])
+
+    async def test_export_whose_reader_stops_is_ended_by_the_server(self):
+        generator = await func_postgres_export(client_postgres=self.pool, config_export_rows_max=1000000, sql="SELECT g FROM generate_series(1, 500000) g", timeout_sec=1)
+        await generator.__anext__()
+        await asyncio.sleep(1.5)    # the client stops reading: idle in the export's transaction past timeout_sec
+        with self.assertRaises((asyncpg.PostgresError, asyncpg.InterfaceError)):
+            async for _ in generator: pass
+        self.assertEqual(await self.pool.fetchval("SELECT 1"), 1)    # the pool still serves
 
     async def test_export_of_a_million_rows_streams_fast(self):
         start = time.perf_counter()
-        generator = await func_postgres_export(client_postgres=self.pool, config_export_limit=1000000, sql="SELECT g AS id, md5(g::text) AS name FROM generate_series(1, 2000000) g ORDER BY g")
+        generator = await func_postgres_export(client_postgres=self.pool, config_export_rows_max=1000000, sql="SELECT g AS id, md5(g::text) AS name FROM generate_series(1, 2000000) g ORDER BY g")
         rows = sum(chunk.count("\n") for chunk in [chunk async for chunk in generator]) - 1
         self.assertEqual(rows, 1000000)
         self.assertLess(time.perf_counter() - start, 30)
 
     async def test_table_export_keeps_read_rules_in_any_order(self):
         await self.seed_tests()
-        lines = await self.csv_lines(await func_postgres_read_export(client_postgres=self.pool, client_password_hasher=HASHER, cache_postgres_schema=self.schema, config_export_limit=10, table="test", filter=["status != null"], order="title desc", column="id,title", read_blocked=["password"]))
+        lines = await self.csv_lines(await func_postgres_read_export(client_postgres=self.pool, cache_postgres_schema=self.schema, config_export_rows_max=10, table="test", filter=["status != null"], order="title desc", column="id,title", read_blocked=["password"]))
         self.assertEqual([line[1] for line in lines], ["title", "beta", "alpha"])
-        lines = await self.csv_lines(await func_postgres_read_export(client_postgres=self.pool, client_password_hasher=HASHER, cache_postgres_schema=self.schema, config_export_limit=10, table="users", filter=[], order="id asc", column="*", read_blocked=["password"]))
+        lines = await self.csv_lines(await func_postgres_read_export(client_postgres=self.pool, cache_postgres_schema=self.schema, config_export_rows_max=10, table="users", filter=[], order="id asc", column="*", read_blocked=["password"]))
         self.assertNotIn("password", lines[0])
         self.assertEqual(lines[1][lines[0].index("username")], "admin")
 
@@ -186,6 +214,8 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
                                                     cache_postgres_schema=self.schema, column_regex={}, table="test",
                                                     obj_list=[{"id": gamma_id, "title": "renamed"}], created_by_id=owner)
         self.assertEqual(await update(1), [])
+        self.assertEqual(await func_postgres_update(client_postgres=self.pool, client_postgres_conn=None, client_password_hasher=HASHER, cache_postgres_schema=self.schema, column_regex={}, table="test",
+                                                    obj_list=[{"id": alpha_id, "title": "x"}, {"id": beta_id, "title": "y"}], created_by_id=2), [])    # several rows, none the owner's: still the id list
         self.assertEqual(await update(2), [gamma_id])
         self.assertEqual(await self.titles(f"id = {gamma_id}"), ["renamed"])
         delete = lambda owner: func_postgres_delete(client_postgres=self.pool, client_postgres_conn=None, cache_postgres_schema=self.schema,
@@ -239,34 +269,60 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         buffer = {}
         self.assertEqual(await self.create("test", [{"title": f"b{i}", "created_by_id": 1} for i in range(3)], mode="buffer", buffer=buffer), "buffered")
         self.assertEqual(await self.pool.fetchval("SELECT count(*) FROM test"), 0)
-        self.assertEqual(await self.create("test", None, mode="flush", buffer=buffer), "flushed")
+        self.assertEqual(await func_postgres_buffer_flush(client_postgres=self.pool, cache_postgres_schema=self.schema, buffer_postgres=buffer), "flushed")
         self.assertEqual(await self.titles(), ["b0", "b1", "b2"])
+
+    async def test_create_stores_the_same_values_on_every_path(self):
+        await self.pool.execute("CREATE TABLE typed (id bigserial PRIMARY KEY, j json, jb jsonb, arr integer[], iv interval, pt point, r4 int4range, nr numrange, dr daterange, tr tstzrange, b bytea, t text DEFAULT 'dflt')")
+        self.schema = await func_postgres_schema_read(client_postgres=self.pool)
+        row = {"j": {"a": [1, 2]}, "jb": {"k": "v"}, "arr": [1, 2], "iv": "1 day 02:00:00", "pt": "(1.5,2)", "r4": "[1,10)", "nr": [1.5, 2.5], "dr": "[2026-01-01,2026-02-01)", "tr": ["2026-01-01T00:00:00Z", None], "b": "hi", "t": "x"}
+        empty = dict.fromkeys(row)
+        expected = ('{"a": [1, 2]}', '{"k": "v"}', [1, 2], 93600, "(1.5,2)", "[1,10)", "[1.5,2.5)", "[2026-01-01,2026-02-01)", '["2026-01-01 00:00:00+00",)', b"hi", "x")
+        read = "SELECT j::jsonb::text, jb::text, arr, extract(epoch FROM iv)::int, pt::text, r4::text, nr::text, dr::text, tr::text, b, t FROM typed WHERE id = ANY($1::bigint[]) ORDER BY id"
+        await self.pool.execute("SET TIME ZONE 'UTC'")
+        for name, rows, mode in (("one now", [row], "now"), ("two now", [row, empty], "now"), ("one buffered", [row], "buffer"), ("two buffered", [row, empty], "buffer")):
+            with self.subTest(name):
+                before = await self.pool.fetchval("SELECT coalesce(max(id), 0) FROM typed")
+                buffer = {}
+                await self.create("typed", rows, mode=mode, buffer=buffer)
+                if mode == "buffer": await func_postgres_buffer_flush(client_postgres=self.pool, cache_postgres_schema=self.schema, buffer_postgres=buffer)
+                async with self.pool.acquire() as conn:
+                    await conn.execute("SET TIME ZONE 'UTC'")
+                    stored = await conn.fetch(read, list(range(before + 1, before + 3)))
+                self.assertEqual(tuple(stored[0]), expected)
+                if len(rows) == 2: self.assertEqual(tuple(stored[1]), (None,) * 11)    # a null array stays NULL, not {}
+        with self.assertRaisesRegex(Exception, "object keys mismatch"):    # a missing key would write NULL over the default
+            await self.create("typed", [{"t": "a", "arr": [1]}, {"arr": [2]}])
+        buffer = {}    # a trusted row (an API log) flushed alone: its dict goes to jsonb as an object
+        await func_postgres_create(client_postgres=self.pool, client_postgres_conn=None, client_password_hasher=None, cache_postgres_schema=self.schema, buffer_postgres=buffer, column_regex={}, buffer_limit=10, mode="buffer", table="typed", obj_list=[{"jb": {"trusted": [1]}, "t": "log"}], is_trusted=True)
+        await func_postgres_buffer_flush(client_postgres=self.pool, cache_postgres_schema=self.schema, buffer_postgres=buffer)
+        self.assertEqual(await self.pool.fetchval("SELECT jb::text FROM typed WHERE t = 'log'"), '{"trusted": [1]}')
 
     async def verify_otp(self, code, email="a@example.test"):
         try:
-            return await func_otp_verify(client_postgres=self.pool, otp=code, email=email, mobile=None, config_otp_expiry_sec=600, config_otp_max_attempt=5)
+            return await func_otp_verify(client_postgres=self.pool, otp=code, email=email, mobile=None, config_otp_expire_sec=600, config_otp_attempt_max=5)
         except Exception as error:
             return getattr(error, "status_code", 400), str(error)
 
     async def test_cleanup_age_boundary_and_table_isolation(self):
         from datetime import datetime
         from datetime import timedelta
-        from function.background import func_table_retention_cleanup
+        from function.postgres_crud import func_postgres_retention_delete
         cutoff = datetime.now(UTC) - timedelta(days=1)
         async with self.pool.acquire() as conn:
             for created_at in (cutoff - timedelta(seconds=1), cutoff, cutoff + timedelta(seconds=1)):
                 await conn.execute("INSERT INTO otp (otp, created_at) VALUES (123456, $1)", created_at)
                 await conn.execute("INSERT INTO log_api (created_at) VALUES ($1)", created_at)
-            self.assertEqual(await func_table_retention_cleanup(conn=conn, table="otp", cutoff=cutoff, timeout_sec=5), 1)
+            self.assertEqual(await func_postgres_retention_delete(conn=conn, table="otp", cutoff=cutoff, timeout_sec=5), 1)
             self.assertEqual(await conn.fetchval("SELECT count(*) FROM log_api"), 3)
-            self.assertEqual(await func_table_retention_cleanup(conn=conn, table="log_api", cutoff=cutoff, timeout_sec=5), 1)
+            self.assertEqual(await func_postgres_retention_delete(conn=conn, table="log_api", cutoff=cutoff, timeout_sec=5), 1)
             self.assertEqual(await conn.fetchval("SELECT count(*) FROM otp"), 2)
             self.assertEqual(await conn.fetchval("SELECT count(*) FROM log_api"), 2)
 
     async def test_script_run_locks_records_and_fails_with_a_sentence(self):
         from function.schedule import func_schedule_check
         from function.schedule import func_schedule_parse
-        from function.schedule import func_script_run
+        from function.script import func_script_run
         await self.pool.execute("INSERT INTO script_run (script, started_by, status) VALUES ('job', 'manual', 1)")    # a run that died
         async with func_script_run(postgres_url=self.url, script="job"):
             with self.assertRaises(SystemExit) as second: await func_script_run(postgres_url=self.url, script="job").__aenter__()
@@ -333,7 +389,3 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         for changes in ({"password": "wrong"}, {"value": "nobody"}, {"role": 6}):
             with self.subTest(changes=changes), self.assertRaisesRegex(Exception, "^invalid credentials$"):
                 await login(**changes)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -31,5 +31,3 @@ class EnvFileTests(unittest.TestCase):
 
     def test_a_missing_file_stops(self):
         with self.assertRaisesRegex(ValueError, "ATOM_ENV_FILE tmp/missing.env not found"): self.load("tmp/missing.env")
-
-if __name__ == "__main__": unittest.main()

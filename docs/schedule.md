@@ -1,6 +1,6 @@
 # Scheduled scripts
 
-Atom runs a script by itself on a schedule: one setting per script, and one line in the script. The script stays a normal script, run by hand with its usual command.
+Atom runs a script on a schedule: one setting per script and one `async with` in it. The script still runs by hand with its usual command. Off for every script by default.
 
 ## Turn one on
 
@@ -21,7 +21,7 @@ config_schedule_script_nightly_import = "daily 02:00"
 | `weekly DAY HH:MM` | those weekdays, e.g. `weekly sun 02:00`, `weekly mon,thu 02:00` |
 | `monthly D HH:MM` | that day of each month (1–28, which every month has) |
 
-Times are in `config_schedule_timezone` (default `UTC`; any zone name, such as `Asia/Kolkata`). The words are simpler than cron on purpose: cron cannot say "every 3 days" and needs a parser. An unknown value, time zone or script name, a script in both folders, or a script whose first line is not `# type: job` (below), stops startup with the setting's name.
+Times are in `config_schedule_timezone` (default `UTC`; any zone name, such as `Asia/Kolkata`). An unknown value, time zone or script name, a script in both folders, or a script whose first line is not `# type: job` (below), stops startup with the setting's name.
 
 Atom's own:
 
@@ -52,23 +52,23 @@ async def import_run(*, postgres_url) -> None:
 ```
 
 `func_script_run` does the rest, for a scheduled run and a run by hand alike:
-- **One at a time:** it takes the script's Postgres lock; another run of it, on any machine using that database, prints `already running` and exits with code 75. Postgres releases the lock when the process ends, even if it crashes.
-- **A record:** one row in `script_run`: `started_by` (`schedule` when Atom started it, `manual` otherwise), `host`, `status` (1 Running, 2 Done, 3 Failed), `step` (the latest printed `step: ...` line), `message`, `peak_memory_mb`, start and end times.
-- **Done or Failed:** Done keeps the last line the script printed as its message; Failed keeps the error's first line (`Can't reach the source`), the exit code, or `stopped by hand`. Raise errors with a sentence a user can act on.
-- **A run that died** (killed, machine asleep, deploy) is marked Failed `stopped before finishing` by the next run or check.
+- One at a time: it takes the script's Postgres lock; another run of it, on any machine using that database, prints `already running` and exits with code 75. Postgres releases the lock when the process ends, even if it crashes.
+- A record: one row in `script_run`: `started_by` (`schedule` when Atom started it, `manual` otherwise), `host`, `status` (1 Running, 2 Done, 3 Failed), `step` (the latest printed `step: ...` line), `message`, `peak_memory_mb`, start and end times.
+- Done or Failed: Done keeps the last line the script printed as its message; Failed keeps the error's first line (`Can't reach the source`), the exit code, or `stopped by hand`. Raise errors with a sentence a user can act on.
+- A run that died (killed, machine asleep, deploy) is marked Failed `stopped before finishing` by the next run or check.
 
 The lock covers only what is inside the block. Scripts whose runs may overlap harmlessly still use it, to be recorded.
 
 ## How a run starts
 
-- **Startup:** when no `config_schedule_*` is on, nothing starts. Otherwise one loop starts with the app (not in read-only mode, only with a master database) and stops at shutdown; there is no `func_extend` to write.
-- **Every 10 minutes** (first a minute after startup), for each scheduled script, a run starts when all hold:
+- Startup: when no `config_schedule_*` is on, nothing starts. Otherwise one loop starts with the app (not in read-only mode, only with a master database) and stops at shutdown; there is no `func_extend` to write.
+- Every 10 minutes (first a minute after startup), for each scheduled script, a run starts when all hold:
   - its slot is open (the latest scheduled time has passed) and within the slot's first 4 hours, or its whole length when shorter, so a server back at 11:00 does not start a 02:00 job in office hours;
   - no run of it holds the lock;
   - no run finished Done in this slot (a run by hand counts);
   - fewer than 2 runs failed in this slot (also counting runs by hand).
-- **Start:** `python -m script.<name>` (or `script_extend.<name>`) as a separate process with no terminal, so a crash cannot take the app down; its output goes to `tmp/<name>/schedule.log` (replaced each run). A run still going after 4 hours is stopped and marked Failed. A run that exits without writing its row (it does not use `func_script_run`, or failed on import) gets a Failed row with its exit code and the log's last line.
-- **Several app workers or servers:** each runs the loop; the lock lets one run start, the others exit with code 75 and record nothing.
+- Start: `python -m script.<name>` (or `script_extend.<name>`) as a separate process with no terminal, so a crash cannot take the app down; its output goes to `tmp/<name>/schedule.log` (replaced each run). A run still going after 4 hours is stopped and marked Failed. A run that exits without writing its row (it does not use `func_script_run`, or failed on import) gets a Failed row with its exit code and the log's last line.
+- Several app workers or servers: each runs the loop; the lock lets one run start, the others exit with code 75 and record nothing.
 
 ## Jobs, not workers
 
@@ -81,7 +81,3 @@ Read `script_run` in the project's own route, e.g. the latest row of a script pl
 ## Sizing
 
 The script runs on the app's machine and shares its CPU and memory. Run it once by hand and read `peak_memory_mb` before scheduling it on a shared server; a job needing more than the server can spare belongs on its own worker machine (run it there by hand or with the system's scheduler, the lock and record stay the same).
-
----
-
-📚 [Back to README](../README.md)

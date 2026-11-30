@@ -1,6 +1,6 @@
 # Two-factor authentication (TOTP)
 
-A second step after the password: a 6-digit code from an authenticator app on the user's phone, changing every 30 seconds, so a leaked password alone no longer logs in. **Optional for each user and off by default:** a user who never turns it on logs in exactly as before. Backend only: Atom's pages do not show the code step yet, so a user who turns 2FA on finishes login through the API until a page adds it.
+A second step after the password: a 6-digit code from an authenticator app on the user's phone, changing every 30 seconds, so a leaked password alone no longer logs in. Optional for each user and off by default: a user who never turns it on logs in exactly as before. Backend only: Atom's pages do not show the code step yet, so a user who turns 2FA on finishes login through the API until a page adds it.
 
 | Term | Meaning in Atom |
 | :--- | :--- |
@@ -11,7 +11,7 @@ A second step after the password: a 6-digit code from an authenticator app on th
 | Recovery codes | 10 one-time codes (`XXXXX-XXXXX`) shown once when 2FA is turned on, for a lost phone; kept as HMAC hashes and removed when used |
 
 ## Turn it on for the app
-Set `config_totp_encryption_key` in `.env` (32 characters or more, e.g. `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`). Until then the 2FA routes answer "2FA not configured" and nothing else changes. Keep the key: changing it makes every stored secret unreadable, and those users need an admin reset. `config_totp_issuer` names the app in the authenticator (default: the master database name).
+Set `config_totp_encryption_key` in `.env` (32 characters or more, e.g. `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`). Until then the 2FA routes answer 400 "2FA not configured" and nothing else changes; `/auth/login-totp` answers 500 when a user has 2FA on but the key is missing. Keep the key: changing it makes every stored secret unreadable, and those users need an admin reset. `config_totp_issuer` names the app in the authenticator (default: the master database name).
 
 ## What a page reads
 | Need | Where |
@@ -50,3 +50,4 @@ const tokens = r.mfa_required ? (await post("/auth/login-totp", {mfa_token: r.mf
 - A code is accepted for the current step and one either side (clock drift) and only for a step after the last one used, saved in one `UPDATE`, so the same code never works twice, even on two workers at once.
 - `/auth/login-totp` is limited to 5 tries a minute; an `mfa_token` expires in 5 minutes. Signup, `/my/token-refresh` and API keys are unchanged (they come after a full login).
 - The password is checked first and fails as before; the code is asked only after it.
+- Turning 2FA off clears `totp_secret`, `totp_last_step` and `totp_recovery` with it, whatever `config_is_totp_clear` says.

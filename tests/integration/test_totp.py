@@ -1,35 +1,25 @@
 """2FA end to end: off by default, setup, enable, login in two steps, one use per code, recovery codes, admin reset, disable.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database.
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database.
 """
 import base64
 import time
-import unittest
 
 from function import func_totp_code
+from tests.integration.support import AppTestCase
 from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
 
 @requires_postgres
-class TotpTests(unittest.TestCase):
+class TotpTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url, "config_totp_encryption_key": "totp-test-encryption-key-of-32-chars-or-more"})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
-        for path in ("/auth/login-username-password", "/auth/login-totp", "/my/totp-setup", "/my/totp-enable", "/my/totp-disable"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
-        cls.admin = {"Authorization": "Bearer " + app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})}
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
+        cls.db_name, cls.url = cls.database_create()
+        cls.app_boot(env={"config_totp_encryption_key": "totp-test-encryption-key-of-32-chars-or-more"})
+        for path in ("/auth/signup-username-password", "/auth/login-username-password", "/auth/login-totp", "/my/totp-setup", "/my/totp-enable", "/my/totp-disable"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
+        cls.admin = cls.bearer_login()
 
     def message(self, response, status=200):
         self.assertEqual(response.status_code, status, response.text)
@@ -117,6 +107,18 @@ class TotpTests(unittest.TestCase):
         try: self.assertIn("2FA not configured", self.message(self.client.post("/my/totp-setup", headers=headers), 400))
         finally: self.app.state.config_totp_encryption_key = key
 
+    def test_a_key_gone_missing_after_users_turned_2fa_on_is_a_server_error(self):
+        headers, _ = self.user("keylost")
+        self.enable(headers)
+        mfa_token = self.login("keylost")["mfa_token"]
+        key, self.app.state.config_totp_encryption_key = self.app.state.config_totp_encryption_key, None
+        try: self.assertIn("2FA not configured", self.message(self.client.post("/auth/login-totp", json={"mfa_token": mfa_token, "code": "000000"}), 500))
+        finally: self.app.state.config_totp_encryption_key = key
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_disable_clears_the_secret_even_without_the_clear_trigger(self):
+        headers, user_id = self.user("notrigger")
+        _, recovery = self.enable(headers)
+        fetch(self.url, "ALTER TABLE users DISABLE TRIGGER users_totp_clear")    # config_is_totp_clear off
+        try: self.assertEqual(self.message(self.client.post("/my/totp-disable", json={"code": recovery[0]}, headers=headers)), "2FA off")
+        finally: fetch(self.url, "ALTER TABLE users ENABLE TRIGGER users_totp_clear")
+        self.assertEqual(fetch(self.url, "SELECT totp_secret, totp_last_step, totp_recovery FROM users WHERE id = $1", user_id), [dict.fromkeys(("totp_secret", "totp_last_step", "totp_recovery"))])

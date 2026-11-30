@@ -6,6 +6,7 @@ import io
 import json
 import re
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -18,6 +19,42 @@ import sync
 
 
 class SyncTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """Builds the upstream and developer repositories once; each test gets its own copy (git is slow to spawn)."""
+        cls.template = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.template.cleanup)
+        base = Path(cls.template.name).resolve()
+        upstream, root = base / "upstream", base / "developer"
+        upstream.mkdir()
+        cls.git(upstream, "init", "-b", "main")
+        for name in sync.FILES_TO_SYNC:
+            if name in sync.SYNC_FOLDERS:
+                continue
+            cls.write(upstream, name, "# upstream\n")
+        cls.write(upstream, "function/__init__.py", "# loader\n")
+        cls.write(upstream, "function/auth.py", "def func_auth(): return 'upstream'\n")
+        cls.write(upstream, "router/index.py", "# upstream router\n")
+        cls.write(upstream, "docs/extend.md", "upstream docs\n")
+        cls.write(upstream, "tests/test_example.py", "# upstream test\n")
+        cls.write(upstream, "script/worker.py", "# upstream worker\n")
+        cls.write(upstream, "static/api.html", "upstream api page\n")
+        cls.write(upstream, "files/README.md", "upstream files\n")
+        cls.write(upstream, "config.py", "config_postgres_schema_master = {}\nconfig_api = {}\n")
+        cls.write(upstream, "requirements.txt", "fastapi==1.0\norjson==3.0\n")
+        cls.commit(upstream)
+        cls.git(base, "clone", str(upstream), str(root))
+        cls.write(root, "function_extend/custom_tracked.py", "def func_custom(): return 7\n")
+        cls.write(root, "router_extend/custom_tracked.py", "# developer router\n")
+        cls.commit(root)
+        cls.write(root, "function_extend/custom_untracked.py", "def func_other(): return 8\n")
+        cls.write(root, "router_extend/custom_untracked.py", "# untracked developer router\n")
+        cls.write(root, "function/auth.py", "def func_auth(): return 'local edit'\n")
+        cls.write(root, "router/index.py", "# local edit\n")
+        cls.write(root, "requirements.txt", "fastapi==0.9\nmy-package==2.0\n")
+        cls.write(root, "config_extend.py", "config_api: dict = {'custom': True}\n")
+        cls.write(root, ".env", "CUSTOM=preserve\n")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -25,35 +62,11 @@ class SyncTests(unittest.TestCase):
         no_network.start(); self.addCleanup(no_network.stop)
         self.base = Path(self.temp.name).resolve()
         self.upstream = self.base / "upstream"
-        self.upstream.mkdir()
-        self.git(self.upstream, "init", "-b", "main")
-        for name in sync.FILES_TO_SYNC:
-            if name in sync.SYNC_FOLDERS:
-                continue
-            self.write(self.upstream, name, "# upstream\n")
-        self.write(self.upstream, "function/__init__.py", "# loader\n")
-        self.write(self.upstream, "function/auth.py", "def func_auth(): return 'upstream'\n")
-        self.write(self.upstream, "router/index.py", "# upstream router\n")
-        self.write(self.upstream, "docs/extend.md", "upstream docs\n")
-        self.write(self.upstream, "tests/test_example.py", "# upstream test\n")
-        self.write(self.upstream, "script/worker.py", "# upstream worker\n")
-        self.write(self.upstream, "static/api.html", "upstream api page\n")
-        self.write(self.upstream, "files/README.md", "upstream files\n")
-        self.write(self.upstream, "config.py", "config_postgres_schema_master = {}\nconfig_api = {}\n")
-        self.write(self.upstream, "requirements.txt", "fastapi==1.0\norjson==3.0\n")
-        self.commit(self.upstream)
         self.root = self.base / "developer"
-        self.git(self.base, "clone", str(self.upstream), str(self.root))
-        self.write(self.root, "function_extend/custom_tracked.py", "def func_custom(): return 7\n")
-        self.write(self.root, "router_extend/custom_tracked.py", "# developer router\n")
-        self.commit(self.root)
-        self.write(self.root, "function_extend/custom_untracked.py", "def func_other(): return 8\n")
-        self.write(self.root, "router_extend/custom_untracked.py", "# untracked developer router\n")
-        self.write(self.root, "function/auth.py", "def func_auth(): return 'local edit'\n")
-        self.write(self.root, "router/index.py", "# local edit\n")
-        self.write(self.root, "requirements.txt", "fastapi==0.9\nmy-package==2.0\n")
-        self.write(self.root, "config_extend.py", "config_api: dict = {'custom': True}\n")
-        self.write(self.root, ".env", "CUSTOM=preserve\n")
+        template = Path(self.template.name).resolve()
+        shutil.copytree(template, self.base, symlinks=True, dirs_exist_ok=True)
+        config = self.root / ".git" / "config"
+        config.write_text(config.read_text().replace(str(template / "upstream"), str(self.upstream)))    # the copy's origin is its own upstream
         self.output = io.StringIO()
         self.addCleanup(self.output.close)
         self.stdout = redirect_stdout(self.output)
@@ -63,17 +76,20 @@ class SyncTests(unittest.TestCase):
         self.addCleanup(self.stdout.__exit__, None, None, None)
         self.addCleanup(self.stderr.__exit__, None, None, None)
 
-    def git(self, root, *args):
+    @staticmethod
+    def git(root, *args):
         return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True).stdout
 
-    def write(self, root, name, text):
+    @staticmethod
+    def write(root, name, text):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
-    def commit(self, root):
-        self.git(root, "add", "-A")
-        self.git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture")
+    @classmethod
+    def commit(cls, root):
+        cls.git(root, "add", "-A")
+        cls.git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture")
 
     def run_sync(self):
         return sync.sync(root=self.root, repo_url=str(self.upstream))
@@ -301,6 +317,14 @@ class SyncTests(unittest.TestCase):
                 state = json.loads((self.root / sync.STATE_PATH).read_text())
                 self.assertNotIn("extra/notes.html", state["files"])
 
+    def test_blobs_are_read_in_one_batch_byte_exact(self):
+        self.write(self.upstream, "bytes.bin", "a\nb\n\n")
+        self.commit(self.upstream)
+        oids = {line.split()[2]: line.split()[3] for line in self.git(self.upstream, "ls-tree", "HEAD", "bytes.bin", "config.py").decode().splitlines()}
+        blobs = sync.git_blobs(oids=list(oids), root=self.upstream)
+        self.assertEqual({oids[oid]: content for oid, content in blobs.items()}, {"bytes.bin": b"a\nb\n\n", "config.py": b"config_postgres_schema_master = {}\nconfig_api = {}\n"})
+        with self.assertRaisesRegex(ValueError, "Unsupported upstream object"): sync.git_blobs(oids=["0" * 40], root=self.upstream)
+
     def test_a_renamed_root_file_moves_to_its_new_name(self):
         self.git(self.root, "mv", "README.md", "readme.md")    # a project from before the rename
         self.commit(self.root)
@@ -310,6 +334,11 @@ class SyncTests(unittest.TestCase):
         self.assertIn("R  readme.md -> README.md", self.git(self.root, "status", "--porcelain").decode(), "git mv: Git records the rename, new case included")
         sync.rename_retired_files(root=self.root)    # nothing left to move: no change
         self.assertEqual(os.listdir(self.root).count("README.md"), 1)
+
+    def test_extend_readmes_name_sections_that_exist(self):
+        for name, text in sync.EXTEND_README.items():
+            for doc, section in re.findall(r"(docs/[\w-]+\.md) \(([^)]+)\)", text):
+                with self.subTest(folder=name, section=section): self.assertIn(f"\n## {section}\n", (Path(sync.__file__).parent / doc).read_text())
 
     def test_missing_extend_paths_are_created_and_existing_ones_kept(self):
         self.run_sync()
@@ -660,7 +689,3 @@ class SyncTests(unittest.TestCase):
         revision = self.git(self.root, "rev-parse", "HEAD").decode().strip()
         with self.assertRaisesRegex(ValueError, "parent updater's lock"):
             sync.apply_bootstrapped_revision(root=self.root, revision=revision)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,87 +1,57 @@
-# 🛡️ Security Model & Production Hardening
+# Security
 
-Atom enforces a layered, defense-in-depth security model across network boundaries, identity verification, authorization policies, database access, and data sanitization.
+What Atom protects by default, and what a deployment must still do. Each line links to the doc that owns the detail.
 
-See the [SQL, storage, and credential audit](audit.md) for verified
-findings, fixes, test coverage, and remaining deployment checks.
+## Responses
 
----
+- Every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-XSS-Protection: 0`; `Strict-Transport-Security: max-age=31536000` when `config_is_prod`.
+- Pages (`/`, `/page/<name>`) also get `config_page_csp` (own scripts, styles and connections, no framing), sent as `Content-Security-Policy-Report-Only` while `config_is_page_csp_report_only` is true (default); set it false to enforce.
+- CORS sends no credentials unless `config_is_cors_allow_credentials` (default false); Atom's tokens travel in the `Authorization` header.
+- Errors: a plain `Exception` or `ValueError` (messages written for callers) is 400 with its text; an exception with a `status_code` keeps it; any other type is 500 `internal server error`, a timeout or lost connection 503, and the real message goes only to the server log and `log_api.error`. Credentials are scrubbed from logged query params and messages.
 
-## 1. Baseline Security Headers
+## Identity
 
-Atom attaches standard baseline security headers to every HTTP response before returning:
-- `X-Content-Type-Options: nosniff`: Prevents MIME-sniffing attacks.
-- `X-Frame-Options: DENY`: Mitigates clickjacking attacks.
-- `Referrer-Policy: strict-origin-when-cross-origin`: Protects referrer leakage.
-- `X-XSS-Protection: 0`: Disables legacy flawed browser XSS filters in favor of modern CSP.
+- HS256 JWTs signed with `config_token_secret_key`; in production startup refuses a key under 32 bytes. Claims are `id`, `type`, `iat` and `config_users_token_column` only ([auth.md](auth.md#tokens)).
+- Users, tokens, API keys and permissions live in `master` only ([database.md](database.md#master-holds-auth-other-databases-hold-data)).
+- Passwords: Argon2id (argon2-cffi defaults), never stored or logged in clear; `password` is blocked on every read, `column=*` included.
+- Login timing: an unknown user is checked against a dummy hash of the same cost, and `/auth/login-password` compares in constant time, so response time reveals no account. A wrong role or missing role is reported only after the right password.
+- A password change (any path: route, script, SQL) sets `users.password_changed_at`; a refresh token issued before it gets 401.
+- Optional per user: TOTP 2FA with AES-GCM-encrypted secrets and one-use codes ([auth-totp.md](auth-totp.md)); OIDC ID tokens checked for signature (asymmetric only), `aud`, `iss`, tenant, `exp` and `nonce` ([auth-oidc.md](auth-oidc.md)); API keys stored as sha256 only ([auth-api-key.md](auth-api-key.md)).
 
----
+## Data access
 
-## 2. Identity & Token Security
+- SQL values are always bound parameters (`$1`); identifiers pass a full-match check.
+- Tables are closed unless listed in the tier's `control.tier` list of the request's database; a database without a schema is closed to every table route ([config.md](config.md#control)).
+- `read_blocked` columns are kept out of projections, filters, groupby and distinct (`users.password`, `totp_secret`, `totp_recovery`, `api_key.key_hash`, `webhook.secret` for every tier); relation joins refuse them as keys.
+- `write_blocked` columns and the audit columns (`created_*`, `updated_*`, `deleted_*`) are refused on create and update (400), admin routes and CSV import included; imports stamp the admin as `created_by_id` / `updated_by_id`.
+- `users` is written only through the user routes ([auth.md](auth.md#managing-users)); nobody changes their own `role`, `permissions` or `deactivated_at`.
+- Routes with `user_check_permission` admit only users holding the route id, admins included ([auth-permission.md](auth-permission.md)). Admin routes that write or grant check permission and deactivation against the database on each call (`realtime`) and are rate limited.
+- `func_postgres_create(..., is_trusted=True)` skips checks for rows Atom builds itself; never with request data (a test fails on it in `router/` or `router_extend/`).
+- Logs: `log_api`, `log_users_password`, `log_users_delete`, `script_run` and `otp` are in no `/public` or `/my` write list; `log_api` and `log_users_password` refuse `UPDATE`, `log_users_password` and `log_users_delete` refuse `DELETE`, and `TRUNCATE` is refused unless a database's `control.global` sets `"is_truncate_disabled": False`. The app's login owns the tables and could drop those triggers; for logs nobody can change, give the app a login that does not own them.
+- The root user (`id` 1) cannot be deleted (trigger `trigger_protect_root_users`).
 
-- **Stateless HS256 JWTs**: Signed using `config_token_secret_key`. No session state is held server-side. In production startup refuses a key shorter than 32 bytes, since a short key can be brute-forced from any issued token and then used to forge admin tokens.
-- **Auth in `master` Only**: users, logins, tokens, API keys and permissions live in the `master` database; another database's `users` table is a plain table that logs nobody in ([database.md](database.md#master-holds-auth-other-databases-hold-data)).
-- **Minimal Token Claims**: Encodes only non-sensitive routing fields (`id`, `role`, `username`, `id_ext`, `deactivated_at`, `deleted_at`, `permissions`): `id` and the `users` columns in `config_users_token_column`.
-- **Argon2 Password Hashing**: Passwords are never stored or logged in plaintext; hashed via Argon2id (`m=65536, t=3, p=4`).
-- **Constant-Time Verification**: Endpoint checks (such as `/auth/login-password`) use `hmac.compare_digest` to thwart timing attacks.
+## Abuse limits
 
----
+- `rate_limit` per route, keyed by user id or client IP. `inmemory` counts per process: with several workers or instances use `"mode": "redis"` ([redis.md](redis.md)). Public export, groupby and distinct are limited by default.
+- Client IP: from a private (proxy) address, the last `X-Forwarded-For` entry; from a public address, the connection IP, so a forged header changes nothing.
+- OTP send routes take only the recipient; the sender and text come from settings, and one email or mobile gets at most `config_otp_send_per_hour_max` codes an hour ([messaging.md](messaging.md#otp)).
+- `?is_background` and `?is_disable_cache` work only on routes that opt in (400 elsewhere); at most `config_background_task_max` background tasks per worker (503).
+- User blob routes reach only the containers in `config_blob_container_allowed` (default none: 403), and only keys under the user's `user_<id>/` prefix; uploads are size-checked before any is sent ([storage.md](storage.md)).
+- Webhooks go only to public HTTPS addresses, checked at creation and before each delivery, connecting to the checked address; incoming calls can require an HMAC signature and timestamp ([webhook.md](webhook.md#incoming)).
+- WebSocket entries in `config_api` take only `id` and `is_active`; `/my/message-socket` is off by default and, when on, takes the token as its first message ([messaging.md](messaging.md)).
 
-## 3. Data Access & Column Protections
+## SQL tools
 
-- **Parameterized SQL Queries**: All queries pass through `func_postgres_where_build` and `asyncpg` positional parameters (`$1`, `$2`). Raw user strings are never concatenated into SQL.
-- **Tables Closed Unless Listed**: `func_object_access`, the one gate of Atom's table routes, refuses a table (and every table a read joins) not in the tier's list in `control.tier` of the request's database (`control.tier.<tier>.<action>`; 403 naming what to add); `/admin/*` needs both the route's id and the table in `tier.admin.<action>` (`["*"]`, allowed only there, opens every table; Atom's master default). No fallback to master: a database without its own schema is closed to every table route ([config.md](config.md#control)).
-- **Sensitive Column Exfiltration Shield**: Projections, filters, distinct queries, and group-by aggregations strictly block the columns whose `read_blocked` lists the route's group (`users.password`, `totp_secret`, `totp_recovery`, `api_key.key_hash` and `webhook.secret` for every group).
-- **Per-User Permissions**: a route with `user_check_permission` admits only users whose `users.permissions` holds its `id`, admins included; only `/admin/user-update` grants them, and only labelled ids ([auth-permission.md](auth-permission.md)).
-- **Server-Managed Column Protections**: create and update refuse a column whose `write_blocked` lists the route's group (`users.role`, `verified_at` for `/my`; `is_protected`, `last_active_at` for every group) and every audit column (400).
-- **User Writes Have Their Own APIs**: generic object APIs refuse `table=users`; `/my/user-*` and `/admin/user-*` update one user at a time, with `config_users_update_alone_column` columns (`password`, `email`, `mobile`, `username`) sent alone and email or mobile verified by OTP.
-- **Trusted Writes Are Internal Only**: `func_postgres_create(..., is_trusted=True)` skips column, regex and type checks for rows Atom builds itself (the API log). Never pass it for request data; a test fails if any `router/` or `router_extend/` file uses it.
-- **Database Trigger Protections**: with `config_is_root_user` on, the superadmin user (`id: 1`) is guarded by a PostgreSQL trigger (`trigger_protect_root_users`) preventing deletion.
-- **Logs Nobody Edits**: tables only Atom writes (`log_api`, `log_users_password`, `log_users_delete`, `script_run`, `otp`) are in no `/public` or `/my` write list, so those routes refuse them (403); `log_api` and `log_users_password` are append-only in the database (`control.row.update_disabled`: a trigger refuses every `UPDATE`), and `log_users_password` and `log_users_delete` refuse every `DELETE` (`row.delete_disabled`), raw SQL and `/admin` routes included. `TRUNCATE` is refused in every database unless its `control.global` sets `"is_truncate_disabled": False`. The app's database login owns the tables and can drop a trigger, so the SQL runner can still undo this; for logs that even a database owner can't change, give the app a login that doesn't own them.
+- `/admin/postgres-query-runner-write` ships inactive and is never re-enabled (AGENTS.md); it would run one `INSERT`, `UPDATE` (with `WHERE`) or `DELETE` (with `WHERE`), nothing else.
+- Read runners use read-only transactions, statement timeouts and bounded results; ClickHouse reads run with `readonly=1` and a 30 s limit; MSSQL reads refuse batches and admin commands. Keyword checks are not an authorization boundary: give read connections a database login with read grants only.
+- PgWeb is off unless `config_is_pgweb_enabled`; it answers only a localhost connection with a localhost `Host` header and no proxy headers ([admin.md](admin.md)).
 
-- **Two-Factor Login (optional per user)**: a user with TOTP on needs a 6-digit code from their authenticator app after the password; the password step returns only a 5-minute `mfa_token` that opens no route. Secrets are AES-GCM encrypted with `config_totp_encryption_key` (a database copy alone reveals none), each code works once, `/auth/login-totp` allows 5 tries a minute ([auth-totp.md](auth-totp.md)).
-- **Single Sign-On Tokens Are Checked in Full**: `/auth/login-oidc` accepts only an ID token signed with the provider's published key (asymmetric algorithms only), for this app's `client_id`, from the configured issuer (and tenant), not expired, and with the page's `nonce` when sent; an untrusted email never links to an existing user ([auth-oidc.md](auth-oidc.md)).
-- **Webhooks Reach Only Public HTTPS**: a webhook URL must be `https` and resolve to a public address, checked when it is created and again before every delivery, so no one can point Atom at `localhost`, a private network or a cloud metadata address (SSRF); redirects are not followed. Its signing `secret` is `read_blocked` for every group, shown once at creation ([webhook.md](webhook.md)).
-- **Incoming Webhooks Are Signed**: a public route another service calls takes `webhook_verify`, so the middleware checks the HMAC of the raw body (constant-time) and the timestamp (at most 300 s off) before the route runs; a forged or replayed call is 401 ([webhook.md](webhook.md#incoming)).
+## Production checklist
 
-- **Limits Even Admins Have**:
-  - Every `/admin/*` route that writes or grants access (object create, update, delete; user create, update, delete; imports; the SQL write runners; blob operations; slow-query reset) checks the role, deactivation and any permission against the database on each call (`realtime`), so a demoted, deactivated or revoked admin stops at once, whatever the token says; and it is rate limited.
-  - Audit columns (`created_*`, `updated_*`, `deleted_*`) are set only by Atom or the database: every create and update refuses them (admin, `/my`, `/public`, CSV import, the user APIs; 400), and imported rows get the importing admin as `created_by_id` (created) or `updated_by_id` (updated). A column `write_blocked` for `admin` is refused on the admin routes too, so only Atom, a project function or raw SQL sets it.
-  - `/admin/postgres-query-runner-write` takes one `INSERT`, `UPDATE` or `DELETE`; `UPDATE` and `DELETE` need a `WHERE`; no `DROP`, `TRUNCATE`, `ALTER`, `CREATE`, `GRANT`, `DO` or other commands (the schema comes from `config_postgres_schema_master`; PgWeb, with its own database login, stays the full SQL tool).
-  - No user changes their own `role`, `permissions` or `deactivated_at` through the user routes: another admin must.
-
----
-
-## 4. Abuse Mitigation & Rate Limiting
-
-- **Distributed Rate Limiting**: Per-route `rate_limit` policies enforced via Redis or memory counters. `inmemory` limits are per process: if you run more than one instance or worker, switch `rate_limit` to `"mode": "redis"` and set `config_redis_url_ratelimiter`, so all instances share one counter.
-- **Key Partitioning**: Rate limit windows are keyed by `user_id` for authenticated sessions and by client IP for anonymous callers.
-- **Client IP Behind a Proxy**: `func_middleware_client_ip` resolves the caller's IP for rate limits and `log_api.ip_address`. When the connection comes from a private address (a proxy such as Azure App Service's front end), it uses the last `X-Forwarded-For` entry with any port removed; the last entry is the one the proxy added, so client-supplied entries are ignored. Direct connections from public addresses always use the connection IP, so a forged header cannot bypass limits. `/pgweb` checks the raw connection address and also refuses any request carrying proxy headers; it is off unless `config_is_pgweb_enabled` is true (see [admin.md](admin.md#b-pgweb-pagepgweb)).
-- **WebSocket Guard**: WebSocket entries in `config_api` accept only `id` and `is_active`; startup fails on any other key, because HTTP policies (`auth`, `user_check_*`, `rate_limit`, `cache`) never run for WebSockets. `/my/message-socket` is off by default (it closes on connect with 1008 `endpoint disabled`); when turned on it requires an access token as the first message (never in the URL), takes the sender from the token, and enforces size, rate, and per-user connection limits (defaults of `func_message_socket`).
-
----
-
-## 5. Production Hardening Checklist
-
-When deploying Atom to production:
-
-### 1. Mandatory Production Environment Keys (`.env`):
-```dotenv
-config_is_prod=true
-config_token_secret_key=generate-a-secure-random-64-char-string
-config_root_user_password=strong-complex-root-password
-config_login_password=strong-login-password
-# restrict open registration if applicable
-config_signup_allowed_roles=[]
-```
-
-### 2. Disable High-Risk Admin APIs:
-In production, set `"is_active": False` in `config_api` for sensitive write and runner endpoints:
-- `/admin/sync`
-- `/admin/postgres-import`
-- `/admin/mongodb-import`
-- `/admin/postgres-query-runner-write`
-- `/admin/mssql-query-runner-write`
-- `/admin/clickhouse-query-runner-write`
-- `/admin/blob-container-ops`
-- `/admin/blob-delete-url`
+- `.env`: `config_is_prod=true`, a random `config_token_secret_key` of 32+ bytes, a strong `config_root_user_password`; `config_signup_allowed_roles` only as needed; `config_login_password` only if the static password login is used.
+- Turn off (`"is_active": False` in `config_extend.py`) the admin routes the app does not use, especially imports, the SQL write runners and the blob container and delete routes.
+- Set `config_is_page_csp_report_only = False` once the pages show no CSP reports.
+- With several workers: Redis for rate limits and user checks.
+- Limit cloud credentials to the app's own buckets and containers; Atom does no malware or content-type check on files, and an Azure direct-upload SAS does not enforce Atom's size limit.
+- Sentry, when on, receives original exceptions: review its scrubbing and retention.
+- Signed URLs already issued stay valid until they expire.

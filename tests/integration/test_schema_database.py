@@ -1,11 +1,6 @@
 """A second database gets its own schema at startup (config_postgres_schema_<name>): a table without id, keyed by (device, time), created there and not on master; reads take an order, update says it needs id; tables outside the schema get no Atom triggers and no root user."""
 import json
-import unittest
-from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
+from tests.integration.support import AppTestCase
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
@@ -16,23 +11,15 @@ TELEMETRY = {"table": {"reading": {"column": [{"name": "device", "datatype": "te
 
 
 @requires_postgres
-class SchemaDatabaseIntegrationTests(unittest.TestCase):
+class SchemaDatabaseIntegrationTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.other_name, cls.other_url = create_database()
+        cls.db_name, cls.url = cls.database_create()
+        cls.other_name, cls.other_url = cls.database_create()
         fetch(cls.other_url, "CREATE TABLE vendor (id bigserial PRIMARY KEY, updated_at timestamptz)")    # tables the project manages itself, outside the schema
         fetch(cls.other_url, "CREATE TABLE users (id bigserial PRIMARY KEY, username text, password text, role smallint, deleted_at timestamptz, deactivated_at timestamptz, UNIQUE (username, role))")
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url, "config_postgres_url_telemetry": cls.other_url, "config_postgres_schema_telemetry": json.dumps(TELEMETRY)})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
-        cls.admin = {"Authorization": f"Bearer {app_login(cls.client, path='/auth/login-username-password', body={'username': 'admin', 'password': 'root-test-password'})}"}
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally:
-            drop_database(cls.db_name)
-            drop_database(cls.other_name)
+        cls.app_boot(env={"config_postgres_url_telemetry": cls.other_url, "config_postgres_schema_telemetry": json.dumps(TELEMETRY)})
+        cls.admin = cls.bearer_login()
 
     def test_the_table_is_created_on_its_own_database_with_its_key(self):
         key = fetch(self.other_url, "SELECT array_agg(a.attname::text ORDER BY array_position(i.indkey, a.attnum)) AS cols FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = 'reading'::regclass AND i.indisprimary")
@@ -54,7 +41,3 @@ class SchemaDatabaseIntegrationTests(unittest.TestCase):
         self.assertEqual(triggers, set(), "no truncate, updated_at or users triggers on tables the schema does not list")
         self.assertEqual(fetch(self.other_url, "SELECT count(*) AS n FROM users")[0]["n"], 0, "the root user only where the schema has users (master)")
         self.assertEqual(self.client.get("/admin/object-read", params={"connection": "telemetry", "table": "vendor"}, headers=self.admin).status_code, 403, "closed: not in the schema")
-
-
-if __name__ == "__main__":
-    unittest.main()

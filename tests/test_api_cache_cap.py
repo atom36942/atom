@@ -45,12 +45,12 @@ class ApiCacheCapTests(unittest.TestCase):
         self.assertLessEqual(size["total"], 2048)
 
     def test_cleanup_takes_expired_entries_off_the_kept_size(self):
-        from function.background import func_inmemory_cache_cleanup_periodic_task
+        from function.background import func_background_cache_cleanup_periodic_task
         cache, size = {}, {"total": 0}
         for path in ("/a", "/b"): asyncio.run(func_middleware_api_cache(mode="set", path=path, query_params={}, cache=CACHE, cache_api_response=cache, cache_api_response_bytes=size, response=Response(content=os.urandom(500))))
         cache["cache:api:/a?:0"]["expire_at"] = 0
         async def one_round():
-            task = asyncio.create_task(func_inmemory_cache_cleanup_periodic_task(cache_api_response=cache, cache_api_response_bytes=size, cache_ratelimiter={}, runtime_error_count={}, interval_sec=0))
+            task = asyncio.create_task(func_background_cache_cleanup_periodic_task(cache_api_response=cache, cache_api_response_bytes=size, cache_ratelimiter={}, runtime_error_count={}, interval_sec=0))
             await asyncio.sleep(0.05)
             task.cancel()
         asyncio.run(one_round())
@@ -66,7 +66,7 @@ class ApiCacheCapTests(unittest.TestCase):
     def test_a_hit_keeps_the_routes_media_type_inmemory_and_in_redis(self):
         class FakeRedis:
             def __init__(self): self.store = {}
-            async def setex(self, key, ttl, value): self.store[key] = value
+            async def set(self, key, value, ex=None): self.store[key] = value
             async def get(self, key): return self.store.get(key)
         for mode in ("inmemory", "redis"):
             cache, redis, cfg = {}, FakeRedis(), {**CACHE, "mode": mode}
@@ -78,7 +78,3 @@ class ApiCacheCapTests(unittest.TestCase):
                         hit = run(mode="get", is_gzip_accepted=is_gzip)
                         self.assertEqual((hit.headers["content-type"], hit.headers["x-cache"]), (expected, "hit"))
                         self.assertEqual(gzip.decompress(hit.body) if is_gzip else hit.body, b"a,b\n1,2\n")
-
-
-if __name__ == "__main__":
-    unittest.main()

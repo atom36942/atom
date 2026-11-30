@@ -4,35 +4,36 @@ import unittest
 from unittest.mock import AsyncMock
 from unittest.mock import patch
 
-from function import func_check_table_access
-from function import func_check_table_not_users
+from function import func_object_table_access_check
+from function import func_object_table_users_check
 from function import func_middleware_api_user_check_fill
 from function import func_user_update_check
 from function import func_user_update
 from function import func_user_delete
 from function import func_object_access
-from function import func_check_batch_limit
-from function import func_check_honeypot
-from function import func_attach_user_audit_fields
-from function import func_middleware_check_role
-from function import func_middleware_check_permission
-from function import func_middleware_check_user_status
+from function import func_object_batch_check
+from function import func_object_honeypot_check
+from function import func_request_audit_fields_add
+from function import func_middleware_role_check
+from function import func_middleware_permission_check
+from function import func_middleware_user_status_check
 
 
 class PermissionTests(unittest.IsolatedAsyncioTestCase):
     def test_a_table_is_closed_unless_its_schema_lists_the_action(self):
         state = SimpleNamespace(cache_postgres_table_rule={"master": {"product": {"public": ["read"]}, "users": {}}})
-        func_check_table_access(app_state=state, table="product", group="public", action="read")
+        func_object_table_access_check(app_state=state, table="product", group="public", action="read")
         for kwargs in ({"table": "users", "group": "public", "action": "read"}, {"table": "product", "group": "public", "action": "read", "relation": ["user,users,id,created_by_id"]}, {"table": "product", "group": "public", "action": "create"}, {"table": "orders", "group": "my", "action": "read"}):
-            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, "not allowed for table"): func_check_table_access(app_state=state, **kwargs)
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, "not allowed for table"): func_object_table_access_check(app_state=state, **kwargs)
         with self.assertRaisesRegex(Exception, "not allowed for table: product"):
-            func_check_table_access(app_state=SimpleNamespace(), table="product", group="public", action="read")    # no rules at all: closed
+            func_object_table_access_check(app_state=SimpleNamespace(), table="product", group="public", action="read")    # no rules at all: closed
 
     def test_the_gate_refuses_a_write_blocked_or_audit_column_anywhere_in_the_batch(self):
-        state = SimpleNamespace(func_check_table_access=lambda **kwargs: None, cache_postgres_table_rule={"master": {"task": {"write_blocked": {"my": ["status"], "public": [], "private": [], "admin": []}}}})
-        for row, message in (({"status": 1}, "status: not writable by my"), ({"created_by_id": 9}, "created_by_id: not writable by my .set by Atom")):
-            with self.subTest(row=row), self.assertRaisesRegex(Exception, message): func_object_access(app_state=state, table="task", group="my", action="create", obj_list=[{"title": "ok"}, row])
-        func_object_access(app_state=state, table="task", group="admin", action="update", obj_list=[{"status": 1}])
+        state = SimpleNamespace(cache_postgres_table_rule={"master": {"task": {"write_blocked": {"my": ["status"], "public": [], "private": [], "admin": []}}}})
+        with patch("function.object.func_object_table_access_check"):    # the table's access list is checked elsewhere: here only its columns
+            for row, message in (({"status": 1}, "status: not writable by my"), ({"created_by_id": 9}, "created_by_id: not writable by my .set by Atom")):
+                with self.subTest(row=row), self.assertRaisesRegex(Exception, message): func_object_access(app_state=state, table="task", group="my", action="create", obj_list=[{"title": "ok"}, row])
+            func_object_access(app_state=state, table="task", group="admin", action="update", obj_list=[{"status": 1}])
 
     def test_every_generic_object_api_checks_the_table_access(self):
         import inspect
@@ -84,14 +85,14 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(control["row"]["delete_disabled"]), ["config", "log_users_delete", "log_users_password", "users"])
 
     def test_generic_object_apis_refuse_the_users_table(self):
-        func_check_table_not_users(table="orders")
+        func_object_table_users_check(table="orders")
         with self.assertRaisesRegex(Exception, "write disabled for table: users"):
-            func_check_table_not_users(table="users")
+            func_object_table_users_check(table="users")
 
     async def update_check(self, obj, **changes):
         args = dict(client_postgres=object(), obj=obj, is_admin=False, is_otp_required=True,
                     update_alone_column=["username", "password", "email", "mobile"], write_blocked_all=["created_by_id", "deleted_at"], write_blocked_my=["role", "deactivated_at"],
-                    config_otp_expiry_sec=300, config_otp_static=None, config_otp_max_attempt=5)
+                    config_otp_expire_sec=300, config_otp_static=None, config_otp_attempt_max=5)
         return await func_user_update_check(**(args | changes))
 
     async def test_user_update_rules(self):
@@ -106,6 +107,8 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
                                       ({"password": "x", "name": "y"}, "password must be updated alone", {"is_admin": True}),
                                       ({"email": "a@x.test"}, "email update needs otp", {}),
                                       ({"mobile": "+911"}, "mobile update needs otp", {}),
+                                      ({"email": None}, "email cannot be removed", {}),
+                                      ({"mobile": None, "otp": 123456}, "mobile cannot be removed", {}),
                                       ({"id": 1, "role": 2}, "root user role cannot be updated", {"is_admin": True})]:
             with self.subTest(obj=obj, changes=changes), self.assertRaisesRegex(Exception, message):
                 await self.update_check(obj, **changes)
@@ -125,15 +128,15 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_permission_check_needs_the_route_id_in_the_token_permissions(self):
         check = {"mode": "token"}
-        await func_middleware_check_permission(user_dict={"id": 7, "role": 2, "permissions": [205]}, user_check_permission=check, api_id=205)
-        await func_middleware_check_permission(user_dict={"id": 7}, user_check_permission=None, api_id=205)    # route without the key
+        await func_middleware_permission_check(user_dict={"id": 7, "role": 2, "permissions": [205]}, user_check_permission=check, api_id=205)
+        await func_middleware_permission_check(user_dict={"id": 7}, user_check_permission=None, api_id=205)    # route without the key
         for user, status in [({"id": 1, "role": 1, "permissions": None}, 403),    # admins are not exempt
                              ({"id": 7, "role": 2, "permissions": [206]}, 403),
                              ({"id": 7, "role": 2, "permissions": []}, 403),
                              ({"id": 7, "role": 2}, 500),    # permissions not encoded in the token
                              ({}, 401)]:
             with self.subTest(user=user), self.assertRaises(Exception) as caught:
-                await func_middleware_check_permission(user_dict=user, user_check_permission=check, api_id=205)
+                await func_middleware_permission_check(user_dict=user, user_check_permission=check, api_id=205)
             self.assertEqual(caught.exception.status_code, status)
 
     def test_api_key_route_gets_the_global_checks_too(self):
@@ -167,7 +170,7 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
         connection = SimpleNamespace(transaction=Context)
         pool = SimpleNamespace(acquire=lambda: Context(connection))
         args = dict(client_postgres=pool, client_password_hasher=None, cache_postgres_schema={}, column_regex={}, updated_by_id=1, is_otp_required=False,
-                    update_alone_column=["password"], write_blocked_all=["created_by_id"], write_blocked_my=["role"], config_otp_expiry_sec=300)
+                    update_alone_column=["password"], write_blocked_all=["created_by_id"], write_blocked_my=["role"], config_otp_expire_sec=300)
         update = AsyncMock(side_effect=lambda **kwargs: [obj["id"] for obj in kwargs["obj_list"]])
         with patch("function.user.func_postgres_update", new=update):
             self.assertEqual(await func_user_update(obj_list=[{"id": 7, "name": "a"}, {"id": "8", "role": 3}, {"id": 9, "name": "c"}], **args), [7, 8, 9])
@@ -186,16 +189,16 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_role_policy_allows_authorized_and_rejects_other_roles(self):
         args = dict(user_check_role={"mode": "token", "roles": [5]}, client_postgres=None,
                     client_redis=None, cache_users_role={}, config_redis_cache_ttl_sec=60)
-        await func_middleware_check_role(user_dict={"id": 7, "role": 5}, **args)
+        await func_middleware_role_check(user_dict={"id": 7, "role": 5}, **args)
         for user, message in [({}, "authorization missing"), ({"id": 7}, "role missing"), ({"id": 7, "role": 9}, "access denied")]:
             with self.subTest(user=user), self.assertRaisesRegex(Exception, message):
-                await func_middleware_check_role(user_dict=user, **args)
+                await func_middleware_role_check(user_dict=user, **args)
 
     async def test_deactivated_and_deleted_users_are_rejected(self):
         for field in ("deactivated_at", "deleted_at"):
             args = {"user_check": {"mode": "token"}, "column": field, "cache_users": {}, "client_postgres": None,
                     "client_redis": None, "config_redis_cache_ttl_sec": 60}
-            func = func_middleware_check_user_status
+            func = func_middleware_user_status_check
             await func(user_dict={"id": 7, field: None}, **args)
             for user in ({"id": 7, field: "2026-01-01"}, {"id": 7}):
                 with self.subTest(field=field, user=user), self.assertRaisesRegex(Exception, "missing deactivated_at|missing deleted_at|account deleted|account deactivated"):
@@ -204,19 +207,19 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
     def test_audit_owner_cannot_be_spoofed_and_input_is_not_mutated(self):
         request = SimpleNamespace(state=SimpleNamespace(user={"id": 7}))
         objects = [{"name": "item", "created_by_id": 999}]
-        result = func_attach_user_audit_fields(request=request, obj_list=objects)
+        result = func_request_audit_fields_add(request=request, obj_list=objects)
         self.assertEqual(result[0]["created_by_id"], 7)
         self.assertEqual(objects[0]["created_by_id"], 999)
 
     def test_honeypot_refuses_a_filled_field_and_drops_an_empty_one(self):
         state = SimpleNamespace(config_public_create_honeypot="website")
-        self.assertEqual(func_check_honeypot(app_state=state, obj_list=[{"title": "a", "website": ""}, {"title": "b"}]), [{"title": "a"}, {"title": "b"}])
+        self.assertEqual(func_object_honeypot_check(app_state=state, obj_list=[{"title": "a", "website": ""}, {"title": "b"}]), [{"title": "a"}, {"title": "b"}])
         with self.assertRaisesRegex(Exception, "refused"):
-            func_check_honeypot(app_state=state, obj_list=[{"title": "a"}, {"title": "spam", "website": "http://x"}])
-        self.assertEqual(func_check_honeypot(app_state=SimpleNamespace(config_public_create_honeypot=None), obj_list=[{"website": "x"}]), [{"website": "x"}])
+            func_object_honeypot_check(app_state=state, obj_list=[{"title": "a"}, {"title": "spam", "website": "http://x"}])
+        self.assertEqual(func_object_honeypot_check(app_state=SimpleNamespace(config_public_create_honeypot=None), obj_list=[{"website": "x"}]), [{"website": "x"}])
 
     def test_batch_limit_boundary(self):
-        state = SimpleNamespace(config_batch_item_limit=2)
-        func_check_batch_limit(app_state=state, items=[{}, {}])
+        state = SimpleNamespace(config_batch_items_max=2)
+        func_object_batch_check(app_state=state, items=[{}, {}])
         with self.assertRaisesRegex(Exception, "maximum 2"):
-            func_check_batch_limit(app_state=state, items=[{}, {}, {}])
+            func_object_batch_check(app_state=state, items=[{}, {}, {}])

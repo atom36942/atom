@@ -1,28 +1,28 @@
 # Webhooks
 
-Two directions, both signed with HMAC-SHA256:
+Signed HTTP calls in two directions, both HMAC-SHA256:
 
 | | Who calls whom | Atom's part |
 |---|---|---|
 | [Outgoing](#outgoing) | Your app calls another system when something happens | Queue, sign, send, retry |
 | [Incoming](#incoming) | Another service (Stripe, GitHub, Razorpay, another Atom app) calls your route | Verify the signature before the route runs |
 
-# Outgoing
+## Outgoing
 
-When something happens in your app, Atom calls another system's URL with a signed POST, so that system never has to poll your API. The format follows the [Standard Webhooks](https://www.standardwebhooks.com) spec, the one Stripe-style receivers and the `standardwebhooks` libraries already verify.
+When something happens, Atom POSTs a signed call to another system's URL, so it never polls your API. The format is [Standard Webhooks](https://www.standardwebhooks.com), which the `standardwebhooks` libraries verify.
 
-## Terms
+### Terms
 
 | Term | Meaning in Atom |
 |---|---|
-| **Webhook** (subscription) | A row in `webhook`: the receiver's `url`, the `events` it wants, its signing `secret`, `is_active` |
-| **Event** | A name for what happened, such as `shipment.delivered`: 1-100 of `a-z 0-9 . - _` |
-| **Delivery** | One event for one webhook: a `queue_job` row with task `webhook_deliver` until it is sent |
-| **Signing secret** | `whsec_` + base64 of 32 random bytes, created by Atom and shown once |
-| **Signature** | `webhook-signature: v1,<base64 HMAC-SHA256(key, "<id>.<timestamp>.<body>")>`, so the receiver knows the call is yours and unchanged |
-| **Outbox** | Deliveries are rows written in the same transaction as the change: if the change rolls back, nothing is sent |
+| Webhook (subscription) | A row in `webhook`: the receiver's `url`, the `events` it wants, its signing `secret`, `is_active` |
+| Event | A name for what happened, such as `shipment.delivered`: 1-100 of `a-z 0-9 . - _` |
+| Delivery | One event for one webhook: a `queue_job` row with task `webhook_deliver` until it is sent |
+| Signing secret | `whsec_` + base64 of 32 random bytes, created by Atom and shown once |
+| Signature | `webhook-signature: v1,<base64 HMAC-SHA256(key, "<id>.<timestamp>.<body>")>`, so the receiver knows the call is yours and unchanged |
+| Outbox | Deliveries are rows written in the same transaction as the change: if the change rolls back, nothing is sent |
 
-## Flow
+### Flow
 
 ```
 1. admin   POST /admin/webhook-create {"url": "https://erp.acme.com/hook", "events": ["shipment.delivered"]}
@@ -37,24 +37,24 @@ When something happens in your app, Atom calls another system's URL with a signe
            after 8 retries → kept with status 2 (failed) and its error
 ```
 
-## Setup
+### Setup
 
-1. `.env` or `config_extend.py`: `config_is_webhook_active=True`. The delivery loop runs inside the app, one per worker; there is no other process to deploy.
-2. Create the webhook with `/admin/webhook-create` (id 101: root, or a user granted it). The URL must be `https` and resolve to a public address (checked at creation and before every delivery, so a webhook can never reach `localhost`, `10.x`, `169.254.169.254` and the like).
+1. `config_is_webhook_active=True` (`.env` or `config_extend.py`). Delivery runs inside the app, four loops per worker (`WEBHOOK_DELIVERY_LOOPS`, at most a quarter of the master pool: each holds one connection while it delivers; a receiver hanging until the 10 s timeout holds only one); no other process to deploy.
+2. Create the webhook with `/admin/webhook-create` (id 101: root, or a user granted it). The URL must be `https` and resolve to a public address (checked at creation and before every delivery, so a webhook can never reach `localhost`, `10.x`, `169.254.169.254` and the like); a delivery connects to the very address that passed the check (the URL, `Host`, TLS name and connection reuse keep the host name), so a DNS answer that changes in between can't redirect it. Deliveries never go through an `HTTPS_PROXY`/`HTTP_PROXY` from the environment (a proxy would look the host up itself): the app needs direct outbound HTTPS.
 3. Call `func_webhook_send` where the event happens: a route in `router_extend/`, a function or a script. Pass the connection of the open transaction (`client_postgres=conn`) to queue the deliveries only if the change commits; a pool sends them on its own.
 
-## Manage
+### Manage
 
 | Need | How |
 |---|---|
 | List webhooks | `GET /admin/object-read?table=webhook` (the `secret` is `read_blocked` for every group, so never returned) |
 | Pause or change events | `PUT /admin/object-update?table=webhook` with `{"id": 3, "is_active": false}` or `events`; a paused webhook's queued deliveries are skipped |
-| Remove | `POST /admin/object-delete` with `{"table": "webhook", "ids": [3]}` |
+| Remove | `DELETE /admin/object-delete?table=webhook&ids=3` |
 | Rotate the secret | Create a new webhook for the same URL, give the receiver the new secret, delete the old one |
 | See failed deliveries | `/admin/postgres-query-runner-read`: `SELECT * FROM queue_job WHERE task = 'webhook_deliver' AND status = 2` |
-| Resend failed ones | `/admin/postgres-query-runner-write`: `UPDATE queue_job SET status = 1, attempt = 0, run_at = now() WHERE task = 'webhook_deliver' AND status = 2` |
+| Resend failed ones | In PgWeb (localhost) or psql: `UPDATE queue_job SET status = 1, attempt = 0, run_at = now() WHERE task = 'webhook_deliver' AND status = 2` |
 
-## The receiver
+### The receiver
 
 A delivery may come more than once (a timeout after the receiver already saved it): keep `webhook-id` and ignore one already seen. Refuse a timestamp more than 5 minutes off, so an old call can't be replayed.
 
@@ -68,33 +68,30 @@ def verify(secret, headers, body: bytes):
     if not any(hmac.compare_digest(expected, s) for s in headers["webhook-signature"].split()): raise ValueError("bad signature")
 ```
 
-## Example: a customer's ERP learns about deliveries
+### Example
 
 ```python
-# router_extend/shipment.py
-@router.put("/shipment/deliver")
-async def func_api_shipment_deliver(*, request: Request):
-    app_state = request.app.state
-    ob = await app_state.func_request_param_read(request=request, mode="body", param_specs=[{"name": "id", "type": "int", "required": True}])
-    async with app_state.client_postgres_dict["master"].acquire() as conn, conn.transaction():
-        await conn.execute("UPDATE shipment SET status = 4, delivered_at = now() WHERE id = $1", ob["id"])
-        await app_state.func_webhook_send(client_postgres=conn, event="shipment.delivered", data={"shipment_id": ob["id"]})
-    return {"status": 1, "message": "done"}
+# function_extend/shipment.py
+from function.webhook import func_webhook_send
+
+async def func_shipment_deliver(*, client_postgres, shipment_id: int) -> None:
+    async with client_postgres.acquire() as conn, conn.transaction():
+        await conn.execute("UPDATE shipment SET status = 4, delivered_at = now() WHERE id = $1", shipment_id)
+        await func_webhook_send(client_postgres=conn, event="shipment.delivered", data={"shipment_id": shipment_id})
 ```
 
-ACME's ERP gets the signed POST within seconds and closes its purchase order; if its server is down, Atom keeps retrying for about 4 hours.
+The receiver gets the signed POST within seconds; if it is down, Atom retries for about 4 hours.
 
-## Limits
+### Limits
 
-- One delivery at a time per app worker; a slow receiver (up to 10 s) delays the next. Fine for thousands a day, not for a firehose.
+- Four deliveries at a time per app worker; a slow receiver (up to 10 s) holds one. Fine for thousands a day, not for a firehose.
 - Order is not guaranteed across retries; send the state in `data`, not only "it changed".
-- Incoming webhooks (another service calling you) are below.
 
-# Incoming
+## Incoming
 
-A route another service calls must be public (the service can't log in), so anyone who finds its URL could post a fake "payment captured". The signature is the proof: the service signs the exact body with a secret only you and it know, and Atom checks it before your route runs. This is **webhook signature verification**.
+A route another service calls must be public, so anyone who finds its URL could post a fake "payment captured". The service signs the exact body with a secret only you and it know, and Atom checks it before the route runs.
 
-## Flow
+### How it is checked
 
 ```
 Razorpay  POST /payment/webhook   X-Razorpay-Signature: 9f2c…   {"event":"payment.captured",…}
@@ -105,7 +102,7 @@ Atom middleware (route has webhook_verify)
    └─ match → request.state.webhook = {"scheme", "id", "timestamp"} → your route reads the body as usual
 ```
 
-## Setup
+### Setup
 
 ```python
 # .env
@@ -115,26 +112,15 @@ config_webhook_secret_razorpay=<from the Razorpay dashboard>
 "/payment/webhook": {"id": 220, "auth": [], "webhook_verify": {"scheme": "razorpay", "secret": "config_webhook_secret_razorpay"}},
 ```
 
-```python
-# router_extend/payment.py: business logic only, no signature code
-@router.post("/payment/webhook")
-async def func_api_payment_webhook(*, request: Request):
-    app_state = request.app.state
-    event = orjson.loads(await request.body())
-    if event["event"] == "payment.captured":
-        await app_state.client_postgres_dict["master"].execute("UPDATE invoice SET paid_at = now() WHERE razorpay_id = $1 AND paid_at IS NULL", event["payload"]["payment"]["entity"]["id"])
-    return {"status": 1, "message": "ok"}
-```
+The route in `router_extend/` holds business logic only, no signature code, and reads the body as usual. `auth` must be `[]` (the signature is the credential); `secret` names the `config_` setting, never the secret itself. Startup refuses an unknown scheme or a bad entry; a request is 500 while the secret setting is empty.
 
-`auth` must be `[]` (the signature is the credential); `secret` names the `config_` setting, never the secret itself. Startup refuses an unknown scheme or a bad entry; a request is 500 while the secret setting is empty.
-
-## Schemes are data
+### Schemes are data
 
 Every provider signs the same way and differs only in which header, which bytes and how the HMAC is written, so a scheme is a dict in `config_webhook_verify_scheme`, not code. Atom ships:
 
 | Scheme | For | Header and signed bytes |
 |---|---|---|
-| `standard` | [Standard Webhooks](https://www.standardwebhooks.com): Svix, Clerk, Resend, and **Atom's own outgoing webhooks**, so one Atom app can receive another's | `webhook-signature: v1,<base64>` of `{id}.{timestamp}.{body}`; secret `whsec_…` |
+| `standard` | [Standard Webhooks](https://www.standardwebhooks.com): Svix, Clerk, Resend, and Atom's own outgoing webhooks, so one Atom app can receive another's | `webhook-signature: v1,<base64>` of `{id}.{timestamp}.{body}`; secret `whsec_…` |
 | `stripe` | Stripe | `Stripe-Signature: t=…,v1=<hex>` of `{timestamp}.{body}` |
 | `github` | GitHub | `X-Hub-Signature-256: sha256=<hex>` of `{body}` |
 | `shopify` | Shopify | `X-Shopify-Hmac-Sha256: <base64>` of `{body}` |
@@ -159,11 +145,11 @@ config_webhook_verify_scheme = {**base_config_webhook_verify_scheme, "acme_wms":
 
 Every scheme is checked at startup, so a typo fails at boot, not on the first payment. A provider that signs with public-key cryptography rather than a shared secret (PayPal, Amazon SNS) is verified in its route with the provider's SDK.
 
-## Duplicates
+### Duplicates
 
-Providers retry, so one event can arrive twice: store the event's id (`request.state.webhook["id"]` for `standard`, the id in the body otherwise) with a unique index, and skip one already handled, as the `paid_at IS NULL` above does.
+Providers retry, so one event can arrive twice: store the event's id (`request.state.webhook["id"]` for `standard`, the id in the body otherwise) with a unique index, and skip one already handled, or update only rows not yet handled (`... AND paid_at IS NULL`).
 
-## Senders that can't sign
+### Senders that can't sign
 
 Some services push without any signature: many device and IoT clouds post each location or alarm to a URL you give them. Their route is public too, so it needs another proof. Two `config_api` keys, on any route, checked before the body is read:
 
@@ -183,4 +169,4 @@ config_webhook_token_devices=<long random value>
 - Prefer both: the sender's published IP ranges, and a token in a header. `in` defaults to `header`, `name` to `x-webhook-token` (`token` for a query).
 - A query token is for a sender that only takes a URL: its name must contain `token`, so the request log hides its value. It is weaker than a header (a URL is copied into proxy and browser logs), so add `ip_allow` with it.
 - Neither proves the body wasn't changed, as a signature does: use `webhook_verify` whenever the sender can sign.
-- Such senders often don't retry: reply fast (write with `mode="buffer"`, [database.md](database.md#4-in-memory-write-buffering)) and fill gaps from the sender's history API.
+- Such senders often don't retry: reply fast (write with `mode="buffer"`, [database.md](database.md)) and fill gaps from the sender's history API.

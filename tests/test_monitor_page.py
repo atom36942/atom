@@ -3,9 +3,11 @@ import re
 import unittest
 from pathlib import Path
 
+import config
+from router import admin
+
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / "static" / "monitor.html").read_text()
-CONFIG = (ROOT / "config.py").read_text()
 
 
 class MonitorPageTests(unittest.TestCase):
@@ -20,8 +22,8 @@ class MonitorPageTests(unittest.TestCase):
 
     def test_the_route_the_page_calls_exists_and_is_admin_only(self):
         self.assertIn("api(`/admin/monitor?", PAGE)
-        self.assertIn('@router.get("/admin/monitor")', (ROOT / "router" / "admin.py").read_text())
-        self.assertRegex(CONFIG, r'"/admin/monitor": \{"id": \d+, "auth": \["jwt"\], "user_check_permission": \{"mode": "token"\}')
+        self.assertIn(("/admin/monitor", {"GET"}), [(route.path, route.methods) for route in admin.router.routes])
+        self.assertEqual((config.config_api["/admin/monitor"]["auth"], config.config_api["/admin/monitor"]["user_check_permission"]), (["jwt"], {"mode": "token"}))
 
     def test_every_tab_has_a_view_the_route_allows(self):
         tabs = re.findall(r'data-tab="(\w+)"', PAGE)
@@ -32,6 +34,11 @@ class MonitorPageTests(unittest.TestCase):
         # names come from the server; every interpolated name or file goes through esc()
         self.assertNotRegex(PAGE, r"\$\{(item|o|c|t)\.(name|type|file)\}")
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_a_newer_load_wins_over_an_older_answer(self):
+        # tab switches, Refresh and Day / Week / Month each start a load; an older answer, error or finish must not touch the tab now shown
+        load = PAGE[PAGE.index("const load = async"):PAGE.index("const openTab = ")]
+        self.assertIn("const run = ++loadRun", load)
+        self.assertIn("if (run !== loadRun) return;", load)
+        self.assertIn("if (error.status === 401 || run !== loadRun) return;", load)
+        self.assertIn('if (run === loadRun) $("refreshBtn").disabled = false;', load)
+        self.assertNotIn("loading = ", PAGE)

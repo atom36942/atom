@@ -17,12 +17,13 @@ import re
 import shutil
 import sys
 import asyncpg
-from dotenv import load_dotenv
+from function import func_config_read
 from function import func_script_run
+from function import func_postgres_row_count
 
 # config
-load_dotenv(os.environ.get("ATOM_ENV_FILE", ".env"))
-postgres_url_master = os.getenv("config_postgres_url_master")
+config = func_config_read()    # config.py, config_extend.py and .env, as the app reads them
+config_postgres_url_master = (config.get("config_postgres_url_dict") or {}).get("master")
 
 # setting
 BACKUP_ROOT = "tmp/postgres_backup"
@@ -44,7 +45,7 @@ async def tables_export(*, conn, folder) -> dict:
     for number, table in enumerate(tables, 1):
         print(f"step: {table} ({number}/{len(tables)})", flush=True)
         result = await conn.copy_from_table(table, schema_name="public", output=os.path.join(folder, f"{table}.csv"), format="csv", header=True)
-        counts[table] = int(result.split()[-1])
+        counts[table] = func_postgres_row_count(status=result)
     counts_write(folder=folder, counts=counts)
     return counts
 
@@ -89,8 +90,8 @@ async def backup_run(*, postgres_url) -> None:
         print(f"backed up {len(counts)} tables, {sum(counts.values())} rows, {folder_size_mb(folder=folder)} MB to {folder}; deleted {deleted} old backup(s)", flush=True)
 
 def main():
-    if not postgres_url_master: sys.exit("config_postgres_url_master is not set")
-    asyncio.run(backup_run(postgres_url=postgres_url_master))
+    if not config_postgres_url_master: sys.exit("config_postgres_url_master is not set")
+    asyncio.run(backup_run(postgres_url=config_postgres_url_master))
     sys.exit(0)
 
 # main

@@ -21,15 +21,15 @@ from function import func_clickhouse_query_runner_read
 from function import func_clickhouse_export
 from function import func_postgres_relation
 from function import func_blob_upload_file
-from function import func_blob_preview_urls_get
+from function import func_blob_preview_url_read
 from function import func_blob_upload_url
 from function import func_middleware_log_detail_row
 from function import func_middleware_api_response_error
 from function import func_middleware_client_ip
 from function import func_middleware_security_headers
 from function import func_middleware_log_api_write
-from function import func_buffer_limit
-from function import func_column_regex
+from function import func_postgres_buffer_limit_read
+from function import func_postgres_column_regex_read
 from function import func_middleware_api_config
 from function import func_middleware_log_detail_is_text
 from function import func_middleware_log_detail_header
@@ -59,28 +59,52 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Exception, "unknown parameters"):
             await func_request_param_read(request=Request({"type": "http", "method": "GET", "path": "/", "query_string": b"other=1", "headers": []}), mode="query", param_specs=[], reject_unknown=True)
 
+    async def test_a_bad_param_spec_says_what_is_wrong(self):
+        request = Request({"type": "http", "method": "GET", "path": "/", "query_string": b"ids=1,2", "headers": []})
+        self.assertEqual(await func_request_param_read(request=request, mode="query", param_specs=[{"name": "ids", "type": "list:int"}]), {"ids": [1, 2]})
+        for spec, message in (({"name": "ids", "type": "list:foo"}, "invalid dtype 'list:foo'"), ({"name": "ids", "type": "list:list"}, "invalid dtype"), ({"name": "ids", "type": 5}, "invalid dtype"),
+                              ({"name": "ids", "type": "str", "default": "a", "allowed": "abc"}, "allowed_values must be a list or tuple")):
+            with self.subTest(spec=spec), self.assertRaisesRegex(Exception, message):
+                await func_request_param_read(request=request, mode="query", param_specs=[spec])
+
     async def test_log_api_write_skips_when_off_and_counts_write_errors(self):
         request = Request({"type": "http", "method": "GET", "path": "/my/profile", "query_string": b"token=abc&limit=5", "headers": [], "client": ("1.2.3.4", 5000)})
         def state(**changes):
-            return SimpleNamespace(**{"config_is_read_only": False, "client_postgres_log_api": object(), "func_postgres_create": AsyncMock(), "runtime_error_count": {}, "client_password_hasher": None,
-                "cache_postgres_schema_dict": {}, "cache_log_api_database": "master", "buffer_postgres_log_api": {}, "config_buffer_rows_max": 10, "func_column_regex": func_column_regex,
-                "func_buffer_limit": func_buffer_limit, **changes})
+            return SimpleNamespace(**{"config_is_read_only": False, "client_postgres_log_api": object(), "runtime_error_count": {}, "client_password_hasher": None,
+                "cache_postgres_schema_dict": {}, "cache_log_api_database": "master", "buffer_postgres_log_api": {}, "config_buffer_rows_max": 10, **changes})
         write = lambda app_state: func_middleware_log_api_write(app_state=app_state, request=request, api_id=31, response_type="error", status_code=401, start=0.0, error="token missing")
-        for app_state in (state(config_is_read_only=True), state(client_postgres_log_api=None)):
+        with patch("function.middleware.func_postgres_create", new=AsyncMock()) as create:
+            for app_state in (state(config_is_read_only=True), state(client_postgres_log_api=None)):
+                await write(app_state)
+                create.assert_not_awaited()
+            app_state = state()
             await write(app_state)
-            app_state.func_postgres_create.assert_not_awaited()
-        app_state = state()
-        await write(app_state)
-        row = app_state.func_postgres_create.call_args.kwargs["obj_list"][0]
+        row = create.call_args.kwargs["obj_list"][0]
         self.assertEqual(row, {**row, "api_id": 31, "method": 1, "status_code": 401, "response_type": 5, "error": "token missing", "ip_address": "1.2.3.4"})    # codes, not text
         self.assertTrue({"path", "query_param", "request_header"}.isdisjoint(row))    # no path; the query string only with config_is_log_api_detail
-        app_state = state(func_postgres_create=AsyncMock(side_effect=RuntimeError("log db down")))
-        with patch("builtins.print"): await write(app_state)
+        app_state = state()
+        with patch("function.middleware.func_postgres_create", new=AsyncMock(side_effect=RuntimeError("log db down"))), patch("builtins.print"): await write(app_state)
         self.assertEqual(app_state.runtime_error_count, {"log_api_write": 1})
 
     def test_security_headers_are_added_without_replacing_route_headers(self):
         headers = func_middleware_security_headers(headers=[(b"content-type", b"text/csv"), (b"X-Frame-Options", b"SAMEORIGIN")])
         self.assertEqual(headers, [(b"content-type", b"text/csv"), (b"X-Frame-Options", b"SAMEORIGIN"), (b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"strict-origin-when-cross-origin"), (b"x-xss-protection", b"0")])
+        self.assertEqual(func_middleware_security_headers(headers=[], is_prod=True)[-1], (b"strict-transport-security", b"max-age=31536000"))    # production only: a local http server is not pinned to HTTPS
+
+    async def test_page_csp_is_report_only_until_turned_on(self):
+        import asyncio
+        import os
+        import tempfile
+        from pathlib import Path
+        from function import func_app_page_response
+        os.makedirs("tmp/test_security", exist_ok=True)
+        with tempfile.TemporaryDirectory(dir="tmp/test_security") as folder:
+            path = os.path.join(folder, "page.html")
+            await asyncio.to_thread(Path(path).write_text, "<p>x</p>")
+            request, policy = SimpleNamespace(headers={}), "default-src 'self'"
+            self.assertEqual((await func_app_page_response(request=request, path=path, cache_static_version={}, config_page_csp=policy)).headers["content-security-policy-report-only"], policy)
+            enforced = await func_app_page_response(request=request, path=path, cache_static_version={}, config_page_csp=policy, config_is_page_csp_report_only=False)
+            self.assertEqual((enforced.headers["content-security-policy"], "content-security-policy-report-only" in enforced.headers), (policy, False))
 
     def test_client_ip_trusts_forwarded_header_only_from_private_proxies(self):
         def ip(connection, forwarded=None):
@@ -106,8 +130,8 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         for sql in ("SELECT 1; GRANT CONTROL TO public", "SELECT 1 GRANT CONTROL TO public",
                     "SELECT 1 REVOKE SELECT TO public", "SELECT 1 DENY SELECT TO public",
                     "SELECT 1; WAITFOR DELAY '00:01:00'", "SELECT * FROM OPENROWSET('provider','secret','query')"):
-            for runner, limit in ((func_mssql_query_runner_read, "config_query_runner_read_limit"),
-                                  (func_mssql_export, "config_export_limit")):
+            for runner, limit in ((func_mssql_query_runner_read, "config_query_runner_rows_max"),
+                                  (func_mssql_export, "config_export_rows_max")):
                 with self.subTest(sql=sql, runner=runner.__name__), self.assertRaisesRegex(Exception, "Only one SQL statement is allowed|read mode restricted"):
                     await runner(client_mssql=client, sql=sql, **{limit: 10})
         client.acquire.assert_not_called()
@@ -118,7 +142,7 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         statement.fetch = AsyncMock(return_value=[{"id": 1}])
         conn.prepare = AsyncMock(return_value=statement)
         self.assertEqual(await func_postgres_query_runner_read(client_postgres=pool,
-                         config_query_runner_read_limit=10, sql="SELECT id FROM product"), [{"id": 1}])
+                         config_query_runner_rows_max=10, sql="SELECT id FROM product"), [{"id": 1}])
         conn.transaction.assert_called_once_with(readonly=True)
         self.assertIn("LIMIT $1", conn.prepare.await_args.args[0])
         statement.fetch.assert_awaited_once_with(10, timeout=30)
@@ -145,10 +169,12 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         client = MagicMock()
         client.query = AsyncMock(return_value=SimpleNamespace(column_names=["id"], result_rows=[(1,)]))
         self.assertEqual(await func_clickhouse_query_runner_read(client_clickhouse=client,
-                         config_query_runner_read_limit=10, sql="SELECT id FROM product"), [{"id": 1}])
+                         config_query_runner_rows_max=10, sql="SELECT id FROM product"), [{"id": 1}])
         self.assertEqual(client.query.await_args.kwargs["settings"], {"readonly": 1, "max_execution_time": 30})
+        await func_clickhouse_query_runner_read(client_clickhouse=client, config_query_runner_rows_max=10, sql="SELECT id FROM product -- note")
+        self.assertIn("-- note\n) AS clickhouse_query", client.query.await_args.args[0])    # a trailing comment never eats the closing paren
         client.query_row_block_stream = AsyncMock(return_value=clickhouse_stream(["id"], [[(1,)]]))
-        output = await func_clickhouse_export(client_clickhouse=client, config_export_limit=20, sql="SELECT id FROM product")
+        output = await func_clickhouse_export(client_clickhouse=client, config_export_rows_max=20, sql="SELECT id FROM product")
         self.assertEqual("".join([chunk async for chunk in output]), "\ufeffid\r\n1\r\n")
         self.assertEqual(client.query_row_block_stream.await_args.kwargs["settings"], {"readonly": 1, "max_execution_time": 30})
 
@@ -159,12 +185,12 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
                 client.server_settings = {"readonly": SimpleNamespace(value=readonly, readonly=True)}
                 client.query = AsyncMock(return_value=SimpleNamespace(column_names=["uptime()"], result_rows=[(42,)]))
                 rows = await func_clickhouse_query_runner_read(client_clickhouse=client,
-                    config_query_runner_read_limit=10, sql="SELECT uptime();")
+                    config_query_runner_rows_max=10, sql="SELECT uptime();")
                 self.assertEqual(rows, [{"uptime()": 42}])
                 self.assertEqual(client.query.await_args.kwargs["settings"], {"max_execution_time": 30})
                 self.assertIn("LIMIT 10", client.query.await_args.args[0])
                 client.query_row_block_stream = AsyncMock(return_value=clickhouse_stream(["uptime()"], [[(42,)]]))
-                output = await func_clickhouse_export(client_clickhouse=client, config_export_limit=20, sql="SELECT uptime();")
+                output = await func_clickhouse_export(client_clickhouse=client, config_export_rows_max=20, sql="SELECT uptime();")
                 self.assertEqual("".join([chunk async for chunk in output]), "\ufeffuptime()\r\n42\r\n")
                 self.assertEqual(client.query_row_block_stream.await_args.kwargs["settings"], {"max_execution_time": 30})
                 self.assertIn("LIMIT 20", client.query_row_block_stream.await_args.args[0])
@@ -175,15 +201,19 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
                                   ("password,users,id,count,*", []), ("id,users,id,count,*", ["*"])]:
             with self.subTest(relation=relation, blocked=blocked), self.assertRaisesRegex(Exception, "restricted|disabled"):
                 await func_postgres_relation(client_postgres=client, obj_list=[{"id": 1, "password": "secret"}],
-                    relation=[relation], config_sql_read_relation_fetch_limit_max=10, blocked_tables=blocked)
+                    relation=[relation], config_sql_read_relation_rows_max=10, blocked_tables=blocked)
         client.fetch.assert_not_called()
 
     def storage_state(self):
+        create = AsyncMock()    # storage writes blob rows through func_postgres_create, imported directly
+        patcher = patch("function.blob.func_postgres_create", create)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         return SimpleNamespace(client_postgres_dict={"master": object()}, client_s3=SimpleNamespace(put_object=AsyncMock()),
-            client_azure_blob=None, config_blob_limit_upload=2, config_blob_limit_size_kb=1,
-            config_aws_s3_region_name="ap-south-1",
-            func_postgres_create=AsyncMock(), client_password_hasher=None, cache_postgres_schema_dict={"master": {}}, buffer_postgres_create={},
-            func_column_regex=func_column_regex, func_buffer_limit=func_buffer_limit)
+            client_azure_blob=None, config_blob_upload_max=2, config_blob_size_max_kb=1,
+            config_aws_s3_region_name="ap-south-1", config_blob_container_allowed=["bucket"],
+            func_postgres_create=create, client_password_hasher=None, cache_postgres_schema_dict={"master": {}}, buffer_postgres_create={},
+            func_postgres_column_regex_read=func_postgres_column_regex_read, func_postgres_buffer_limit_read=func_postgres_buffer_limit_read)
 
     async def test_oversized_upload_reads_only_limit_plus_one_and_does_not_upload(self):
         state = self.storage_state()
@@ -207,17 +237,17 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
     async def test_private_previews_reject_other_users_before_signing(self):
         client = SimpleNamespace(generate_presigned_url=AsyncMock(return_value="signed"))
         args = dict(client_s3=client, client_azure_blob=MagicMock(), config_azure_account_name="account",
-                    config_azure_account_key="dummy", config_blob_expire_sec_preview=60, user_id=7)
+                    config_azure_account_key="dummy", config_blob_preview_expire_sec=60, user_id=7, config_blob_container_allowed=["bucket", "container"])
         for service, url in [("s3", "https://bucket.s3.amazonaws.com/user_8/file.bin"),
                              ("s3", "https://bucket.s3.amazonaws.com/user_70/file.bin"),
                              ("azure", "https://account.blob.core.windows.net/container/user_8/file.bin")]:
             with self.subTest(service=service, url=url), patch("azure.storage.blob.generate_blob_sas") as sign:
                 with self.assertRaisesRegex(Exception, "only for own files"):
-                    await func_blob_preview_urls_get(**args, service=service, urls=[url])
+                    await func_blob_preview_url_read(**args, service=service, urls=[url])
                 sign.assert_not_called()
         client.generate_presigned_url.assert_not_awaited()
         url = "https://bucket.s3.amazonaws.com/user_7/file.bin"
-        self.assertEqual(await func_blob_preview_urls_get(**args, service="s3", urls=[url]), ["signed"])
+        self.assertEqual(await func_blob_preview_url_read(**args, service="s3", urls=[url]), ["signed"])
         client.generate_presigned_url.assert_awaited_once()
 
     async def test_preview_lists_preserve_order_and_duplicates_for_both_services(self):
@@ -225,54 +255,54 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         client = SimpleNamespace(generate_presigned_url=AsyncMock(
             side_effect=lambda **kwargs: "signed/" + kwargs["Params"]["Key"]))
         args = dict(client_s3=client, client_azure_blob=MagicMock(), config_azure_account_name="account",
-                    config_azure_account_key="dummy", config_blob_expire_sec_preview=60, user_id=7)
-        result = await func_blob_preview_urls_get(**args, service="s3",
+                    config_azure_account_key="dummy", config_blob_preview_expire_sec=60, user_id=7, config_blob_container_allowed=["bucket", "container"])
+        result = await func_blob_preview_url_read(**args, service="s3",
                     urls=["https://bucket.s3.ap-south-1.amazonaws.com/" + key for key in keys])
         self.assertEqual(result, ["signed/" + key for key in keys])
         self.assertEqual(client.generate_presigned_url.await_count, 3)
         with patch("azure.storage.blob.generate_blob_sas", return_value="signature") as sign:
             urls = ["https://account.blob.core.windows.net/container/" + key for key in keys]
-            self.assertEqual(await func_blob_preview_urls_get(**args, service="azure", urls=urls),
+            self.assertEqual(await func_blob_preview_url_read(**args, service="azure", urls=urls),
                              [url + "?signature" for url in urls])
             self.assertEqual(sign.call_count, 3)
 
     async def test_invalid_preview_entry_fails_whole_batch_before_signing(self):
         client = SimpleNamespace(generate_presigned_url=AsyncMock(return_value="signed"))
         args = dict(client_s3=client, client_azure_blob=MagicMock(), config_azure_account_name="account",
-                    config_azure_account_key="dummy", config_blob_expire_sec_preview=60, user_id=7)
+                    config_azure_account_key="dummy", config_blob_preview_expire_sec=60, user_id=7, config_blob_container_allowed=["bucket", "container"])
         for service, valid in [("s3", "https://bucket.s3.amazonaws.com/user_7/file"),
                                ("azure", "https://account.blob.core.windows.net/container/user_7/file")]:
             for invalid in ("", None, 123, "not-a-url", "https://s3.amazonaws.com/", valid.replace("user_7", "user_8")):
                 with self.subTest(service=service, invalid=invalid), patch("azure.storage.blob.generate_blob_sas") as sign:
                     with self.assertRaisesRegex(Exception, "allowed only for own files|invalid blob URL"):
-                        await func_blob_preview_urls_get(**args, service=service, urls=[valid, invalid])
+                        await func_blob_preview_url_read(**args, service=service, urls=[valid, invalid])
                     sign.assert_not_called()
         client.generate_presigned_url.assert_not_awaited()
 
     async def test_preview_signer_failure_returns_no_partial_list(self):
         client = SimpleNamespace(generate_presigned_url=AsyncMock(side_effect=["signed", RuntimeError("signing failed")]))
         with self.assertRaisesRegex(RuntimeError, "signing failed"):
-            await func_blob_preview_urls_get(client_s3=client, client_azure_blob=None,
-                config_azure_account_name=None, config_azure_account_key=None, config_blob_expire_sec_preview=60,
-                service="s3", user_id=7, urls=["https://bucket.s3.amazonaws.com/user_7/a", "https://bucket.s3.amazonaws.com/user_7/b"])
+            await func_blob_preview_url_read(client_s3=client, client_azure_blob=None,
+                config_azure_account_name=None, config_azure_account_key=None, config_blob_preview_expire_sec=60,
+                service="s3", user_id=7, config_blob_container_allowed=["bucket"], urls=["https://bucket.s3.amazonaws.com/user_7/a", "https://bucket.s3.amazonaws.com/user_7/b"])
 
     async def test_preview_route_passes_authenticated_owner(self):
-        from router.my import func_api_my_blob_preview_urls
+        from router.my import func_api_my_blob_preview_url_read
         state = SimpleNamespace(func_request_param_read=AsyncMock(return_value={"service": "s3", "urls": ["file"]}),
-            func_blob_preview_urls_get=AsyncMock(return_value=["signed"]), client_s3=None, client_azure_blob=None,
+            func_blob_preview_url_read=AsyncMock(return_value=["signed"]), client_s3=None, client_azure_blob=None,
             config_blob_services=["s3"], config_azure_account_name=None, config_azure_account_key=None,
-            config_blob_expire_sec_preview=60)
+            config_blob_preview_expire_sec=60, config_blob_container_allowed=["bucket"])
         request = SimpleNamespace(app=SimpleNamespace(state=state), state=SimpleNamespace(user={"id": 7}))
-        response = await func_api_my_blob_preview_urls(request=request)
+        response = await func_api_my_blob_preview_url_read(request=request)
         self.assertEqual(response, {"status": 1, "message": ["signed"]})
-        self.assertEqual(state.func_blob_preview_urls_get.await_args.kwargs["user_id"], 7)
+        self.assertEqual((state.func_blob_preview_url_read.await_args.kwargs["user_id"], state.func_blob_preview_url_read.await_args.kwargs["config_blob_container_allowed"]), (7, ["bucket"]))
 
     async def test_admin_preview_allows_other_users_files_for_both_services(self):
-        from router.admin import func_api_admin_blob_preview_urls
+        from router.admin import func_api_admin_blob_preview_url_read
         client = SimpleNamespace(generate_presigned_url=AsyncMock(return_value="signed-s3"))
-        state = SimpleNamespace(func_request_param_read=AsyncMock(), func_blob_preview_urls_get=func_blob_preview_urls_get,
+        state = SimpleNamespace(func_request_param_read=AsyncMock(), func_blob_preview_url_read=func_blob_preview_url_read,
             client_s3=client, client_azure_blob=MagicMock(), config_blob_services=["s3", "azure"],
-            config_azure_account_name="account", config_azure_account_key="dummy", config_blob_expire_sec_preview=60)
+            config_azure_account_name="account", config_azure_account_key="dummy", config_blob_preview_expire_sec=60)
         request = SimpleNamespace(app=SimpleNamespace(state=state), state=SimpleNamespace(user={"id": 1, "role": 1}))
         for service, url, expected in [
             ("s3", "https://bucket.s3.ap-south-1.amazonaws.com/user_8/file", "signed-s3"),
@@ -281,25 +311,48 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         ]:
             with self.subTest(service=service), patch("azure.storage.blob.generate_blob_sas", return_value="signature"):
                 state.func_request_param_read.return_value = {"service": service, "urls": [url, url]}
-                result = await func_api_admin_blob_preview_urls(request=request)
+                result = await func_api_admin_blob_preview_url_read(request=request)
                 self.assertEqual(result, {"status": 1, "message": [expected, expected]})
 
     def test_preview_route_is_registered_only_in_my_router(self):
         from router.my import router as my_router
         from router.private import router as private_router
-        routes = [route for route in my_router.routes if route.path == "/my/blob-preview-urls"]
+        routes = [route for route in my_router.routes if route.path == "/my/blob-preview-url-read"]
         self.assertEqual(len(routes), 1)
         self.assertIn("POST", routes[0].methods)
-        self.assertFalse(any("blob-preview-urls" in route.path for route in private_router.routes))
+        self.assertFalse(any("blob-preview-url-read" in route.path for route in private_router.routes))
 
     async def test_s3_upload_signing_is_awaited_and_size_bounded(self):
         state = self.storage_state()
         state.client_s3.generate_presigned_post = AsyncMock(return_value={"url": "upload", "fields": {"key": "file"}})
-        state.config_blob_expire_sec_upload = 60
+        state.config_blob_upload_expire_sec = 60
         state.config_aws_s3_region_name = "test-region"
         result = await func_blob_upload_url(app_state=state, service="s3", container="bucket", count=1, user_id=7)
         self.assertEqual(result[0]["upload_url"], "upload")
         self.assertIn(["content-length-range", 1, 1024], state.client_s3.generate_presigned_post.await_args.kwargs["Conditions"])
+
+    async def test_user_blob_routes_reach_only_allowed_containers(self):
+        state = self.storage_state()
+        file = SimpleNamespace(filename="a.txt", read=AsyncMock(return_value=b"x"))
+        for call in (func_blob_upload_file(app_state=state, service="s3", container="website", files=[file], user_id=7), func_blob_upload_url(app_state=state, service="s3", container="website", count=1, user_id=7),
+                     func_blob_preview_url_read(client_s3=state.client_s3, client_azure_blob=None, config_azure_account_name=None, config_azure_account_key=None, config_blob_preview_expire_sec=60, service="s3", urls=["https://website.s3.amazonaws.com/user_7/a"], user_id=7, config_blob_container_allowed=["bucket"])):
+            with self.assertRaisesRegex(Exception, "container 'website' not allowed: list it in config_blob_container_allowed") as caught: await call
+            self.assertEqual(caught.exception.status_code, 403)
+        state.client_s3.put_object.assert_not_awaited()
+
+    async def test_a_multi_file_upload_checks_every_size_before_uploading_any(self):
+        state = self.storage_state()
+        files = [SimpleNamespace(filename="a.txt", read=AsyncMock(return_value=b"x")), SimpleNamespace(filename="b.txt", read=AsyncMock(return_value=b"x" * 1025))]
+        with self.assertRaisesRegex(Exception, "file size exceeds"): await func_blob_upload_file(app_state=state, service="s3", container="bucket", files=files, user_id=7)
+        state.client_s3.put_object.assert_not_awaited()    # the first file is not left in the bucket without a blob row
+        files[1].read.return_value = b"y"
+        result = await func_blob_upload_file(app_state=state, service="s3", container="bucket", files=files, user_id=7)
+        self.assertEqual((list(result), state.client_s3.put_object.await_count, len(state.func_postgres_create.await_args.kwargs["obj_list"])), (["a.txt", "b.txt"], 2, 2))
+
+    async def test_s3_delete_errors_are_raised(self):
+        from function import func_blob_url_delete
+        state = SimpleNamespace(client_s3=SimpleNamespace(delete_objects=AsyncMock(return_value={"Errors": [{"Key": "user_7/a", "Code": "AccessDenied"}]})), client_azure_blob=None)
+        with self.assertRaisesRegex(Exception, "S3 delete failed"): await func_blob_url_delete(app_state=state, service="s3", urls=["https://bucket.s3.amazonaws.com/user_7/a"], user_id=7)
 
     async def test_presigned_upload_count_must_be_positive(self):
         state = self.storage_state()
@@ -322,7 +375,7 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
                       httpx.ConnectError("https://service.test/?token=secret-value"),
                       Exception("connection postgres://user:secret-value@host/db failed password=secret-value")):
             with self.subTest(error_type=type(error).__name__), redirect_stderr(io.StringIO()) as stderr:
-                message, response = await func_middleware_api_response_error(exception=error, is_traceback=True, sentry_dsn=None)
+                message, response = func_middleware_api_response_error(exception=error, is_traceback=True, sentry_dsn=None)
                 self.assertNotIn("secret-value", message)
                 self.assertNotIn(b"secret-value", response.body)
                 self.assertNotIn("secret-value", stderr.getvalue())
@@ -336,6 +389,11 @@ class ApiConfigLookupTests(unittest.TestCase):
         self.assertEqual(read("/x/7")["id"], 202)    # the token and role checks apply to every id
         self.assertEqual(read("/x/list")["id"], 201)    # an exact path wins over a template
         self.assertEqual((read("/x/7/more"), read("/favicon.ico")), ({}, {}))    # not a route: no entry
+
+    def test_root_path_is_stripped_before_the_lookup(self):
+        from function import func_middleware_route_path
+        route_path = lambda path, root_path="": func_middleware_route_path(scope={"path": path, "root_path": root_path})
+        self.assertEqual([route_path("/api/admin/cache-sync", "/api"), route_path("/api", "/api"), route_path("/apix/admin/cache-sync", "/api"), route_path("/admin/cache-sync", "/api"), route_path("/admin/cache-sync")], ["/admin/cache-sync", "/", "/apix/admin/cache-sync", "/admin/cache-sync", "/admin/cache-sync"])    # as Starlette's router strips it
 
 
 class LogApiDetailTests(unittest.TestCase):
@@ -370,8 +428,8 @@ class MessageSocketAuthTests(unittest.IsolatedAsyncioTestCase):
         return jwt_encode({"exp": exp or int(_time.time()) + 60, "data": data, "type": kind})
 
     async def test_valid_access_token_returns_user_and_expiry(self):
-        user_id, expires_at = await self.auth(json.dumps({"token": self.token()}))
-        self.assertEqual(user_id, 7)
+        user, expires_at = await self.auth(json.dumps({"token": self.token()}))
+        self.assertEqual(user, {"id": 7})
         self.assertGreater(expires_at, 0)
 
     async def test_bad_first_messages_are_rejected_with_a_reason(self):
@@ -380,6 +438,25 @@ class MessageSocketAuthTests(unittest.IsolatedAsyncioTestCase):
         for first, reason in cases:
             with self.subTest(first=first[:20]), self.assertRaisesRegex(ValueError, reason):
                 await self.auth(first)
+
+    async def test_deleted_or_deactivated_users_are_refused_at_connect(self):
+        from function import func_message_socket
+        pool, conn = database()
+        def socket_run(data, mode="token"):
+            socket = SimpleNamespace(accept=AsyncMock(), close=AsyncMock(), send_text=AsyncMock(), url=SimpleNamespace(path="/my/message-socket"), receive_text=AsyncMock(return_value=json.dumps({"token": self.token(data=json.dumps(data))})))
+            state = SimpleNamespace(config_api={"/my/message-socket": {"id": 33, "is_active": True}}, client_postgres_dict={"master": pool}, config_token_secret_key="k" * 32, runtime_message_socket={}, client_redis_dict={},
+                config_api_global_user_check_deleted=mode, config_api_global_user_check_deactivated=mode, cache_users_deleted={}, cache_users_deactivated={}, config_redis_cache_ttl_sec=60)
+            return socket, func_message_socket(app_state=state, websocket=socket)
+        for data, reason in (({"id": 7, "deleted_at": "2026-01-01", "deactivated_at": None}, "account deleted"), ({"id": 7, "deleted_at": None, "deactivated_at": "2026-01-01"}, "account deactivated")):
+            socket, run = socket_run(data)
+            await run
+            with self.subTest(reason=reason): socket.close.assert_awaited_once_with(code=1008, reason=reason)
+        conn.fetch.assert_not_awaited()    # token mode: from the token's claims, no query
+        conn.fetch.return_value = [{"role": 2, "permissions": None, "deactivated_at": None, "deleted_at": "2026-01-01"}]
+        socket, run = socket_run({"id": 7}, mode="realtime")
+        await run
+        socket.close.assert_awaited_once_with(code=1008, reason="account deleted")
+        self.assertEqual(conn.fetch.await_count, 1)    # one users read for both checks
 
     async def test_missing_token_times_out(self):
         with self.assertRaisesRegex(ValueError, "token not sent"):

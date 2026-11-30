@@ -32,12 +32,35 @@ class PgwebPageTests(unittest.TestCase):
         Path(script.name).unlink()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed (CI runners have it)")
+    def test_one_confirm_dialog_and_the_server_decides_unbounded_writes(self):
+        # Execute, Explain, Analyze and Download ask through confirmBox, and only after the server answers unbounded_write (no client copy of its rule)
+        self.assertNotIn("explainQuery", SCRIPT)
+        self.assertEqual(SCRIPT.count("err.message.includes('unbounded_write')"), 2)
+        self.assertNotIn("normalized.startsWith('truncate')", SCRIPT)
+        for old in ("modeyes", "histyes", "streamyes", "analyzeyes", "id=\"yes\""): self.assertNotIn(old, SCRIPT)
+        self.assertNotIn("too large for the browser", SCRIPT, "a key beyond 2**53 comes as text and round-trips exactly")
+        self.assertNotRegex(PAGE, r"id=\"st-|\$\('st-", "the never shown status bar is gone")
+
+    def test_download_writes_straight_to_the_file_where_the_browser_allows(self):
+        stream = SCRIPT[SCRIPT.index("async function streamQuery("):SCRIPT.index("$('stream').onclick")]
+        self.assertIn("showSaveFilePicker({suggestedName:filename})", stream)
+        self.assertIn("await stream.pipeTo(file)", stream)
+        self.assertIn("saveFile(chunks,", stream, "the fallback keeps the rows in memory and saves them at the end")
+        self.assertLess(stream.index("if(!response.ok)"), stream.index("showSaveFilePicker("), "the file is picked only once the server answered: a refused or unconfirmed query leaves no empty file and asks once")
+
+    def test_a_connection_saved_without_remember_password_keeps_no_password(self):
+        self.assertRegex(PAGE, r'<input type="checkbox" id="home-remember" checked>')    # ticked by default
+        functions = "\n".join(re.search(rf"^function {name}\(.*?^}}$", SCRIPT, re.S | re.M).group(0) for name in ("cleanDsn", "copyUrl", "maskDsn", "withPassword"))
+        harness = functions + "\n" + re.search(r"^const dsnKey = .*$", SCRIPT, re.M).group(0) + """
+const dsn = 'postgresql://app:s3cret@db.example:5433/sales?sslmode=require';
+console.log(JSON.stringify([copyUrl(dsn), dsnKey(dsn) === dsnKey(copyUrl(dsn)), withPassword(copyUrl(dsn), 'p@ss')]));"""
+        result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), '["postgresql://app@db.example:5433/sales?sslmode=require",true,"postgresql://app:p%40ss@db.example:5433/sales?sslmode=require"]')
+
     def test_api_actions_the_page_calls_exist_on_the_server(self):
         server = (Path(__file__).resolve().parents[1] / "function" / "pgweb.py").read_text()
         called = set(re.findall(r"action:\s*'([a-z_]+)'", SCRIPT))
-        known = set(re.findall(r'"([a-z_]+)": app_state\.func_pgweb_', server)) | set(re.findall(r'action == "([a-z_]+)"', server)) | set(re.findall(r'"action"\) == "([a-z_]+)"', server))
+        known = set(re.findall(r'"([a-z_]+)": func_pgweb_', server)) | set(re.findall(r'action == "([a-z_]+)"', server)) | set(re.findall(r'"action"\) == "([a-z_]+)"', server))
         self.assertEqual(sorted(called - known), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

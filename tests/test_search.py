@@ -12,7 +12,7 @@ SCHEMA = {"note": {"id": {"datatype": "bigint"}, "title": {"datatype": "text"}, 
 
 
 def where(filters):
-    return asyncio.run(func_postgres_where_build(client_postgres=None, client_password_hasher=None, cache_postgres_schema=SCHEMA, table="note", filter=filters))
+    return asyncio.run(func_postgres_where_build(cache_postgres_schema=SCHEMA, table="note", filter=filters))
 
 
 class GeneratedColumnTests(unittest.TestCase):
@@ -41,7 +41,3 @@ class SearchFilterTests(unittest.TestCase):
         self.assertEqual(values[0], "printer")
         with self.assertRaisesRegex(Exception, "invalid operator"): where(["search = printer"])
         with self.assertRaisesRegex(Exception, "invalid operator"): where(["title @@ printer"])
-
-
-if __name__ == "__main__":
-    unittest.main()

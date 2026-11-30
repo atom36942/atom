@@ -15,14 +15,14 @@ from fastapi.testclient import TestClient
 from starlette.staticfiles import StaticFiles
 
 from function import func_app_route_lookup_add
-from function import func_endpoint_json_wrap
+from function import func_app_endpoint_json_wrap
 
 
 def atom_route(router, path, result, methods):
     """A route written the Atom way (async, request only, wrapped), so the lookup table may take it."""
     async def endpoint(*, request: Request): return result() if callable(result) else result
     router.add_api_route(path, endpoint, methods=methods)
-    router.routes[-1].endpoint = func_endpoint_json_wrap(endpoint=router.routes[-1].endpoint, status_code=router.routes[-1].status_code)
+    router.routes[-1].endpoint = func_app_endpoint_json_wrap(endpoint=router.routes[-1].endpoint, status_code=router.routes[-1].status_code)
 
 
 def build_app():
@@ -94,7 +94,7 @@ def build_atom_app():
     for path, endpoint, methods in [("/read", read, ["GET"]), ("/create", create, ["POST"]), ("/fail", fail, ["GET"]), ("/text", text, ["GET"]), ("/typed", typed, ["GET"]), ("/sync", sync_route, ["GET"]), ("/dep", with_dependency, ["GET"])]:
         router.add_api_route(path, endpoint, methods=methods)
     router.add_api_route("/router-dep", read, methods=["GET"], dependencies=[Depends(lambda: None)])
-    for route in router.routes: route.endpoint = func_endpoint_json_wrap(endpoint=route.endpoint, status_code=route.status_code)
+    for route in router.routes: route.endpoint = func_app_endpoint_json_wrap(endpoint=route.endpoint, status_code=route.status_code)
     app = FastAPI()
     app.include_router(router)
     return app
@@ -122,7 +122,3 @@ class DirectCallTests(unittest.TestCase):
         for (method, path, _), want, have in zip(ATOM_CASES, expected, got, strict=True):
             with self.subTest(request=f"{method} {path}"): self.assertEqual(have, want)
         self.assertEqual(sorted(set(handled)), ["/dep", "/router-dep", "/sync", "/typed"])
-
-
-if __name__ == "__main__":
-    unittest.main()

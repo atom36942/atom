@@ -4,10 +4,10 @@ import unittest
 
 import asyncpg
 
-from function.pgweb import PGWEB_CUT_PREVIEW
-from function.pgweb import func_pgweb_row
-from function.pgweb import func_pgweb_rows
-from function.pgweb import func_pgweb_schema
+from function.pgweb_common import PGWEB_CUT_PREVIEW
+from function.pgweb_rows import func_pgweb_row
+from function.pgweb_rows import func_pgweb_rows
+from function.pgweb_catalog import func_pgweb_schema
 from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import fetch
@@ -97,9 +97,6 @@ class PgwebRowsTests(unittest.TestCase):
         self.assertEqual((page["meta"]["pk"], [r[1] for r in page["rows"]]), ("Id", ["a", "b"]))
         self.assertEqual([r[1] for r in filtered["rows"]], ["b"])
 
-
-if __name__ == "__main__":
-    unittest.main()
 
     def test_several_conditions_match_all_or_any_and_bad_ones_are_refused(self):
         for sql in ("CREATE TABLE item (id bigserial PRIMARY KEY, n integer, name text)", "INSERT INTO item (n, name) VALUES (1, 'apple'), (2, 'pear'), (3, NULL), (4, 'plum')", "ANALYZE item"): fetch(self.url, sql)

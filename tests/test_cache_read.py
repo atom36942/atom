@@ -1,4 +1,4 @@
-"""func_postgres_cache_read: the startup caches load at most their config_cache_row_limit_* rows; 0 skips the query."""
+"""func_postgres_cache_read: the startup caches load at most their config_cache_rows_max_* rows; 0 skips the query."""
 import unittest
 from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
@@ -18,7 +18,7 @@ def pool_returning(rows_by_table):
     return pool, conn
 
 
-LIMITS = dict(config_cache_row_limit_config=1000, config_cache_row_limit_users_role=2, config_cache_row_limit_users_deactivated=0, config_cache_row_limit_users_deleted=10)
+LIMITS = dict(config_cache_rows_max_config=1000, config_cache_rows_max_users_role=2, config_cache_rows_max_users_deactivated=0, config_cache_rows_max_users_deleted=10)
 
 
 class CacheReadTests(unittest.IsolatedAsyncioTestCase):

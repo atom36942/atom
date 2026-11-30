@@ -9,7 +9,7 @@ router = APIRouter()
 @router.get("/")
 async def func_api_index(*, request: Request):
     app_state = request.app.state
-    return await app_state.func_app_page_response(request=request, path=app_state.config_root_html_path, cache_static_version=app_state.cache_static_version)
+    return await app_state.func_app_page_response(request=request, path=app_state.config_root_html_path, cache_static_version=app_state.cache_static_version, config_page_csp=app_state.config_page_csp, config_is_page_csp_report_only=app_state.config_is_page_csp_report_only)
 
 @router.get("/static-pages")
 async def func_api_index_static_pages(*, request: Request):
@@ -22,7 +22,7 @@ async def func_api_index_page(*, request: Request):
     app_state = request.app.state
     path = app_state.func_app_static_page_path(name=request.path_params["name"])
     if not path: raise app_state.func_api_error(message="page not found", status_code=404)
-    return await app_state.func_app_page_response(request=request, path=path, cache_static_version=app_state.cache_static_version)
+    return await app_state.func_app_page_response(request=request, path=path, cache_static_version=app_state.cache_static_version, config_page_csp=app_state.config_page_csp, config_is_page_csp_report_only=app_state.config_is_page_csp_report_only)
 
 @router.get("/health")
 async def func_api_index_health(*, request:Request):
@@ -46,7 +46,7 @@ async def func_api_index_info(*, request:Request):
             "api_list": [route.path for route in app_state.func_app_route_list(app=request.app) if hasattr(route, "path")],
             "int_mapping": app_state.cache_int_mapping,
             "options": app_state.config_options,
-            "export_limit": app_state.config_export_limit,
+            "export_limit": app_state.config_export_rows_max,
             "is_totp_enabled": bool(app_state.config_totp_encryption_key),
             "oidc_provider": {name: {"issuer": provider["issuer"], "client_id": provider["client_id"]} for name, provider in (app_state.config_oidc_provider or {}).items()},
         }

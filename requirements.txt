@@ -16,11 +16,12 @@ cryptography==50.0.2
 fastapi==0.165.0
 google-genai==3.6.1
 httpx==0.28.1
-motor==3.7.1
+httpcore==1.0.9
 openai==3.57.0
 orjson==3.13.0
 psutil==7.2.2
 pydantic==2.14.4
+pymongo==4.19.0
 python-dotenv==1.2.4
 python-multipart==0.0.34
 redis==8.1.0
@@ -29,6 +30,7 @@ coverage==7.17.4
 sentry-sdk==2.75.0
 starlette==1.10.0
 uvicorn==0.54.0
+websockets==16.1.1
 uvloop==0.23.0; sys_platform != "win32"
 httptools==0.9.0
 pyodbc==5.5.0

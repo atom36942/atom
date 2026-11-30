@@ -11,6 +11,9 @@ config_is_home_atom_listed = True
 config_is_pgweb_enabled = False
 config_request_body_max_kb = 10240
 config_request_form_max_kb = 102400
+config_page_csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+config_is_page_csp_report_only = True
+config_background_task_max = 100
 
 # database
 config_postgres_url_dict = {}
@@ -28,8 +31,8 @@ config_users_token_column = ["deactivated_at", "deleted_at", "role", "permission
 config_users_private_read_column = ["created_at", "deactivated_at", "role", "permissions", "username", "name"]
 config_users_update_alone_column = ["username", "email", "mobile", "password"]
 config_token_secret_key = None
-config_access_token_expires_sec = 604800
-config_refresh_token_expires_sec = 2592000
+config_access_token_expire_sec = 604800
+config_refresh_token_expire_sec = 2592000
 config_login_password = None
 config_signup_allowed_roles = []
 config_login_allowed_roles = ["*"]
@@ -45,9 +48,12 @@ config_api_key_cache_sec = 60
 
 # otp
 config_otp_length = 6
-config_otp_expiry_sec = 600
+config_otp_expire_sec = 600
 config_otp_static = None
-config_otp_max_attempt = 5
+config_otp_attempt_max = 5
+config_otp_send_per_hour_max = 5
+config_otp_email_sender = None
+config_sns_otp_template = None
 config_is_otp_require_users_update = False
 
 # totp
@@ -68,7 +74,7 @@ config_cors_allow_origin_regex = None
 config_cors_allow_methods = ["*"]
 config_cors_allow_headers = ["*"]
 config_cors_expose_headers = ["*"]
-config_is_cors_allow_credentials = True
+config_is_cors_allow_credentials = False
 
 # postgres
 config_is_postgres_schema_init = True
@@ -92,22 +98,22 @@ config_schedule_script_postgres_cleanup = "every 1h"
 config_schedule_script_postgres_backup = "off"
 
 # query
-config_sql_read_limit_default = 100
-config_sql_read_limit_max = 10000
+config_sql_read_rows_default = 100
+config_sql_read_rows_max = 10000
 config_page_offset_max = 10000
-config_sql_read_relation_fetch_limit_max = 100
-config_batch_item_limit = 1000
-config_query_runner_read_limit = 5000
-config_export_limit = 1000000
+config_sql_read_relation_rows_max = 100
+config_batch_items_max = 1000
+config_query_runner_rows_max = 5000
+config_export_rows_max = 1000000
 
 # cache
 config_redis_cache_ttl_sec = 3600
 config_api_cache_inmemory_max_kb = 102400
 config_token_cache_max = 10000
-config_cache_row_limit_config = 1000
-config_cache_row_limit_users_role = 10000
-config_cache_row_limit_users_deactivated = 10000
-config_cache_row_limit_users_deleted = 10000
+config_cache_rows_max_config = 1000
+config_cache_rows_max_users_role = 10000
+config_cache_rows_max_users_deactivated = 10000
+config_cache_rows_max_users_deleted = 10000
 
 # mssql
 config_mssql_pool_min_size = 1
@@ -137,10 +143,12 @@ config_webhook_verify_scheme = {
 
 # blob
 config_blob_services = ["s3", "azure"]
-config_blob_limit_size_kb = 500
-config_blob_limit_upload = 100
-config_blob_expire_sec_upload = 3600
-config_blob_expire_sec_preview = 360000
+config_blob_size_max_kb = 500
+config_blob_upload_max = 100
+config_blob_upload_expire_sec = 3600
+config_blob_preview_expire_sec = 3600
+config_blob_container_sas_expire_sec = 900
+config_blob_container_allowed = []
 
 # email
 config_email_services = ["ses", "resend", "azure"]
@@ -153,7 +161,10 @@ config_fast2sms_url = None
 config_fast2sms_key = None
 
 # ai
-config_ai_services = ["gemini", "openai", "claude"]
+config_ai_services = ["gemini", "openai", "anthropic"]
+config_ai_model_gemini = "gemini-2.5-flash"    # the model each AI service asks (the query AI routes); a new model is a setting, not a code change
+config_ai_model_openai = "gpt-4.1-mini"
+config_ai_model_anthropic = "claude-opus-5-5"
 config_openai_key = None
 config_gemini_key = None
 config_anthropic_key = None
@@ -251,12 +262,13 @@ config_postgres_schema_master = {
 {"name":"role","datatype":"smallint","is_not_null": True,"index":["btree(role)"],"write_blocked":["my"]},
 {"name":"permissions","datatype":"smallint[]","default": None,"write_blocked":["my"]},
 {"name":"username","datatype":"text","unique":[["username", "role"]],"regex":"^(?=.{1,120}\\Z)\\S+\\Z","regex_message":"Username must be 1-120 characters and contain no spaces"},
-{"name":"email","datatype":"text","unique":[["email", "role"]]},
+{"name":"email","datatype":"text","unique":[["email", "role"]],"index":["btree(lower(email),role)"]},
 {"name":"mobile","datatype":"text","unique":[["mobile", "role"]]},
 {"name":"id_ext","datatype":"text","unique":[["id_ext", "role"]],"write_blocked":["my"]},
-{"name":"password","datatype":"text","index":["btree(password)"],"regex":"^(?=.{6,120}\\Z)\\S+\\Z","regex_message":"Password must be 6-120 characters and contain no spaces","read_blocked":["my", "public", "private", "admin"]},
+{"name":"password","datatype":"text","regex":"^(?=.{6,120}\\Z)\\S+\\Z","regex_message":"Password must be 6-120 characters and contain no spaces","read_blocked":["my", "public", "private", "admin"]},
+{"name":"password_changed_at","datatype":"timestamptz","write_blocked":["my", "public", "private", "admin"]},
 {"name":"oidc_google","datatype":"text","old_name":"google_login_id","unique":[["oidc_google", "role"]],"write_blocked":["my"]},
-{"name":"last_active_at","datatype":"timestamptz","write_blocked":["my", "public", "private", "admin"]},
+{"name":"last_active_at","datatype":"timestamptz","index":["btree(last_active_at)"],"write_blocked":["my", "public", "private", "admin"]},
 {"name":"name","datatype":"text","index":["gin_trgm(name)"]},
 {"name":"country","datatype":"text","index":["gin_trgm(country)"]},
 {"name":"state","datatype":"text"},
@@ -408,7 +420,7 @@ config_postgres_schema_master = {
 {"name":"id","datatype":"bigint","identity":"always","is_primary_key": True},
 {"name":"created_at","datatype":"timestamptz","default":"now()"},
 {"name":"created_by_id","datatype":"bigint"},
-{"name":"user_id","datatype":"bigint","ownership":["read"]},
+{"name":"user_id","datatype":"bigint","index":["btree(user_id)"],"ownership":["read"]},
 {"name":"password","datatype":"text"},
 ],
 },
@@ -514,21 +526,21 @@ config_api = {
 "/my/profile": {"id": 19, "auth": ["jwt"]},
 "/my/ping": {"id": 20, "auth": ["jwt"]},
 "/my/token-refresh": {"id": 21, "auth": ["jwt"]},
-"/my/api-usage": {"id": 22, "auth": ["jwt"]},
+"/my/api-usage-read": {"id": 22, "auth": ["jwt"]},
 "/my/user-update": {"id": 23, "auth": ["jwt"], "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}},
 "/my/user-delete": {"id": 24, "auth": ["jwt"], "rate_limit": {"mode": "inmemory", "limit": 5, "window_sec": 60}},
-"/my/object-create": {"id": 25, "auth": ["jwt"], "is_connection_param": True},
+"/my/object-create": {"id": 25, "auth": ["jwt"], "is_connection_param": True, "is_background": True},
 "/my/object-read": {"id": 26, "auth": ["jwt"], "is_connection_param": True},
 "/my/object-read-export": {"id": 27, "auth": ["jwt"], "is_connection_param": True},
-"/my/object-update": {"id": 28, "auth": ["jwt"], "is_connection_param": True},
+"/my/object-update": {"id": 28, "auth": ["jwt"], "is_connection_param": True, "is_background": True},
 "/my/object-delete": {"id": 29, "auth": ["jwt"], "is_connection_param": True},
 "/my/object-delete-all": {"id": 30, "auth": ["jwt"], "is_connection_param": True},
-"/my/message-inbox": {"id": 31, "auth": ["jwt"], "is_connection_param": True},
-"/my/message-thread": {"id": 32, "auth": ["jwt"], "is_connection_param": True},
+"/my/message-inbox-read": {"id": 31, "auth": ["jwt"], "is_connection_param": True},
+"/my/message-thread-read": {"id": 32, "auth": ["jwt"], "is_connection_param": True},
 "/my/message-socket": {"id": 33, "is_active": False},
-"/my/message-delete-thread": {"id": 108, "auth": ["jwt"], "is_connection_param": True},
-"/my/object-create-mongodb": {"id": 34, "auth": ["jwt"]},
-"/my/blob-preview-urls": {"id": 35, "auth": ["jwt"]},
+"/my/message-thread-delete": {"id": 108, "auth": ["jwt"], "is_connection_param": True},
+"/my/mongodb-object-create": {"id": 34, "auth": ["jwt"]},
+"/my/blob-preview-url-read": {"id": 35, "auth": ["jwt"]},
 "/my/blob-delete-all": {"id": 36, "auth": ["jwt"]},
 "/my/blob-delete-url": {"id": 37, "auth": ["jwt"]},
 "/my/totp-setup": {"id": 103, "auth": ["jwt"], "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}},
@@ -537,53 +549,53 @@ config_api = {
 "/my/api-key-create": {"id": 97, "auth": ["jwt"], "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}},
 # public
 "/public/object-create": {"id": 38, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}, "is_connection_param": True},
-"/public/object-read-export": {"id": 39, "auth": [], "is_connection_param": True},
+"/public/object-read-export": {"id": 39, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}, "is_connection_param": True},
 "/public/object-read": {"id": 40, "auth": [], "cache": {"mode": "inmemory", "ttl_sec": 100, "is_per_user": False}, "is_connection_param": True},
-"/public/converter-number": {"id": 41, "auth": []},
+"/public/number-convert": {"id": 41, "auth": []},
 "/public/otp-verify": {"id": 42, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 5, "window_sec": 60}},
 "/public/otp-send-email": {"id": 43, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 3, "window_sec": 60}},
 "/public/otp-send-mobile": {"id": 44, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 3, "window_sec": 60}},
 "/public/otp-send-mobile-sns-template": {"id": 45, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 3, "window_sec": 60}},
 "/public/password-set": {"id": 107, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 5, "window_sec": 60}},
-"/public/table-column-groupby": {"id": 46, "auth": [], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True},
-"/public/table-column-distinct": {"id": 47, "auth": [], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True},
+"/public/table-column-groupby": {"id": 46, "auth": [], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True},
+"/public/table-column-distinct": {"id": 47, "auth": [], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True},
 "/public/blob-upload-file": {"id": 48, "is_active": False, "auth": []},
 "/public/blob-upload-presigned": {"id": 49, "is_active": False, "auth": []},
 "/public/password-hash": {"id": 50, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 5, "window_sec": 60}},
 # private
-"/private/send-email": {"id": 51, "auth": ["jwt"]},
+"/private/email-send": {"id": 51, "auth": ["jwt"]},
 "/private/blob-upload-file": {"id": 52, "auth": ["jwt"]},
 "/private/blob-upload-presigned": {"id": 53, "auth": ["jwt"]},
 "/private/object-read": {"id": 54, "auth": ["jwt"], "is_connection_param": True},
 "/private/object-read-export": {"id": 55, "auth": ["jwt"], "is_connection_param": True},
 "/private/user-read": {"id": 56, "auth": ["jwt"]},
-"/private/table-column-groupby": {"id": 57, "auth": ["jwt"], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True},
-"/private/table-column-distinct": {"id": 58, "auth": ["jwt"], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True},
+"/private/table-column-groupby": {"id": 57, "auth": ["jwt"], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True, "is_disable_cache": True},
+"/private/table-column-distinct": {"id": 58, "auth": ["jwt"], "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True, "is_disable_cache": True},
 # admin
-"/admin/sync": {"id": 63, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}},
+"/admin/cache-sync": {"id": 63, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}},
 "/admin/monitor": {"id": 64, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_log_api": False, "is_connection_param": True},
-"/admin/object-create": {"id": 65, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True},
-"/admin/object-update": {"id": 66, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True},
+"/admin/object-create": {"id": 65, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True, "is_background": True},
+"/admin/object-update": {"id": 66, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True, "is_background": True},
 "/admin/object-read": {"id": 67, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
 "/admin/object-read-export": {"id": 68, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
 "/admin/user-create": {"id": 69, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 "/admin/user-update": {"id": 70, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 "/admin/user-delete": {"id": 71, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}, "user_check_deactivated": {"mode": "realtime"}},
 "/admin/object-delete": {"id": 72, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "user_check_deleted": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}, "is_connection_param": True},
-"/admin/table-column-groupby": {"id": 73, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True},
-"/admin/table-column-distinct": {"id": 74, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True},
-"/admin/postgres-import": {"id": 75, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "is_connection_param": True, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
+"/admin/table-column-groupby": {"id": 73, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True, "is_disable_cache": True},
+"/admin/table-column-distinct": {"id": 74, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True, "is_disable_cache": True},
+"/admin/postgres-import": {"id": 75, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "is_connection_param": True, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_background": True},
 "/admin/mongodb-import": {"id": 76, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
-"/admin/blob-container-sas": {"id": 77, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
-"/admin/blob-preview-urls": {"id": 78, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}},
+"/admin/blob-container-sas-create": {"id": 77, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
+"/admin/blob-preview-url-read": {"id": 78, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}},
 "/admin/blob-container-read": {"id": 79, "auth": ["jwt"], "user_check_permission": {"mode": "token"}},
-"/admin/blob-container-ops": {"id": 80, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
+"/admin/blob-container-update": {"id": 80, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 "/admin/blob-delete-url": {"id": 81, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
-"/admin/postgres-info": {"id": 82, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 300, "is_per_user": False}, "is_connection_param": True},
-"/admin/postgres-schema": {"id": 83, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
-"/admin/postgres-slow-queries": {"id": 84, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
+"/admin/postgres-info-read": {"id": 82, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 300, "is_per_user": False}, "is_connection_param": True},
+"/admin/postgres-schema-read": {"id": 83, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
+"/admin/postgres-slow-queries-read": {"id": 84, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
 "/admin/postgres-slow-queries-reset": {"id": 85, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "is_connection_param": True, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
-"/admin/postgres-query-runner-write": {"id": 86, "is_active": True, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True},
+"/admin/postgres-query-runner-write": {"id": 86, "is_active": False, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_connection_param": True},
 "/admin/postgres-query-runner-read": {"id": 87, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
 "/admin/postgres-query-runner-read-export": {"id": 88, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
 "/admin/postgres-query-ai": {"id": 89, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},
@@ -596,7 +608,3 @@ config_api = {
 "/admin/clickhouse-query-ai": {"id": 96, "auth": ["jwt"], "user_check_permission": {"mode": "token"}},
 "/admin/webhook-create": {"id": 101, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 }
-
-# override
-from function.config import func_config_load
-func_config_load(global_dict=globals())

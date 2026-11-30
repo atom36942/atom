@@ -1,19 +1,15 @@
 """OIDC login end to end: /info lists the providers, /auth/login-oidc creates, finds and links users per provider, refuses an untrusted email that is taken, and 2FA still applies.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database; the provider's keys come from httpx.MockTransport, so nothing leaves the machine.
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database; the provider's keys come from httpx.MockTransport, so nothing leaves the machine.
 """
 import json
 import time
-import unittest
 
 import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
+from tests.integration.support import AppTestCase
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
@@ -33,21 +29,15 @@ def id_token(provider, sub, **claims):
 
 
 @requires_postgres
-class OidcTests(unittest.TestCase):
+class OidcTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
+        cls.db_name, cls.url = cls.database_create()
         fetch(cls.url, "CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, role smallint NOT NULL, google_login_id text, google_login_metadata jsonb)")    # a database from before 19.0.0
         fetch(cls.url, "INSERT INTO users (id, role, google_login_id) OVERRIDING SYSTEM VALUE VALUES (500, 5, 'g-old')")
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url, "config_oidc_provider": json.dumps(PROVIDERS), "config_signup_allowed_roles": "[5]", "config_totp_encryption_key": "totp-test-encryption-key-of-32-chars-or-more"})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.app_boot(env={"config_oidc_provider": json.dumps(PROVIDERS), "config_signup_allowed_roles": "[5]", "config_totp_encryption_key": "totp-test-encryption-key-of-32-chars-or-more"})
         cls.app.state.client_http = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=JWKS)))
         for path in ("/auth/login-oidc", "/auth/login-email-password"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
 
     def login(self, provider, token, status=200, role=5):
         response = self.client.post("/auth/login-oidc", json={"provider": provider, "id_token": token, "role": role})
@@ -99,7 +89,3 @@ class OidcTests(unittest.TestCase):
         self.client.post("/my/totp-setup", headers={"Authorization": "Bearer " + tokens["access_token"]})
         fetch(self.url, "UPDATE users SET totp_enabled_at = now() WHERE id = $1", user)
         self.assertEqual(set(self.login("google", id_token("google", "g-2fa"))), {"mfa_required", "mfa_token"})
-
-
-if __name__ == "__main__":
-    unittest.main()

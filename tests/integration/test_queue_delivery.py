@@ -15,18 +15,18 @@ from unittest.mock import patch
 
 import orjson
 
-from function.queues import func_producer
-from function.queues import func_queue_celery_job_finish
-from function.queues import func_queue_kafka_job_finish
-from function.queues import func_queue_redis_job_finish
-from function.queues import func_queue_redis_lock_keep
-from function.queues import func_queue_redis_lock_release
-from function.queues import func_queue_retry_wait_sec
-from function.queues import func_run_broker
-from function.queues import func_queue_redis_recover
+from function.producer import func_producer_send
+from function.queue import func_queue_celery_job_finish
+from function.queue import func_queue_kafka_job_finish
+from function.queue import func_queue_redis_job_finish
+from function.queue import func_queue_redis_lock_keep
+from function.queue import func_queue_redis_lock_release
+from function.queue import func_queue_retry_wait_sec
+from function.consumer import func_consumer_broker_run
+from function.queue import func_queue_redis_recover
 from tests.support import service_setting
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 POSTGRES_URL = service_setting("ATOM_TEST_POSTGRES_URL")
 REDIS_URL = service_setting("ATOM_TEST_REDIS_URL")
 RABBITMQ_URL = service_setting("ATOM_TEST_RABBITMQ_URL")
@@ -35,7 +35,7 @@ WAIT_SEC = 20
 CONSUMER = """
 import asyncio, os, sys
 from pathlib import Path
-from function.queues import func_run_broker
+from function.consumer import func_consumer_broker_run
 queue, task, url_key, url, done_file = sys.argv[1:6]
 async def setup(): return (None,)
 async def execute(payload, client):
@@ -43,7 +43,7 @@ async def execute(payload, client):
     if payload["job"] == "fail": raise ValueError("job failed on purpose")
     while payload["job"] == "slow" and not Path(os.environ["SLOW_GO"]).exists(): await asyncio.sleep(0.1)
     with open(done_file, "a") as file: file.write(payload["job"] + "\\n")
-func_run_broker(broker=queue, task=task, broker_settings={url_key: url}, setup_callback=setup, execute_callback=execute, concurrency=2, retry_max=1, retry_wait_sec=0.1)
+func_consumer_broker_run(broker=queue, task=task, broker_settings={url_key: url}, setup_callback=setup, execute_callback=execute, concurrency=2, retry_max=1, retry_wait_sec=0.1)
 """
 
 
@@ -51,7 +51,7 @@ def wait_until(check, message):
     deadline = time.monotonic() + WAIT_SEC
     while time.monotonic() < deadline:
         if check(): return
-        time.sleep(0.2)
+        time.sleep(0.05)
     raise AssertionError(f"waited {WAIT_SEC} s: {message}")
 
 
@@ -116,7 +116,7 @@ class PostgresDeliveryTests(unittest.TestCase):
     def push(self, *jobs):
         async def run():
             pool = await asyncpg_pool(self.url)
-            try: return [await func_producer(broker="postgres", client_celery_producer=None, client_kafka_producer=None, client_rabbitmq_producer=None, client_redis_producer=None, client_postgres=pool, task=self.channel, payload={"job": job}) for job in jobs]
+            try: return [await func_producer_send(broker="postgres", client_celery_producer=None, client_kafka_producer=None, client_rabbitmq_producer=None, client_redis_producer=None, client_postgres=pool, task=self.channel, payload={"job": job}) for job in jobs]
             finally: await pool.close()
         return asyncio.run(run())
 
@@ -151,13 +151,23 @@ class PostgresDeliveryTests(unittest.TestCase):
         self.push("slow")
         wait_until(lambda: consumer.started() == ["slow"], "the slow job is running (woken by the notify)")
         consumer.stop()
-        time.sleep(1.5)
+        time.sleep(0.5)    # long enough for a wrongly exiting consumer to be gone
         self.assertIsNone(consumer.process.poll(), "it waits for the running job")
         self.push("ok")
         consumer.slow_go.touch()
         self.assertEqual(consumer.process.wait(timeout=WAIT_SEC), 0)
         self.assertEqual(consumer.done(), ["slow"], "the running job finished; the new one was not taken")
         self.assertEqual([orjson.loads(row["payload"]) for row in self.rows()], [{"job": "ok"}], "the new job waits in the table")
+
+    def test_a_dropped_database_connection_never_stops_the_consumer(self):
+        consumer = self.consumer()
+        consumer.start()
+        self.push("a")
+        wait_until(lambda: consumer.done() == ["a"], "the first job is done")
+        self.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()")    # a failover: every connection of the consumer, LISTEN included, is cut
+        self.push("b")
+        wait_until(lambda: consumer.done() == ["a", "b"], "the workers log the error, back off and take the next job")
+        self.assertIsNone(consumer.process.poll(), "still running")
 
     def test_two_consumers_share_a_channel_and_run_each_job_once(self):
         first, second = self.consumer(), self.consumer()
@@ -166,7 +176,7 @@ class PostgresDeliveryTests(unittest.TestCase):
         first.start()
         second.start()
         wait_until(lambda: first.done() == sorted(jobs), "every job done")
-        time.sleep(1)
+        time.sleep(0.5)
         self.assertEqual(sorted(first.started()), sorted(jobs), "each job ran once across both consumers")
         self.assertEqual(self.rows(), [])
 
@@ -177,7 +187,7 @@ async def asyncpg_connect(url):
 
 
 async def asyncpg_pool(url):
-    from function.clients import func_client_postgres
+    from function.client import func_client_postgres
     return await func_client_postgres(dsn=url, min_size=1, max_size=2)
 
 
@@ -218,7 +228,7 @@ class RedisDeliveryTests(unittest.TestCase):
         self.push("slow")
         wait_until(lambda: consumer.started() == ["slow"], "the slow job is running")
         consumer.stop()
-        time.sleep(1.5)
+        time.sleep(1.5)    # past the 1 s blmove already waiting when SIGTERM came, so no new job can arrive through it
         self.assertIsNone(consumer.process.poll(), "it waits for the running job")
         self.push("ok")
         consumer.slow_go.touch()
@@ -232,10 +242,12 @@ class RedisDeliveryTests(unittest.TestCase):
         first.start()
         wait_until(lambda: self.redis.exists(f"{self.channel}_consumer"), "the first consumer holds the channel")
         second.start()
-        time.sleep(1)
+        time.sleep(1)    # past its start-up, so it has met the held lock
         self.assertIsNone(second.process.poll(), "the second one keeps running, as a standby")
         self.push("ok")
         wait_until(lambda: first.done() == ["ok"], "the job runs once, in the first consumer")
+        second.stop()
+        self.assertEqual(second.process.wait(timeout=5), 0, "a standby stops at the first SIGTERM")
 
     def test_finish_and_recover(self):
         import redis.asyncio as redis_async
@@ -279,7 +291,7 @@ class RedisDeliveryTests(unittest.TestCase):
             client = redis_async.Redis.from_url(REDIS_URL)
             try:
                 await client.lpush(f"{self.channel}_processing", raw)
-                with patch("function.queues.asyncio.sleep", new=AsyncMock()) as sleep:
+                with patch("function.queue.asyncio.sleep", new=AsyncMock()) as sleep:
                     outcome = await func_queue_redis_job_finish(client=client, task=self.channel, raw=raw, error=ValueError("db down"), retry_max=3, retry_wait_sec=2)
                 return outcome, sleep.await_args.args[0], await client.lrange(self.channel, 0, -1)
             finally: await client.aclose()
@@ -339,7 +351,7 @@ class RabbitmqDeliveryTests(unittest.TestCase):
         consumer.start()
         wait_until(lambda: consumer.started() == ["slow"], "the slow job is running")
         consumer.stop()
-        time.sleep(1.5)
+        time.sleep(0.5)    # long enough for a wrongly exiting consumer to be gone
         self.assertIsNone(consumer.process.poll(), "it waits for the running job")
         consumer.slow_go.touch()
         self.assertEqual(consumer.process.wait(timeout=WAIT_SEC), 0)
@@ -382,7 +394,7 @@ class KafkaDeliveryTests(unittest.TestCase):
             events.append(payload["job"])
             if payload["job"] == "fail": raise ValueError("job failed on purpose")
         with patch.dict(sys.modules, {"aiokafka": fake}), self.assertRaises(SystemExit):
-            func_run_broker(broker="kafka", task="jobs", broker_settings={"config_kafka_url": "kafka:9092"}, setup_callback=setup, execute_callback=execute, retry_max=1, retry_wait_sec=0)
+            func_consumer_broker_run(broker="kafka", task="jobs", broker_settings={"config_kafka_url": "kafka:9092"}, setup_callback=setup, execute_callback=execute, retry_max=1, retry_wait_sec=0)
         self.assertEqual(fake.AIOKafkaConsumer.call_args.kwargs["enable_auto_commit"], False)
         self.assertEqual(events[-1], "commit", "committed last, once")
         self.assertEqual(events.count("commit"), 1)
@@ -422,7 +434,3 @@ class RetryWaitTests(unittest.TestCase):
     def test_the_wait_doubles_each_retry(self):
         self.assertEqual([func_queue_retry_wait_sec(attempt=attempt, retry_wait_sec=2) for attempt in (1, 2, 3)], [2, 4, 8])
         self.assertEqual(func_queue_retry_wait_sec(attempt=3, retry_wait_sec=0), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

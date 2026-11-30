@@ -1,36 +1,26 @@
 """API keys end to end: create, use on a route whose auth has api_key, scopes, expiry, owner checks, delete.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database.
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database.
 """
-import unittest
 
+from tests.integration.support import AppTestCase
 from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
 
 @requires_postgres
-class ApiKeyTests(unittest.TestCase):
+class ApiKeyTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.db_name, cls.url = cls.database_create()
+        cls.app_boot()
         cls.app.state.config_api["/my/profile"]["auth"] = ["jwt", "api_key"]    # a project opts a route in from config_extend.py
         cls.app.state.config_api["/my/object-read"]["auth"] = ["jwt", "api_key"]
         cls.app.state.config_api["/my/api-key-create"]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}    # the limit test makes more keys than the 10 a minute allowed
         cls.admin = app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})
         cls.alice = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "alice", "password": "alice-pass"})
         cls.alice_id = cls.client.get("/my/profile", headers=cls.bearer(cls.alice)).json()["message"]["id"]
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
 
     def setUp(self):
         self.app.state.cache_token.clear()
@@ -87,16 +77,16 @@ class ApiKeyTests(unittest.TestCase):
         own, other = self.create(), self.create()
         self.app.state.config_api_key_cache_sec = 0    # no cache: a deleted key stops on the next request
         try:
-            self.message(self.client.post("/my/object-delete", json={"table": "api_key", "ids": [own["id"]]}, headers=self.bearer(self.alice)))
+            self.message(self.client.delete("/my/object-delete", params={"table": "api_key", "ids": [own["id"]]}, headers=self.bearer(self.alice)))
             self.assertEqual(self.client.get("/my/profile", headers=self.apikey(own["key"])).status_code, 401)
-            self.message(self.client.post("/admin/object-delete", json={"table": "api_key", "ids": [other["id"]]}, headers=self.bearer(self.admin)))
+            self.message(self.client.delete("/admin/object-delete", params={"table": "api_key", "ids": [other["id"]]}, headers=self.bearer(self.admin)))
             self.assertEqual(self.client.get("/my/profile", headers=self.apikey(other["key"])).status_code, 401)
         finally: self.app.state.config_api_key_cache_sec = 60
 
     def test_others_cannot_delete_and_nobody_can_create_or_update_through_generic_routes(self):
         created = self.create()
         carol = app_login(self.client, path="/auth/signup-username-password", body={"role": 5, "username": "carol", "password": "carol-pass"})
-        self.assertEqual(self.message(self.client.post("/my/object-delete", json={"table": "api_key", "ids": [created["id"]]}, headers=self.bearer(carol))), "0 ids deleted")
+        self.assertEqual(self.message(self.client.delete("/my/object-delete", params={"table": "api_key", "ids": [created["id"]]}, headers=self.bearer(carol))), "0 ids deleted")
         self.assertEqual(self.client.post("/my/object-create", params={"table": "api_key"}, json={"name": "x", "key_hash": "h", "key_prefix": "p"}, headers=self.bearer(self.alice)).status_code, 403)
         updated = self.client.put("/my/object-update", params={"table": "api_key"}, json={"id": created["id"], "name": "renamed"}, headers=self.bearer(self.alice))
         self.assertNotEqual(updated.status_code, 200, updated.text)    # the database refuses every UPDATE of api_key
@@ -107,7 +97,3 @@ class ApiKeyTests(unittest.TestCase):
         for _ in range(self.app.state.config_api_key_max): self.create()
         self.assertIn("limit reached", self.message(self.client.post("/my/api-key-create", json={"name": "x"}, headers=self.bearer(self.alice)), 400))
         fetch(self.url, "DELETE FROM api_key WHERE created_by_id=$1", self.alice_id)
-
-
-if __name__ == "__main__":
-    unittest.main()
