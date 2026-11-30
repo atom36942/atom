@@ -108,6 +108,21 @@ Refused: role 1 (root's password is `config_root_user_password`), deleted or dea
 - Claims: `id`, `type` (`access` or `refresh`), `iat`, and the `users` columns in `config_users_token_column`. A route reads them from `request.state.user`.
 - `POST /my/token-refresh` with the refresh token re-reads the user and issues a new pair: 403 for a deleted or deactivated user; 401 when the token was issued before the user's last password change (`users.password_changed_at`, set by a trigger on every change; 5 s of tolerance for the database's clock), so a reset ends every session at its next renewal.
 
+### Your own token check
+
+A credential Atom doesn't know (a partner's token, any custom logic): make the route public (`"auth": []`, rate-limited) and check it first thing in a `function_extend/` function, compared with `hmac.compare_digest`, failing with `func_api_error(message="invalid token", status_code=401)`. Atom's user checks (role, permission, deactivated, deleted) can't run on a public route; that code owns them.
+
+- Send it in its own header (`X-Partner-Token: ...`) or `Authorization: Token ...`, never `Authorization: Bearer ...`: Atom reads `Bearer` on every route, public ones too, as its JWT or `atk_` API key, and refuses anything else with 401 before the route runs. Not in the query string: URLs end up in logs.
+- A fixed shared secret needs no code: the route's `token_verify` (403 on mismatch, [config.md](config.md)):
+
+```python
+# .env
+config_partner_token=<a random string>
+
+# config_extend.py
+"POST /partner/order-create": {"id": 240, "auth": [], "token_verify": {"in": "header", "name": "x-partner-token", "secret": "config_partner_token"}},
+```
+
 ## Root user
 
 With `config_is_root_user` on (default), Atom keeps user `id` 1, `username` `admin`, `role` 1, in `master`:
