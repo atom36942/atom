@@ -362,15 +362,20 @@ function placeElectrons(dt, CX, CY) {
   });
 }
 
-let p = 0, last = 0, mx = -1e4, my = -1e4;
-addEventListener("pointermove", e => { mx = e.clientX; my = e.clientY }, {passive: true});
-document.documentElement.addEventListener("pointerleave", () => { mx = my = -1e4 });
+let last = 0, mx = -1e4, my = -1e4, font = "";
+// frames are drawn while something moves: always with motion on; with reduced motion only for a moment after the pointer, a key, a resize or a chapter changes the picture
+let pending = false, settle = 0;
+const wake = () => { settle = 40; if (!pending) { pending = true; requestAnimationFrame(frame) } };
+addEventListener("pointermove", e => { mx = e.clientX; my = e.clientY; wake() }, {passive: true});
+document.documentElement.addEventListener("pointerleave", () => { mx = my = -1e4; wake() });
+for (const type of ["pointerdown", "keydown", "focusin", "resize", "hashchange"]) addEventListener(type, wake, {passive: true});
+panel.addEventListener("close", wake); reduce.addEventListener("change", wake);
 
 function frame(now) {
   const still = reduce.matches, t = still ? 0 : now / 1000, g = goal();
   const dt = Math.min((now - last) / 1000, .5); last = now;    // by time, not by frame: the same glide on a slow screen
-  // p glides toward the goal shape; from one shape to any other it passes straight through (A = where it was, B = the goal)
-  if (still || Math.abs(g - p) < 1e-3) { from = g; p = g; mix = 1 }
+  // the shape glides to the goal; from one shape to any other it passes straight through (A = where it was, B = the goal); reduced motion jumps
+  if (still) { from = to = g; mix = 1 }
   if (g !== to) { from = mix >= 1 ? to : (mix > .5 ? to : from); to = g; mix = 0 }
   mix = still ? 1 : Math.min(1, mix + dt * 1.1);
   const A = SHAPES[from], B = SHAPES[to], f = mix, fe = ease(f);
@@ -412,7 +417,8 @@ function frame(now) {
   }
   ctx.globalCompositeOperation = "source-over";
   // the words of the shape shown, fading with it
-  ctx.font = `500 ${phone ? 11 : 13}px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = "center";
+  font ||= getComputedStyle(document.body).fontFamily;    // read once, not every frame
+  ctx.font = `500 ${phone ? 11 : 13}px ${font}`; ctx.textAlign = "center";
   for (const [name, w] of A === B ? [[B, 1]] : [[A, 1 - fe], [B, fe]]) {
     if (w < .05) continue;
     for (const [x, y, z, text] of labels(name, t)) {
@@ -423,12 +429,13 @@ function frame(now) {
     }
   }
   ctx.globalAlpha = 1;
-  requestAnimationFrame(frame);
+  pending = !still || mix < 1 || settle-- > 0;    // the pointer's push settles over a few dozen frames
+  if (pending) requestAnimationFrame(frame);
 }
 let from = 0, to = 0, mix = 1;
 seed(); resize(); addEventListener("resize", resize);
 fromHash(); addEventListener("hashchange", fromHash);
-requestAnimationFrame(frame);
+wake();
 })();
 </script>
 </body>

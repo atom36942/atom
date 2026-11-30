@@ -5,19 +5,24 @@ import tempfile
 import unittest
 
 from fastapi import FastAPI
-from fastapi import Response
-from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from function import func_api_error
+from function import func_app_page_response
 from function import func_app_static_add
 from function import func_app_static_page_list
 from function import func_app_static_page_path
+from router import index
 
 
 class StaticTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        previous = os.getcwd()
+        os.chdir(self.temp.name)    # the page route reads ./static and ./static_extend, as Atom runs from the project root
+        self.addCleanup(os.chdir, previous)
         self.atom, self.project = os.path.join(self.temp.name, "static"), os.path.join(self.temp.name, "static_extend")
         os.makedirs(self.atom)
         self.write(self.atom, "api.html", "atom page")
@@ -27,13 +32,14 @@ class StaticTests(unittest.TestCase):
         with open(os.path.join(directory, name), "w") as file: file.write(content)
 
     def client(self):
+        """Atom's static mount and its real page route (router/index.py), with the app_state it reads."""
         app = FastAPI()
         func_app_static_add(app=app, directories=(self.atom, self.project))
-        @app.get("/page/{name}")
-        def page(name: str):    # what router/index.py does with the same helper
-            path = func_app_static_page_path(name=name, directories=(self.atom, self.project))
-            return FileResponse(path) if path else Response(status_code=404)
-        return TestClient(app)
+        app.include_router(index.router)
+        app.state.func_app_static_page_path, app.state.func_app_page_response, app.state.func_api_error = func_app_static_page_path, func_app_page_response, func_api_error
+        app.state.cache_static_version, app.state.config_page_csp, app.state.config_is_page_csp_report_only = {}, None, True
+        app.add_exception_handler(Exception, lambda request, error: JSONResponse({"status": 0}, status_code=getattr(error, "status_code", 500)))    # Atom's middleware does this in the app
+        return TestClient(app, raise_server_exceptions=False)
 
     def test_both_folders_are_served_at_static(self):
         self.write(self.project, "notes.html", "project page")
@@ -112,7 +118,7 @@ class StaticTests(unittest.TestCase):
         self.assertEqual(client.get("/page/api").text, "atom page")
         self.assertEqual(client.get("/page/cdd").text, "cdd app")
         self.assertEqual(client.get("/page/cdd?tab=overview").text, "cdd app")    # the query is the page's own; the server ignores it
-        for name in ("missing", "API", "cdd/overview", "..", ".env", "cdd.html"):
+        for name in ("missing", "API", "cdd/overview", ".env", "cdd.html"):    # ".." never reaches the route (the client resolves it to /); func_app_static_page_path refuses it below
             with self.subTest(name=name): self.assertEqual(client.get(f"/page/{name}").status_code, 404)
 
     def test_any_name_is_a_page(self):

@@ -4,10 +4,12 @@ import io
 import json
 import unittest
 
-from function.clients import func_client_postgres
-from function.pgweb import func_pgweb_query
-from function.pgweb import func_pgweb_select_body
-from function.pgweb import func_pgweb_stream
+import orjson
+
+from function.client import func_client_postgres
+from function.pgweb_query import func_pgweb_query
+from function.pgweb_common import func_pgweb_select_body
+from function.pgweb_query import func_pgweb_stream
 from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import fetch
@@ -44,7 +46,9 @@ class PgwebQueryTests(unittest.IsolatedAsyncioTestCase):
         await self.pool_read.close()
 
     async def query(self, sql, pool=None, **kwargs):
-        return await func_pgweb_query(pool=pool or self.pool, sql=sql, is_confirmed=True, **kwargs)
+        """The result as the page receives it: rows of a result set come as an orjson.Fragment (serialised once), read back here."""
+        out = await func_pgweb_query(pool=pool or self.pool, sql=sql, is_confirmed=True, **kwargs)
+        return {**out, "rows": orjson.loads(orjson.dumps(out["rows"]))}
 
     async def csv(self, sql, pool=None, **kwargs):
         return b"".join([chunk async for chunk in await func_pgweb_stream(pool=pool or self.pool, sql=sql, is_confirmed=True, **kwargs)]).decode()
@@ -87,7 +91,7 @@ class PgwebQueryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Exception, "does not exist"): await self.csv("select * from missing")
 
     async def test_a_result_stops_at_the_row_or_size_limit(self):
-        import function.pgweb as pgweb
+        import function.pgweb_query as pgweb
         out = await self.query("select id, title from item order by id")
         self.assertEqual((len(out["rows"]), out["truncated"], out["limit"]), (10000, True, "rows"))
         small = await self.query("select id from item where id <= 3 order by id")

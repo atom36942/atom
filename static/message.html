@@ -42,7 +42,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);fon
 [hidden]{display:none!important}
 h1,h2,h3{font-family:var(--font)}
 :where(button,select,input,textarea){font-family:var(--font);font-size:var(--fs);color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:var(--radius);height:var(--control-h);padding:0 12px}
-/* every dropdown draws its arrow as Pulse does: 12px in from the right edge, the text kept clear of it */
+/* every dropdown draws its arrow 12px in from the right edge, the text kept clear of it */
 select:not([multiple]):not([size]){appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 5l4 4 4-4' fill='none' stroke='%239aa0a6' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:14px;padding-right:36px}
 :root[data-theme="light"] select:not([multiple]):not([size]){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 5l4 4 4-4' fill='none' stroke='%235f6b7a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 :where(textarea){height:auto;min-height:80px;padding:8px 12px;resize:vertical;font-family:var(--mono);font-size:var(--fs-small)}
@@ -868,7 +868,7 @@ const svg = paths => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>
 const ICON = { trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', back: '<path d="m15 18-6-6 6-6"/>', chat: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>', users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>' };
 const LIST_LIMIT = 30, THREAD_LIMIT = 50, POLL_MS = 15000;
 // me: the logged-in user's id; peer: the open conversation's user {id, username, name}; messages: its rows, oldest first; after: the cursor of older ones
-// inbox: the latest message of each conversation, newest first (/my/message-inbox), after its cursor; users: the New message dialog's list (/private/user-read), after its cursor
+// inbox: the latest message of each conversation, newest first (/my/message-inbox-read), after its cursor; users: the New message dialog's list (/private/user-read), after its cursor
 const S = { me: null, peer: null, messages: [], after: null, inbox: [], inboxAfter: null, users: [], usersAfter: null, known: new Map(), query: "", inboxRun: 0, usersRun: 0, threadRun: 0 };
 let ws = null, live = false, socketOff = false, retryTimer = null, retryCount = 0, pollTimer = null, searchTimer = null, inboxTimer = null;
 
@@ -885,9 +885,9 @@ const personRow = (user, last) => {
   return `<button type="button" class="person${unread ? " unread" : ""}" data-user="${user.id}" aria-current="${user.id === S.peer?.id}"><span class="pic">${esc(Page.initials(nameOf(user)))}</span><span class="who"><strong>${esc(nameOf(user))}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${last ? `<span class="side"><time datetime="${esc(last.created_at)}">${esc(whenShort(last.created_at))}</time>${unread ? '<i class="dot" aria-label="Unread"></i>' : ""}</span>` : ""}</button>`;
 };
 
-/* ==== inbox: the latest message of each conversation, newest first (/my/message-inbox), its users read by id ==== */
+/* ==== inbox: the latest message of each conversation, newest first (/my/message-inbox-read), its users read by id ==== */
 async function inboxPage(limit, after) {
-  const page = await api("/my/message-inbox?" + new URLSearchParams({ mode: "all", limit, ...(after ? { after } : {}) }));
+  const page = await api("/my/message-inbox-read?" + new URLSearchParams({ mode: "all", limit, ...(after ? { after } : {}) }));
   const missing = [...new Set(page.obj_list.map(partnerOf))].filter(id => !S.known.has(id));
   if (missing.length) remember((await api("/private/user-read?" + new URLSearchParams({ filter: JSON.stringify([`id in ${missing.join(",")}`]), limit: missing.length }))).obj_list);
   return page;
@@ -943,12 +943,13 @@ function usersOpen() {
   usersLoad();
 }
 
-/* ==== the open conversation: history from /my/message-thread (newest first, 50 at a time, by cursor), new messages from the socket ==== */
+/* ==== the open conversation: history from /my/message-thread-read (newest first, 50 at a time, by cursor), new messages from the socket ==== */
 function select(user, open = true) {
   if (S.peer?.id !== user.id) {
+    draftSave(S.peer?.id, $("text").value);    // the text typed for the conversation left stays with it
     S.peer = { id: user.id, username: user.username, name: user.name || null };
     Page.save({ peer: S.peer });
-    S.messages = []; S.after = null; $("text").value = ""; textGrow();
+    S.messages = []; S.after = null; $("text").value = draftRead(user.id); textGrow();
     threadLoad("open");
   }
   if (open) $("app").classList.add("chatting");
@@ -963,7 +964,7 @@ async function threadLoad(mode, button) {
   const peer = S.peer, run = mode === "open" ? ++S.threadRun : S.threadRun;
   if (!peer) return;
   try {
-    const page = await api("/my/message-thread?" + new URLSearchParams({ user_id: peer.id, limit: THREAD_LIMIT, ...(mode === "older" ? { after: S.after } : {}) }));
+    const page = await api("/my/message-thread-read?" + new URLSearchParams({ user_id: peer.id, limit: THREAD_LIMIT, ...(mode === "older" ? { after: S.after } : {}) }));
     if (run !== S.threadRun || S.peer?.id !== peer.id) return;
     const log = $("log"), fromBottom = log.scrollHeight - log.scrollTop, stick = nearBottom();
     merge(page.obj_list);
@@ -999,9 +1000,27 @@ function chatRender() {
   stateRender();
 }
 const stateRender = () => { const state = live ? "Live" : retryTimer ? "Reconnecting" : ""; $("liveState").textContent = state; $("liveState").className = "pill" + (live ? " on" : ""); $("liveState").hidden = !state };
+// unsent text per conversation, in the page's storage as [[user id, text], ...]: a reload or another conversation keeps it, logout clears it; the newest DRAFTS_MAX
+const DRAFTS_MAX = 20;
+const draftsRead = () => { const drafts = Page.read().drafts; return Array.isArray(drafts) ? drafts : [] };
+const draftRead = id => draftsRead().find(([key]) => key === id)?.[1] || "";
+const draftSave = (id, text) => { if (id == null) return; const drafts = draftsRead().filter(([key]) => key !== id); if (text.trim()) drafts.push([id, text]); Page.save({ drafts: drafts.slice(-DRAFTS_MAX) }) };
+let draftTimer = null, sending = [];    // sending: messages given to the socket whose row has not come back yet, oldest first
+const SENDING_UNSURE = "The connection closed before the message was confirmed: it may have been sent. Its text is back in the box: check the conversation before sending it again.";
+// put messages back where they were typed (the open box, else that conversation's draft), after any text already there; note says why
+const sendingRestore = (items, note) => {
+  for (const s of items) {
+    const isOpen = S.peer?.id === s.peer, text = [isOpen ? $("text").value.trim() : draftRead(s.peer), s.description].filter(Boolean).join("\n");
+    if (isOpen) { $("text").value = text; textGrow() }
+    draftSave(s.peer, text);
+  }
+  if (items.length && note) toast(note, true);
+};
 const textGrow = () => { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 140) + "px" };
 const received = m => {
   if (S.peer && (partnerOf(m) === S.peer.id) && (m.created_by_id === S.me || m.received_by_id === S.me)) {
+    const pending = m.created_by_id === S.me ? sending.findIndex(s => s.peer === m.received_by_id && s.description === m.description) : -1;
+    if (pending > -1) sending.splice(pending, 1);    // the socket's own row: it was sent
     const stick = m.created_by_id === S.me || nearBottom();
     merge([m]); logRender();
     if (stick) scrollBottom();
@@ -1020,11 +1039,11 @@ async function connect() {
     const data = JSON.parse(event.data);
     if (data.type === "connected") { live = true; retryCount = 0; pollStop(); stateRender(); threadLoad("poll"); inboxRefresh() }    // catch up on what came while it was away
     else if (data.type === "message") received(data.message);
-    else if (data.type === "error") toast(data.message, true);
+    else if (data.type === "error") { toast(data.message, true); sendingRestore(sending.splice(0, 1)) }    // refused, so not stored: the oldest pending one
   };
   socket.onclose = async event => {
     if (ws === socket) ws = null;
-    live = false; stateRender();
+    live = false; stateRender(); sendingRestore(sending.splice(0), SENDING_UNSURE);
     if (!Page.loggedIn() || event.code === 1000) return;
     if (event.reason === "token expired") { const renewed = await Page.tokenRefresh(); if (renewed) return connect(); if (renewed === false) return Page.logOut(Page.EXPIRED) }
     pollStart();
@@ -1042,24 +1061,27 @@ $("send").onsubmit = async event => {
   event.preventDefault();
   const description = $("text").value.trim(), peer = S.peer;
   if (!description || !peer) return;
-  if (live && ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ received_by_id: peer.id, description })); $("text").value = ""; return textGrow() }    // the row comes back on the socket
+  clearTimeout(draftTimer);    // a save still pending from the last keystroke would keep the sent text as a draft
+  if (live && ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ received_by_id: peer.id, description })); sending.push({ peer: peer.id, description }); $("text").value = ""; draftSave(peer.id, ""); return textGrow() }    // the row comes back on the socket
   $("sendBtn").disabled = true;
   try {
     const ids = await api("/my/object-create?table=message", { method: "POST", body: JSON.stringify({ received_by_id: peer.id, description }) });
-    $("text").value = ""; textGrow();
+    if (S.peer?.id === peer.id) { $("text").value = ""; textGrow() }
+    draftSave(peer.id, "");
     if (S.peer?.id === peer.id) { merge([{ id: [ids].flat()[0], created_by_id: S.me, received_by_id: peer.id, description, created_at: new Date().toISOString(), read_at: null }]); logRender(); scrollBottom() }
     inboxRefresh();
   } catch (e) { if (e.status !== 401) toast(e.message, true) }
   finally { $("sendBtn").disabled = false }
 };
 $("text").onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("send").requestSubmit() } };
-$("text").oninput = textGrow;
+$("text").oninput = () => { textGrow(); clearTimeout(draftTimer); const id = S.peer?.id, text = $("text").value; draftTimer = setTimeout(() => draftSave(id, text), 300) };
+addEventListener("pagehide", () => { clearTimeout(draftTimer); if (S.peer) draftSave(S.peer.id, $("text").value) });
 // a message: yours as its sender (created_by_id), one sent to you as its receiver (received_by_id); it goes for both users
 function messageDelete(id) {
   const m = S.messages.find(x => x.id === id);
   if (!m) return;
   Page.form({ title: "Delete this message?", body: `<p class="quote">${esc(m.description)}</p>`, ok: "Delete", tone: "danger", submit: async () => {
-    await api("/my/object-delete?" + new URLSearchParams({ ownership_column: m.created_by_id === S.me ? "created_by_id" : "received_by_id" }), { method: "POST", body: JSON.stringify({ table: "message", ids: [id] }) });
+    await api("/my/object-delete?" + new URLSearchParams({ table: "message", ids: id, ownership_column: m.created_by_id === S.me ? "created_by_id" : "received_by_id" }), { method: "DELETE" });
     S.messages = S.messages.filter(x => x.id !== id); logRender(); inboxRefresh(); toast("Message deleted");
   } });
 }
@@ -1067,7 +1089,7 @@ function threadDelete() {
   const peer = S.peer;
   if (!peer) return;
   Page.form({ title: `Delete the conversation with ${nameOf(peer)}?`, body: '<p class="confirm-text">Every message between you two, for both of you.</p>', ok: "Delete conversation", tone: "danger", submit: async () => {
-    const { deleted_count } = await api("/my/message-delete-thread?" + new URLSearchParams({ user_id: peer.id }), { method: "DELETE" });
+    const { deleted_count } = await api("/my/message-thread-delete?" + new URLSearchParams({ user_id: peer.id }), { method: "DELETE" });
     if (S.peer?.id === peer.id) { S.messages = []; S.after = null; logRender() }
     inboxRefresh(); toast(`Conversation deleted (${deleted_count} message${deleted_count === 1 ? "" : "s"})`);
   } });
@@ -1096,7 +1118,7 @@ function chatClose() {
   clearTimeout(retryTimer); retryTimer = null; retryCount = 0; socketOff = false; pollStop();
   if (ws) { const socket = ws; ws = null; socket.close(1000) }
   live = false;
-  clearTimeout(inboxTimer);
+  clearTimeout(inboxTimer); clearTimeout(draftTimer); sending = [];
   Object.assign(S, { me: null, peer: null, messages: [], after: null, inbox: [], inboxAfter: null, users: [], usersAfter: null, query: "", known: new Map() });
   S.inboxRun++; S.usersRun++; S.threadRun++;
   $("userSearch").value = ""; $("text").value = ""; $("inbox").innerHTML = ""; $("userList").innerHTML = ""; $("log").innerHTML = "";

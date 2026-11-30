@@ -7,7 +7,7 @@ Search words in a table's text the way people search: words in any order, word f
 | `title ilike %ann%` with a `gin_trgm` index | Parts of a word, names, codes, emails |
 | `search @@ <words>` (this page) | Words in titles, descriptions, comments |
 
-## 1. Add a search column
+## Add a search column
 
 One generated column per table, from the text columns it covers, with a GIN index. Postgres fills it on every insert and update; nobody writes it.
 
@@ -19,7 +19,7 @@ One generated column per table, from the text columns it covers, with a GIN inde
 - **Weights** `A` to `D`: a match in `A` (the title) ranks above one in `B` (the description).
 - **Language**: `english` knows word forms; `simple` matches exact words (names, codes, other languages such as Hindi). Searches read the column's own language, so they always match.
 
-## 2. Search
+## Search
 
 Any read route (`/my/object-read`, `/private/object-read`, `/public/object-read`, `/admin/object-read` and their exports) takes the filter, with the words as a search box would:
 

@@ -13,7 +13,7 @@ from function.schedule import func_schedule_read
 from function.schedule import func_schedule_script_start
 from function.schedule import func_schedule_slot
 from function.schedule import func_schedule_timezone
-from function.schedule import func_script_run_message
+from function.script import func_script_run_message
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -146,7 +146,3 @@ class ScriptRunTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await func_schedule_script_start(client_postgres=pool, script="nightly", module="script_extend.nightly"), 75)
             finally: os.chdir(cwd)
         pool.execute.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

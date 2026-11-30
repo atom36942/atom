@@ -4,8 +4,8 @@ import unittest
 
 import jwt
 
-from function import func_mfa_token_decode
-from function import func_mfa_token_encode
+from function import func_totp_mfa_token_decode
+from function import func_totp_mfa_token_encode
 from function import func_totp_code
 from function import func_totp_decrypt
 from function import func_totp_encrypt
@@ -58,12 +58,8 @@ class TotpSecretTests(unittest.TestCase):
 
 class MfaTokenTests(unittest.TestCase):
     def test_round_trip_and_refusals(self):
-        self.assertEqual(func_mfa_token_decode(mfa_token=func_mfa_token_encode(user_id=42, config_token_secret_key=JWT_KEY), config_token_secret_key=JWT_KEY), 42)
+        self.assertEqual(func_totp_mfa_token_decode(mfa_token=func_totp_mfa_token_encode(user_id=42, config_token_secret_key=JWT_KEY), config_token_secret_key=JWT_KEY), 42)
         access = jwt.encode({"exp": int(time.time()) + 60, "data": '{"id": 42}', "type": "access"}, JWT_KEY)
         expired = jwt.encode({"exp": 1, "data": '{"id": 42}', "type": "mfa"}, JWT_KEY)
-        for label, token in (("an access token", access), ("expired", expired), ("garbage", "x"), ("other key", func_mfa_token_encode(user_id=42, config_token_secret_key="y" * 40))):
-            with self.subTest(label), self.assertRaisesRegex(Exception, "mfa token invalid or expired"): func_mfa_token_decode(mfa_token=token, config_token_secret_key=JWT_KEY)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        for label, token in (("an access token", access), ("expired", expired), ("garbage", "x"), ("other key", func_totp_mfa_token_encode(user_id=42, config_token_secret_key="y" * 40))):
+            with self.subTest(label), self.assertRaisesRegex(Exception, "mfa token invalid or expired"): func_totp_mfa_token_decode(mfa_token=token, config_token_secret_key=JWT_KEY)

@@ -8,6 +8,7 @@ import unittest
 from types import SimpleNamespace
 
 import asyncpg
+from argon2 import PasswordHasher
 
 import function
 from function import func_postgres_schema_check
@@ -20,7 +21,8 @@ from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import requires_postgres
 
-PASSWORD_HASH = "$argon2id$v=19$m=1024,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA"
+ROOT_PASSWORD = "root-test-password"
+HASHER = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
 
 
 def title_as_varchar(config):
@@ -36,7 +38,7 @@ class SchemaPlanTests(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(self.url, min_size=1, max_size=3)
         self.app_state = SimpleNamespace(**{name: getattr(function, name) for name in function.__all__})
         self.config = config_postgres_schema_master()
-        await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=self.config, root_user_password_hash=PASSWORD_HASH)
+        await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=self.config, root_user_password=ROOT_PASSWORD, client_password_hasher=HASHER)
 
     async def asyncTearDown(self):
         await self.pool.close()
@@ -54,7 +56,7 @@ class SchemaPlanTests(unittest.IsolatedAsyncioTestCase):
         types = ["timestamp", "timestamptz", "time", "timetz", "double precision", "float", "real", "char(2)", "character(2)", "int2", "int4", "int8", "integer", "smallint", "bigint", "decimal(10,2)", "numeric(10,2)", "boolean", "varchar(20)", "bit varying(8)"]
         config = copy.deepcopy(self.config)
         config["table"]["type_names"] = {"column": [{"name": "id", "datatype": "bigint", "identity": "always", "is_primary_key": True}, *[{"name": f"c{i}", "datatype": datatype} for i, datatype in enumerate(types)]]}
-        await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=config, root_user_password_hash=PASSWORD_HASH)
+        await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=config, root_user_password=ROOT_PASSWORD, client_password_hasher=HASHER)
         plan = await func_postgres_schema_plan(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=config)
         self.assertEqual([step["sql"] for step in plan if not step["is_routine"]], [], "an unchanged column is never rewritten")
 
@@ -75,11 +77,11 @@ class SchemaPlanTests(unittest.IsolatedAsyncioTestCase):
             await holder.execute("BEGIN; LOCK TABLE test IN ACCESS SHARE MODE")    # another session reading the table in a long transaction
             started = time.perf_counter()
             with self.assertRaisesRegex(Exception, r"schema init: a table stayed locked by other sessions for over 1 s .*nothing was changed"):
-                await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=title_as_varchar(self.config), root_user_password_hash=PASSWORD_HASH, lock_timeout_sec=1)
+                await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=title_as_varchar(self.config), root_user_password=ROOT_PASSWORD, client_password_hasher=HASHER, lock_timeout_sec=1)
             self.assertLess(time.perf_counter() - started, 5)
         finally: await holder.close()
         self.assertEqual(await self.title_type(), "text", "the whole change was rolled back")
-        await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=title_as_varchar(self.config), root_user_password_hash=PASSWORD_HASH, lock_timeout_sec=1)
+        await func_postgres_schema_init(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=title_as_varchar(self.config), root_user_password=ROOT_PASSWORD, client_password_hasher=HASHER, lock_timeout_sec=1)
         self.assertEqual(await self.title_type(), "character varying", "once the table is free, the same start goes through")
 
     async def test_with_init_off_startup_checks_and_changes_nothing(self):
@@ -93,7 +95,3 @@ class SchemaPlanTests(unittest.IsolatedAsyncioTestCase):
         await plan_apply(postgres_url=self.url, config=config["config_postgres_schema_master"], database="master", root_user_password="root-test-password", lock_timeout_sec=config["config_postgres_lock_timeout_sec"])
         self.assertEqual(await self.title_type(), "character varying")
         self.assertEqual(await func_postgres_schema_check(app_state=self.app_state, client_postgres=self.pool, config_postgres_schema=config["config_postgres_schema_master"]), "schema check done")
-
-
-if __name__ == "__main__":
-    unittest.main()

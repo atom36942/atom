@@ -1,6 +1,6 @@
 # User management
 
-An optional feature: a page where some of an app's own users create and manage the app's other users (Atom's own pages don't have it). Build it only when the app needs it; it is not part of the login flow ([frontend.md](frontend.md)) every page has. Atom has every route it needs: never write a project user API.
+An optional page where some of an app's users create and manage its other users (Atom's own pages don't have it). Not part of the login flow every page has ([frontend.md](frontend.md)). Atom has every route it needs: never write a project user API.
 
 ## Backend: grants only
 - Users live in the `master` database only: every user route reads and writes `master`, whatever `?connection=` a page uses for its data.
@@ -8,9 +8,10 @@ An optional feature: a page where some of an app's own users create and manage t
 - A manager holds the whole route: they can change any user, including `role` and `permissions` (their own too). Grant 70 only to people you would trust as admin ([auth-permission.md](auth-permission.md#admin-routes-one-id-each)).
 - What the list shows: `/private/user-read` returns the `users` columns in `config_users_private_read_column`; add `last_active_at` and the profile columns Edit profile needs to it in `config_extend.py`.
 - Set `config_api_global_user_check_deactivated = "realtime"` so a deactivated user is signed out at their next request, not at their next token renewal.
-- Routes in full: [auth.md](auth.md#4-managing-users).
+- Routes in full: [auth.md](auth.md).
 
-## Page (Defaults: what the page calls; its look is the project's own)
+## Page
+Defaults: what the page calls; its look is the project's own.
 - The list: `GET /private/user-read` (the `config_users_private_read_column` columns) filtered to the app's roles (`role = 2`, several: `role in 2,3`), plus `deactivated_at is null` / `is not null` and `{"username": "ilike,%text%"}` when chosen; cursor paging, newest first. Status is Active while `deactivated_at` is empty; `last_active_at` is set at most every 5 minutes by `/my/profile`.
 - The roles it manages are one list in the page (`USERS_ROLES`); New user offers only those, and their labels come from `/info` (`info.int_mapping.master.users.role`, set in `config_users_role_label`).
 - New user (69): `POST /admin/user-create` `{username, password, role, ...profile columns}` → `{"id": ...}`; profile columns go in the same insert, while the `config_users_update_alone_column` columns (`email`, `mobile`) and those `write_blocked` for `my` or `admin` (`permissions`, `deactivated_at`, ...) are set afterwards with an update.

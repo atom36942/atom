@@ -3,8 +3,8 @@ import unittest
 from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 
-from function.middleware import func_middleware_check_role
-from function.middleware import func_middleware_check_user_status
+from function.middleware import func_middleware_role_check
+from function.middleware import func_middleware_user_status_check
 from function.middleware import func_middleware_user_row_reader
 
 USER = {"id": 7}
@@ -22,9 +22,9 @@ def pool_returning(rows):
 async def run_checks(pool, *, modes=("realtime", "realtime", "realtime"), roles=(2,)):
     read = func_middleware_user_row_reader(client_postgres=pool, user_dict=USER)
     shared = {"client_postgres": pool, "client_redis": None, "config_redis_cache_ttl_sec": 60, "user_row_read": read}
-    await func_middleware_check_role(user_dict=USER, user_check_role={"mode": modes[0], "roles": list(roles)}, cache_users_role={}, **shared)
-    await func_middleware_check_user_status(user_dict=USER, user_check={"mode": modes[2]}, column="deleted_at", cache_users={}, **shared)    # deleted first, as in main.py and at login
-    await func_middleware_check_user_status(user_dict=USER, user_check={"mode": modes[1]}, column="deactivated_at", cache_users={}, **shared)
+    await func_middleware_role_check(user_dict=USER, user_check_role={"mode": modes[0], "roles": list(roles)}, cache_users_role={}, **shared)
+    await func_middleware_user_status_check(user_dict=USER, user_check={"mode": modes[2]}, column="deleted_at", cache_users={}, **shared)    # deleted first, as in main.py and at login
+    await func_middleware_user_status_check(user_dict=USER, user_check={"mode": modes[1]}, column="deactivated_at", cache_users={}, **shared)
 
 
 class UserRowReaderTests(unittest.IsolatedAsyncioTestCase):
@@ -43,7 +43,7 @@ class UserRowReaderTests(unittest.IsolatedAsyncioTestCase):
     async def test_token_only_checks_never_query(self):
         pool, conn = pool_returning([])
         read = func_middleware_user_row_reader(client_postgres=pool, user_dict=USER)
-        await func_middleware_check_role(user_dict={"id": 7, "role": 2}, user_check_role={"mode": "token", "roles": [2]}, client_postgres=pool, client_redis=None, cache_users_role={}, config_redis_cache_ttl_sec=60, user_row_read=read)
+        await func_middleware_role_check(user_dict={"id": 7, "role": 2}, user_check_role={"mode": "token", "roles": [2]}, client_postgres=pool, client_redis=None, cache_users_role={}, config_redis_cache_ttl_sec=60, user_row_read=read)
         conn.fetch.assert_not_awaited()
 
     async def test_errors_and_their_order_stay_the_same(self):
@@ -62,9 +62,5 @@ class UserRowReaderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_pool_is_a_server_error(self):
         read = func_middleware_user_row_reader(client_postgres=None, user_dict=USER)
-        with self.assertRaisesRegex(Exception, "postgres client missing"):
+        with self.assertRaisesRegex(Exception, "postgres client not initialized"):
             await read()
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -46,7 +46,3 @@ class SlowQueriesTests(unittest.IsolatedAsyncioTestCase):
         self.conn.fetchval.return_value = None
         with self.assertRaisesRegex(Exception, "not enabled"):
             await func_postgres_slow_queries_reset(client_postgres=self.pool)
-
-
-if __name__ == "__main__":
-    unittest.main()

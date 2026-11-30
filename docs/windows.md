@@ -1,6 +1,5 @@
-# 🪟 Windows
-
-The readme's steps in PowerShell. Paths use `venv\Scripts\` instead of `venv/bin/`, and the `py` launcher instead of `python3`.
+# Windows
+The readme's steps in PowerShell: `venv\Scripts\` instead of `venv/bin/`, and the `py` launcher instead of `python3`.
 
 ## Installation
 ```powershell
@@ -48,4 +47,4 @@ venv\Scripts\python -m script.check
 ## Notes
 - Keep the project out of OneDrive or Dropbox; their file syncing locks files in `venv\`.
 - When the `Dockerfile` moves to a new Python, install it from python.org before the next sync.
-- More on sync and recovery: [sync.md](sync.md).
+- More on sync: [sync.md](sync.md).

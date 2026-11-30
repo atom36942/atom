@@ -24,6 +24,9 @@ class AtomPageTests(unittest.TestCase):
     def test_links_to_the_public_repository(self):
         self.assertIn('href="https://github.com/atom36942/atom"', PAGE)
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_animation_glides_home_and_idles_when_still(self):
+        frame = PAGE[PAGE.index("function frame(now)"):PAGE.index("let from = 0, to = 0, mix = 1;")]
+        self.assertIn("if (still) { from = to = g; mix = 1 }", frame, "only reduced motion jumps: going back to the atom glides like any other change")
+        self.assertNotRegex(frame, r"\bp = g\b")
+        self.assertRegex(frame, r"pending = !still \|\| mix < 1 \|\| settle-- > 0;.*\n\s*if \(pending\) requestAnimationFrame\(frame\);", "the next frame only while something moves")
+        self.assertNotIn("getComputedStyle(document.body).fontFamily}", frame, "the font is read once, not every frame")

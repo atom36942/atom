@@ -1,12 +1,11 @@
 """Webhooks end to end: admin create, send in the caller's transaction, signed delivery, retry, failure, skips.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database. Deliveries go to an
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database. Deliveries go to an
 httpx.MockTransport, and the URL check is patched where a test needs a local URL, so nothing leaves the machine.
 """
 import asyncio
 import hashlib
 import hmac
-import unittest
 from unittest.mock import AsyncMock
 from unittest.mock import patch
 
@@ -15,32 +14,23 @@ import httpx
 import orjson
 
 import function.webhook as webhook
-from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
+from tests.integration.support import AppTestCase
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
 URL = "https://partner.test/hook"
+ADDRESS = "93.184.215.14"    # the address the URL check passed: the delivery connects to it, with the URL's host name
 SECRET = webhook.func_webhook_secret_create()    # made per run: no secret-shaped string in the repo
 
 
 @requires_postgres
-class WebhookTests(unittest.TestCase):
+class WebhookTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
-        cls.admin = {"Authorization": "Bearer " + app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})}
-        cls.alice = {"Authorization": "Bearer " + app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "alice", "password": "alice-pass"})}
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
+        cls.db_name, cls.url = cls.database_create()
+        cls.app_boot()
+        cls.admin = cls.bearer_login()
+        cls.alice = cls.bearer_login(username="alice", password="alice-pass", role=5)
 
     def setUp(self):
         fetch(self.url, "DELETE FROM queue_job WHERE task = 'webhook_deliver'")
@@ -58,9 +48,9 @@ class WebhookTests(unittest.TestCase):
     def jobs(self):
         return fetch(self.url, "SELECT payload, status, attempt, error FROM queue_job WHERE task = 'webhook_deliver' ORDER BY id")
 
-    def run_async(self, steps):
+    def run_async(self, steps, pool_max=3):
         async def run():
-            pool = await asyncpg.create_pool(self.url, min_size=1, max_size=3)
+            pool = await asyncpg.create_pool(self.url, min_size=1, max_size=pool_max)
             def receive(request):
                 self.requests.append(request)
                 return httpx.Response(self.answer)
@@ -72,13 +62,13 @@ class WebhookTests(unittest.TestCase):
         return asyncio.run(run())
 
     def take(self, pool, http, retry_max=3):
-        async def run(payload):
-            try: await webhook.func_webhook_deliver(client_postgres=pool, client_http=http, payload=payload, timeout_sec=5)
+        async def run(payload, conn):
+            try: await webhook.func_webhook_deliver(client_postgres=conn, client_http=http, payload=payload, timeout_sec=5)
             except Exception as e: return e
         return webhook.func_queue_postgres_job_take(client_postgres=pool, task="webhook_deliver", run=run, retry_max=retry_max, retry_wait_sec=60)
 
     def test_admin_creates_a_webhook_and_sees_its_secret_once(self):
-        with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=URL)):
+        with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=ADDRESS)):
             created = self.message(self.client.post("/admin/webhook-create", json={"url": URL, "events": ["shipment.delivered", "shipment.delivered"]}, headers=self.admin))
         self.assertTrue(created["secret"].startswith("whsec_"))
         self.assertEqual((created["events"], created["is_active"]), (["shipment.delivered"], True))
@@ -95,12 +85,12 @@ class WebhookTests(unittest.TestCase):
         self.webhook_add(["shipment.delivered"], is_active=False)
         async def steps(pool, http):
             queued = await webhook.func_webhook_send(client_postgres=pool, event="shipment.delivered", data={"shipment_id": 881})
-            with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=URL)): outcome = await self.take(pool, http)
+            with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=ADDRESS)): outcome = await self.take(pool, http)
             return queued, outcome
         self.assertEqual(self.run_async(steps), (1, "done"))
         self.assertEqual(self.jobs(), [])
         [request] = self.requests
-        self.assertEqual(str(request.url), URL)
+        self.assertEqual((str(request.url), request.headers["host"]), (URL, "partner.test"))
         body = orjson.loads(request.content)
         self.assertEqual((body["type"], body["data"]), ("shipment.delivered", {"shipment_id": 881}))
         self.assertTrue(request.headers["webhook-id"].startswith("msg_"))
@@ -112,7 +102,7 @@ class WebhookTests(unittest.TestCase):
         self.answer = 500
         async def steps(pool, http):
             await webhook.func_webhook_send(client_postgres=pool, event="task.closed", data={})
-            with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=URL)):
+            with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=ADDRESS)):
                 first = await self.take(pool, http, retry_max=1)
                 await pool.execute("UPDATE queue_job SET run_at = now() WHERE task = 'webhook_deliver'")
                 second = await self.take(pool, http, retry_max=1)
@@ -121,6 +111,22 @@ class WebhookTests(unittest.TestCase):
         [job] = self.jobs()
         self.assertEqual((job["status"], job["attempt"], job["error"]), (2, 2, "Exception: webhook answered 500"))
         self.assertEqual(len({r.headers["webhook-id"] for r in self.requests}), 1)    # a retry keeps its id, so the receiver can drop a duplicate
+
+    def test_the_delivery_loops_deliver_on_a_one_connection_pool(self):
+        self.webhook_add(["task.closed"])
+        async def steps(pool, http):
+            for n in range(3): await webhook.func_webhook_send(client_postgres=pool, event="task.closed", data={"n": n})
+            with patch.object(webhook, "func_webhook_url_check", AsyncMock(return_value=ADDRESS)), patch.object(webhook, "func_webhook_client", lambda: http):
+                task = asyncio.create_task(webhook.func_webhook_deliver_periodic_task(client_postgres=pool, runtime_error_count={}, poll_sec=0.05))
+                try:
+                    for _ in range(200):    # before 34.0.0's fix a delivery waited forever for a second connection
+                        if len(self.requests) >= 3: break
+                        await asyncio.sleep(0.05)
+                    return await pool.fetchval("SELECT count(*) FROM queue_job WHERE task = 'webhook_deliver'")
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual(self.run_async(steps, pool_max=1), 0)
 
     def test_rollback_queues_nothing(self):
         self.webhook_add(["task.closed"])
@@ -167,7 +173,3 @@ class WebhookTests(unittest.TestCase):
         finally:
             route.clear()
             route.update(saved)
-
-
-if __name__ == "__main__":
-    unittest.main()

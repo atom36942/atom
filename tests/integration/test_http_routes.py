@@ -1,24 +1,22 @@
 """HTTP coverage for the remaining routes: permissions, CRUD, messages, admin tools, auth, missing services.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database.
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database.
 """
 import csv
+import functools
 import gc
 import io
 import json
 import time
-import unittest
 import warnings
 from contextlib import redirect_stdout
+from urllib.parse import urlsplit
 
 from fastapi.routing import APIRoute
 
+from tests.integration.support import AppTestCase
 from tests.integration.support import REPO_ROOT
 from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
@@ -26,13 +24,13 @@ FILE = ("rows.csv", b"key\n1\n", "text/csv")
 
 # Routes that need a service the test app does not configure: (method, path, request kwargs, expected 500 message).
 MISSING_SERVICE_ROUTES = [
-    ("post", "/admin/blob-container-sas", {"params": {"service": "azure", "container": "c"}}, "blob client not initialized"),
-    ("post", "/admin/blob-preview-urls", {"json": {"service": "s3", "urls": ["https://b.s3.amazonaws.com/x"]}}, "blob client not initialized"),
-    ("get", "/admin/blob-container-read", {"params": {"service": "s3"}}, "blob client not initialized"),
-    ("post", "/admin/blob-container-ops", {"params": {"service": "s3", "container": "c", "mode": "create"}}, "blob client not initialized"),
-    ("post", "/admin/blob-delete-url", {"json": {"service": "s3", "url": ["https://b.s3.amazonaws.com/x"]}}, "blob client not initialized"),
+    ("post", "/admin/blob-container-sas-create", {"params": {"service": "azure", "container": "c"}}, "azure blob client not initialized"),
+    ("post", "/admin/blob-preview-url-read", {"json": {"service": "s3", "urls": ["https://b.s3.amazonaws.com/x"]}}, "s3 blob client not initialized"),
+    ("get", "/admin/blob-container-read", {"params": {"service": "s3"}}, "s3 blob client not initialized"),
+    ("post", "/admin/blob-container-update", {"params": {"service": "s3", "container": "c", "mode": "create"}}, "s3 blob client not initialized"),
+    ("post", "/admin/blob-delete-url", {"json": {"service": "s3", "url": ["https://b.s3.amazonaws.com/x"]}}, "s3 blob client not initialized"),
     ("post", "/admin/mongodb-import", {"data": {"mode": "create", "database": "d", "table": "t"}, "files": {"file": FILE}}, "mongodb client not initialized"),
-    ("post", "/admin/postgres-query-ai", {"json": {"question": "count users"}}, "Gemini client not initialized"),
+    ("post", "/admin/postgres-query-ai", {"json": {"question": "count users"}}, "gemini client not initialized"),
     ("post", "/admin/mssql-query-runner-write", {"json": {"sql": "select 1"}}, "MSSQL client not initialized"),
     ("post", "/admin/mssql-query-runner-read", {"json": {"sql": "select 1"}}, "MSSQL client not initialized"),
     ("post", "/admin/mssql-query-runner-read-export", {"json": {"sql": "select 1"}}, "MSSQL client not initialized"),
@@ -40,38 +38,33 @@ MISSING_SERVICE_ROUTES = [
     ("post", "/admin/clickhouse-query-runner-read", {"json": {"sql": "select 1"}}, "clickhouse client not initialized"),
     ("post", "/admin/clickhouse-query-runner-read-export", {"json": {"sql": "select 1"}}, "clickhouse client not initialized"),
     ("post", "/admin/clickhouse-query-ai", {"json": {"question": "q"}}, "clickhouse client not initialized"),
-    ("post", "/my/object-create-mongodb", {"params": {"database": "d", "table": "t"}, "json": {"a": 1}}, "mongodb client not initialized"),
-    ("post", "/my/blob-preview-urls", {"json": {"service": "s3", "urls": ["x"]}}, "blob client not initialized"),
-    ("post", "/my/blob-delete-url", {"json": {"service": "s3", "url": ["x"]}}, "blob client not initialized"),
-    ("post", "/my/object-create", {"params": {"table": "test", "broker": "redis"}, "json": {"title": "queued"}}, "redis producer not initialized"),
-    ("post", "/private/send-email", {"json": {"service": "ses", "sender": "a@b.test", "to": ["x@y.test"], "subject": "s", "text": "t"}}, "email client not initialized"),
-    ("post", "/private/blob-upload-file", {"data": {"service": "s3", "container": "c"}, "files": {"file": FILE}}, "required postgres/blob client not initialized"),
-    ("post", "/private/blob-upload-presigned", {"params": {"service": "s3", "container": "c"}}, "required postgres/blob client not initialized"),
-    ("post", "/public/otp-send-email", {"params": {"service": "ses", "sender": "a@b.test", "email": "x@y.test"}}, "SES client not initialized"),
-    ("post", "/public/otp-send-mobile", {"params": {"service": "sns", "mobile": "+911234567890"}}, "SNS client not initialized"),
-    ("post", "/public/otp-send-mobile-sns-template", {"json": {"mobile": "+911234567890", "message": "m", "template_id": "t", "entity_id": "e", "sender_id": "s"}}, "SNS client not initialized"),
+    ("post", "/my/mongodb-object-create", {"params": {"database": "d", "table": "t"}, "json": {"a": 1}}, "mongodb client not initialized"),
+    ("post", "/my/blob-preview-url-read", {"json": {"service": "s3", "urls": ["x"]}}, "s3 blob client not initialized"),
+    ("post", "/my/blob-delete-url", {"json": {"service": "s3", "url": ["x"]}}, "s3 blob client not initialized"),
+    ("post", "/my/object-create", {"params": {"table": "test", "broker": "redis"}, "json": {"title": "queued"}}, "redis producer client not initialized"),
+    ("post", "/private/email-send", {"json": {"service": "ses", "sender": "a@b.test", "to": ["x@y.test"], "subject": "s", "text": "t"}}, "SES client not initialized"),
+    ("post", "/private/blob-upload-file", {"data": {"service": "s3", "container": "c"}, "files": {"file": FILE}}, "s3 blob client not initialized"),
+    ("post", "/private/blob-upload-presigned", {"params": {"service": "s3", "container": "c"}}, "s3 blob client not initialized"),
+    ("post", "/public/otp-send-email", {"json": {"service": "ses", "email": "x@y.test"}}, "config_otp_email_sender not configured"),
+    ("post", "/public/otp-send-mobile", {"json": {"service": "sns", "mobile": "+911234567890"}}, "SNS client not initialized"),
+    ("post", "/public/otp-send-mobile-sns-template", {"json": {"mobile": "+911234567890"}}, "config_sns_otp_template not configured"),
     ("post", "/auth/login-password", {"json": {"password": "x"}}, "config_login_password not configured"),
 ]
 
 
 @requires_postgres
-class HttpRouteTests(unittest.TestCase):
+class HttpRouteTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
+        cls.db_name, cls.url = cls.database_create()
         # "/" serves config_root_html_path, which is relative to the working directory; the test app runs from a temp dir
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url, "config_root_html_path": str(REPO_ROOT / "static" / "home.html")})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.app_boot(env={"config_root_html_path": str(REPO_ROOT / "static" / "home.html")})
+        cls.app.state.config_api["/admin/postgres-query-runner-write"]["is_active"] = True    # shipped off; a project turns it on in config_extend.py
         cls.admin = app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})
         cls.alice = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "alice", "password": "alice-pass"})
         cls.bob = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "bob", "password": "bob-pass"})
         cls.alice_id = cls.client.get("/my/profile", headers=cls.auth(cls.alice)).json()["message"]["id"]
         cls.bob_id = cls.client.get("/my/profile", headers=cls.auth(cls.bob)).json()["message"]["id"]
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
 
     @staticmethod
     def auth(token):
@@ -97,8 +90,8 @@ class HttpRouteTests(unittest.TestCase):
         enum = lambda path, method, name: next(p["schema"].get("enum") for p in paths[path][method]["parameters"] if p["name"] == name)
         self.assertEqual(enum("/my/object-read", "get", "ownership_column"), ["created_by_id", "received_by_id", "user_id"])    # created_by_id, then every column whose ownership lists read
         self.assertEqual(enum("/my/object-update", "put", "ownership_column"), ["created_by_id"])
-        self.assertEqual(enum("/my/object-delete", "post", "ownership_column"), ["created_by_id", "received_by_id"])
-        self.assertEqual((enum("/my/object-delete", "post", "mode"), enum("/admin/object-delete", "post", "mode"), enum("/admin/user-delete", "delete", "mode")), (["hard", "soft"], ["hard", "soft", "restore"], ["hard", "soft", "restore"]))
+        self.assertEqual(enum("/my/object-delete", "delete", "ownership_column"), ["created_by_id", "received_by_id"])
+        self.assertEqual((enum("/my/object-delete", "delete", "mode"), enum("/admin/object-delete", "delete", "mode"), enum("/admin/user-delete", "delete", "mode")), (["hard", "soft"], ["hard", "soft", "restore"], ["hard", "soft", "restore"]))
 
     def test_a_user_soft_delete_and_restore_are_filled_by_atom(self):
         carol = app_login(self.client, path="/auth/signup-username-password", body={"role": 5, "username": "carol", "password": "carol-pass"})
@@ -173,12 +166,12 @@ class HttpRouteTests(unittest.TestCase):
     def test_my_crud_lifecycle_and_ownership(self):
         [row_id] = self.message(self.client.post("/my/object-create", params={"table": "test"}, json={"title": "mine"}, headers=self.auth(self.alice)))
         self.assertEqual(self.message(self.client.put("/my/object-update", params={"table": "test"}, json={"id": row_id, "title": "hacked"}, headers=self.auth(self.bob))), [])
-        self.assertEqual(self.message(self.client.post("/my/object-delete", json={"table": "test", "ids": [row_id]}, headers=self.auth(self.bob))), "0 ids deleted")
+        self.assertEqual(self.message(self.client.delete("/my/object-delete", params={"table": "test", "ids": [row_id]}, headers=self.auth(self.bob))), "0 ids deleted")
         self.assertEqual(fetch(self.url, "SELECT title FROM test WHERE id = $1", row_id), [{"title": "mine"}])
         self.assertEqual(self.message(self.client.put("/my/object-update", params={"table": "test"}, json={"id": row_id, "title": "edited"}, headers=self.auth(self.alice))), [row_id])
         read = self.message(self.client.get("/my/object-read", params={"table": "test", "filter": json.dumps([f"id = {row_id}"])}, headers=self.auth(self.alice)))
         self.assertEqual([(r["title"], r["updated_by_id"]) for r in read["obj_list"]], [("edited", self.alice_id)])
-        self.assertEqual(self.message(self.client.post("/my/object-delete", json={"table": "test", "ids": [row_id]}, headers=self.auth(self.alice))), "1 ids deleted")
+        self.assertEqual(self.message(self.client.delete("/my/object-delete", params={"table": "test", "ids": [row_id]}, headers=self.auth(self.alice))), "1 ids deleted")
 
     def test_object_read_pages_after_the_last_id(self):
         ids = self.message(self.client.post("/my/object-create", params={"table": "test"}, json={"obj_list": [{"title": f"page-{i}"} for i in range(5)]}, headers=self.auth(self.alice)))
@@ -247,7 +240,7 @@ class HttpRouteTests(unittest.TestCase):
         [row_id] = self.message(self.client.post("/admin/object-create", params={"table": "test"}, json={"title": "by admin"}, headers=self.auth(self.admin)))
         self.assertEqual(self.message(self.client.put("/admin/object-update", params={"table": "test"}, json={"id": row_id, "title": "admin edit"}, headers=self.auth(self.admin))), [row_id])
         self.assertEqual(fetch(self.url, "SELECT title FROM test WHERE id = $1", row_id), [{"title": "admin edit"}])
-        self.assertEqual(self.message(self.client.post("/admin/object-delete", json={"table": "test", "ids": [row_id]}, headers=self.auth(self.admin))), "1 ids deleted")
+        self.assertEqual(self.message(self.client.delete("/admin/object-delete", params={"table": "test", "ids": [row_id]}, headers=self.auth(self.admin))), "1 ids deleted")
 
     def test_public_and_private_reads_respect_table_allowlists(self):
         self.message(self.client.post("/public/object-create", params={"table": "test"}, json={"title": "public row"}))
@@ -294,7 +287,7 @@ class HttpRouteTests(unittest.TestCase):
         self.message(self.client.post("/public/object-create", params={"table": "test"}, json={"obj_list": [{"title": "board", "type": 7}] * 3 + [{"title": "board", "type": 8}]}))
         def read(**params):
             return self.message(self.client.get("/private/object-read", params={key: json.dumps(value) if key in ("filter", "group_values") else value for key, value in params.items()}, headers=self.auth(self.alice)))
-        result = read(table="test", group_column="type", group_values=[7, 8, 9], filter=["title = board"], limit=2, column="id,type")
+        result = read(table="test", group_column="type", group_values=[7, 8, 9, "7"], filter=["title = board"], limit=2, column="id,type")    # 7 and "7" are one group
         expected = {value: [r["id"] for r in fetch(self.url, "SELECT id FROM test WHERE title = 'board' AND type = $1 ORDER BY id DESC", value)] for value in (7, 8, 9)}
         self.assertEqual(set(result["groups"]), {"7", "8", "9"})
         self.assertEqual([r["id"] for r in result["groups"]["7"]["obj_list"]], expected[7][:2])
@@ -304,7 +297,7 @@ class HttpRouteTests(unittest.TestCase):
         self.assertIsNone(result["groups"]["8"]["after"])
         rest = read(table="test", filter=["title = board", "type = 7"], after=result["groups"]["7"]["after"], limit=2)
         self.assertEqual([r["id"] for r in rest["obj_list"]], expected[7][2:])
-        for params, status in (({"group_column": "type"}, 400), ({"group_column": "password", "group_values": [1]}, 400), ({"group_column": "type", "group_values": [7], "page": 2}, 400), ({"group_column": "nope", "group_values": [1]}, 400), ({"group_column": "type", "group_values": list(range(51))}, 400)):
+        for params, status in (({"group_column": "type"}, 400), ({"group_column": "password", "group_values": [1]}, 400), ({"group_column": "type", "group_values": [7], "page": 2}, 400), ({"group_column": "nope", "group_values": [1]}, 400), ({"group_column": "type", "group_values": list(range(51))}, 400), ({"group_column": "type", "group_values": [7, None]}, 400)):
             with self.subTest(params=params):
                 self.message(self.client.get("/private/object-read", params={"table": "test", **{key: json.dumps(value) if key == "group_values" else value for key, value in params.items()}}, headers=self.auth(self.alice)), status)
 
@@ -313,19 +306,19 @@ class HttpRouteTests(unittest.TestCase):
         filter_grouped = json.dumps(["title = grouped"])
         for scope, headers in (("public", {}), ("private", self.auth(self.alice))):
             with self.subTest(scope=scope):
-                groupby = self.message(self.client.get(f"/{scope}/table-column-groupby", params={"table": "test", "col": json.dumps(["title"]), "filter": filter_grouped}, headers=headers))
+                groupby = self.message(self.client.get(f"/{scope}/table-column-groupby", params={"table": "test", "column": json.dumps(["title"]), "filter": filter_grouped}, headers=headers))
                 self.assertEqual(groupby["obj_list"], [{"title": "grouped", "count": 2}])
-                distinct = self.message(self.client.get(f"/{scope}/table-column-distinct", params={"table": "test", "col": "title", "filter": filter_grouped}, headers=headers))
+                distinct = self.message(self.client.get(f"/{scope}/table-column-distinct", params={"table": "test", "column": "title", "filter": filter_grouped}, headers=headers))
                 self.assertEqual(distinct["item_list"], ["grouped"])
 
     # 3. messages
     def test_message_inbox_thread_and_mark_read(self):
         self.message(self.client.post("/my/object-create", params={"table": "message"}, json={"received_by_id": self.bob_id, "description": "hi bob"}, headers=self.auth(self.alice)))
-        unread = self.message(self.client.get("/my/message-inbox", params={"mode": "unread"}, headers=self.auth(self.bob)))["obj_list"]
+        unread = self.message(self.client.get("/my/message-inbox-read", params={"mode": "unread"}, headers=self.auth(self.bob)))["obj_list"]
         self.assertEqual([m["description"] for m in unread], ["hi bob"])
-        thread = self.message(self.client.get("/my/message-thread", params={"user_id": self.alice_id}, headers=self.auth(self.bob)))["obj_list"]
+        thread = self.message(self.client.get("/my/message-thread-read", params={"user_id": self.alice_id}, headers=self.auth(self.bob)))["obj_list"]
         self.assertEqual([m["description"] for m in thread], ["hi bob"])
-        self.assertEqual(self.message(self.client.get("/my/message-inbox", params={"mode": "unread"}, headers=self.auth(self.bob)))["obj_list"], [])
+        self.assertEqual(self.message(self.client.get("/my/message-inbox-read", params={"mode": "unread"}, headers=self.auth(self.bob)))["obj_list"], [])
         self.assertEqual(fetch(self.url, "SELECT read_at IS NOT NULL AS is_read FROM message WHERE description = 'hi bob'"), [{"is_read": True}])
 
     def test_message_inbox_keeps_each_pair_apart_and_skips_soft_deleted(self):
@@ -334,9 +327,9 @@ class HttpRouteTests(unittest.TestCase):
         for sender, receiver, text in ((self.alice_id, low, "pair low"), (high, self.alice_id, "pair high"), (self.alice_id, gone, "pair gone")):
             fetch(self.url, "INSERT INTO message (created_by_id, received_by_id, description) VALUES ($1, $2, $3)", sender, receiver, text)
         fetch(self.url, "UPDATE message SET deleted_at = now() WHERE description = 'pair gone'")
-        inbox = self.message(self.client.get("/my/message-inbox", params={"mode": "all", "limit": 100}, headers=self.auth(self.alice)))["obj_list"]
+        inbox = self.message(self.client.get("/my/message-inbox-read", params={"mode": "all", "limit": 100}, headers=self.auth(self.alice)))["obj_list"]
         self.assertEqual(sorted(m["description"] for m in inbox if m["description"].startswith("pair ")), ["pair high", "pair low"])
-        self.assertEqual(self.message(self.client.get("/my/message-thread", params={"user_id": gone}, headers=self.auth(self.alice)))["obj_list"], [])
+        self.assertEqual(self.message(self.client.get("/my/message-thread-read", params={"user_id": gone}, headers=self.auth(self.alice)))["obj_list"], [])
 
     def test_my_user_update_refuses_another_users_id_with_403(self):
         self.assertEqual(self.message(self.client.put("/my/user-update", json={"id": self.bob_id, "name": "x"}, headers=self.auth(self.alice)), 403), "ownership issue: cannot update other users")
@@ -348,11 +341,11 @@ class HttpRouteTests(unittest.TestCase):
         erin_id = self.client.get("/my/profile", headers=self.auth(erin)).json()["message"]["id"]
         for sender, receiver_id, text in ((self.alice, dave_id, "thread a to d"), (dave, self.alice_id, "thread d to a"), (self.alice, erin_id, "thread a to e"), (erin, dave_id, "thread e to d")):
             self.message(self.client.post("/my/object-create", params={"table": "message"}, json={"received_by_id": receiver_id, "description": text}, headers=self.auth(sender)))
-        self.assertEqual(self.message(self.client.delete("/my/message-delete-thread", params={"user_id": dave_id}, headers=self.auth(self.alice))), {"deleted_count": 2})    # both directions, sent and received
+        self.assertEqual(self.message(self.client.delete("/my/message-thread-delete", params={"user_id": dave_id}, headers=self.auth(self.alice))), {"deleted_count": 2})    # both directions, sent and received
         self.assertEqual([r["description"] for r in fetch(self.url, "SELECT description FROM message WHERE description LIKE 'thread %' ORDER BY id")], ["thread a to e", "thread e to d"])    # other conversations stay
-        self.assertEqual(self.message(self.client.delete("/my/message-delete-thread", params={"user_id": dave_id}, headers=self.auth(self.alice))), {"deleted_count": 0})
-        self.assertEqual(self.client.delete("/my/message-delete-thread", params={"user_id": dave_id}).status_code, 401)
-        self.message(self.client.delete("/my/message-delete-thread", headers=self.auth(self.alice)), 400)
+        self.assertEqual(self.message(self.client.delete("/my/message-thread-delete", params={"user_id": dave_id}, headers=self.auth(self.alice))), {"deleted_count": 0})
+        self.assertEqual(self.client.delete("/my/message-thread-delete", params={"user_id": dave_id}).status_code, 401)
+        self.message(self.client.delete("/my/message-thread-delete", headers=self.auth(self.alice)), 400)
 
     # 4. postgres admin tools
     def test_postgres_query_runners(self):
@@ -384,10 +377,10 @@ class HttpRouteTests(unittest.TestCase):
             with self.subTest(own=column): self.assertIn(f"root user {column} cannot be updated", self.message(self.client.put("/admin/user-update", json={"id": 1, column: value}, headers=self.auth(self.admin)), 400))
 
     def test_postgres_info_schema_and_sync(self):
-        info = self.message(self.client.get("/admin/postgres-info", headers=self.auth(self.admin)))
+        info = self.message(self.client.get("/admin/postgres-info-read", headers=self.auth(self.admin)))
         self.assertEqual(info["database_name"], self.db_name)
-        self.assertIn("users", self.message(self.client.get("/admin/postgres-schema", headers=self.auth(self.admin))))
-        self.assertEqual(self.message(self.client.get("/admin/sync", headers=self.auth(self.admin))), "done")
+        self.assertIn("users", self.message(self.client.get("/admin/postgres-schema-read", headers=self.auth(self.admin))))
+        self.assertEqual(self.message(self.client.post("/admin/cache-sync", headers=self.auth(self.admin))), "done")
 
     # 5. auth variants
     def test_email_mobile_and_id_ext_password_logins(self):
@@ -418,6 +411,18 @@ class HttpRouteTests(unittest.TestCase):
         refreshed = self.message(self.client.post("/my/token-refresh", headers=self.auth(tokens["refresh_token"])))
         self.assertEqual(self.message(self.client.get("/my/profile", headers=self.auth(refreshed["access_token"])))["id"], self.bob_id)
 
+    def test_token_refresh_refuses_tokens_from_before_a_password_change(self):
+        tokens = self.message(self.client.post("/auth/login-username-password", json={"username": "bob", "password": "bob-pass"}))
+        password = fetch(self.url, "SELECT password FROM users WHERE id = $1", self.bob_id)[0]["password"]
+        try:
+            fetch(self.url, "UPDATE users SET password = 'changed elsewhere' WHERE id = $1", self.bob_id)    # any change, even raw SQL, is dated by the database
+            self.assertIsNotNone(fetch(self.url, "SELECT password_changed_at FROM users WHERE id = $1", self.bob_id)[0]["password_changed_at"])
+            fetch(self.url, "UPDATE users SET password_changed_at = now() + interval '10 seconds' WHERE id = $1", self.bob_id)    # the change after the token, past its whole-second iat and the 5 s clock tolerance
+            self.assertEqual(self.message(self.client.post("/my/token-refresh", headers=self.auth(tokens["refresh_token"])), 401), "password changed since this token was issued: log in again")
+        finally:
+            fetch(self.url, "UPDATE users SET password = $2 WHERE id = $1", self.bob_id, password)
+            fetch(self.url, "UPDATE users SET password_changed_at = NULL WHERE id = $1", self.bob_id)
+
     def test_token_refresh_refuses_a_deleted_or_deactivated_account(self):
         tokens = self.message(self.client.post("/auth/login-username-password", json={"username": "bob", "password": "bob-pass"}))
         for column, expected in (("deactivated_at", "account deactivated"), ("deleted_at", "account deleted")):
@@ -434,10 +439,64 @@ class HttpRouteTests(unittest.TestCase):
                 response = getattr(self.client, method)(path, headers=self.auth(token), **kwargs)
                 self.assertEqual((response.status_code, response.json()["message"]), (500, expected))
 
+    def test_message_socket_saves_a_message_and_pushes_it_to_both_users(self):
+        self.app.state.config_api["/my/message-socket"]["is_active"] = True    # shipped off; a project turns it on in config_extend.py
+        try:
+            with self.client.websocket_connect("/my/message-socket") as alice, self.client.websocket_connect("/my/message-socket") as bob:
+                for socket, token, user_id in ((alice, self.alice, self.alice_id), (bob, self.bob, self.bob_id)):
+                    socket.send_text(json.dumps({"token": token}))
+                    self.assertEqual(json.loads(socket.receive_text()), {"type": "connected", "message": {"user_id": user_id}})
+                alice.send_text(json.dumps({"received_by_id": self.alice_id, "description": "to myself"}))
+                self.assertEqual(json.loads(alice.receive_text()), {"type": "error", "message": "received_by_id must be another user's id"})
+                alice.send_text(json.dumps({"received_by_id": self.bob_id, "description": "hello bob"}))
+                sent, received = json.loads(alice.receive_text()), json.loads(bob.receive_text())
+            self.assertEqual((sent["type"], sent["message"]["description"]), ("message", "hello bob"))
+            self.assertEqual(received, sent)
+            self.assertEqual(fetch(self.url, "SELECT created_by_id, received_by_id FROM message WHERE id = $1", sent["message"]["id"]), [{"created_by_id": self.alice_id, "received_by_id": self.bob_id}])
+        finally: self.app.state.config_api["/my/message-socket"]["is_active"] = False
+
+    def test_pgweb_connects_runs_streams_a_dump_and_disconnects_through_its_route(self):
+        self.app.state.config_is_pgweb_enabled = True    # off by default; the test client's Host (testserver) counts as this machine
+        def pgweb(status=200, **body):
+            response = self.client.post("/pgweb", json=body)
+            self.assertEqual(response.status_code, status, response.text)
+            return response
+        try:
+            self.assertEqual(pgweb(400, action="query", sql="SELECT 1").json()["message"], "not_connected")
+            connected = pgweb(action="connect", dsn=self.url).json()["message"]
+            self.assertNotIn(urlsplit(self.url).password or "\0", connected["connection_url"])    # the password never comes back
+            self.assertEqual(pgweb(action="query", sql="SELECT 2 AS two", is_read_only=True).json()["message"]["rows"], [[2]])
+            self.assertIn("invalid action", pgweb(400, action="nope").json()["message"])
+            dump = pgweb(action="stream", sql="SELECT id, username FROM users WHERE id = 1", file_format="insert", table_name="users_copy")
+            self.assertIn("attachment", dump.headers["content-disposition"])
+            self.assertRegex(dump.text, r'INSERT INTO "?users_copy"?')
+            self.assertEqual(pgweb(action="disconnect").json()["message"], {})
+            self.assertEqual(pgweb(400, action="query", sql="SELECT 1").json()["message"], "not_connected")
+        finally:
+            self.client.post("/pgweb", json={"action": "disconnect"})
+            self.app.state.config_is_pgweb_enabled = False
+
+    def test_blob_delete_all_with_nothing_stored_and_public_uploads_shipped_off(self):
+        self.assertEqual(self.message(self.client.delete("/my/blob-delete-all", headers=self.auth(self.bob))), {"deleted_count": 0, "has_more": False})
+        for path in ("/public/blob-upload-file", "/public/blob-upload-presigned"):
+            with self.subTest(path=path): self.assertEqual(self.message(self.client.post(path, params={"service": "s3", "container": "c"}), status=404), "API endpoint is disabled")
+
     def test_failed_otp_send_stores_no_code(self):
-        response = self.client.post("/public/otp-send-email", params={"service": "ses", "sender": "a@b.test", "email": "never-sent@example.test"})
+        response = self.client.post("/public/otp-send-mobile", json={"service": "sns", "mobile": "+910000000099"})
         self.assertEqual(response.status_code, 500, response.text)
-        self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM otp WHERE email = 'never-sent@example.test'"), [{"n": 0}])
+        self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM otp WHERE mobile = '+910000000099'"), [{"n": 0}])
+
+    def test_otp_send_takes_no_sender_and_is_limited_per_recipient(self):
+        state = self.app.state
+        state.config_otp_email_sender = "otp@example.test"
+        try:
+            send = lambda **extra: self.client.post("/public/otp-send-email", json={"service": "ses", "email": "Busy@Example.test", **extra})
+            self.assertEqual(send(sender="spoof@evil.test").status_code, 400)    # the sender comes from config_otp_email_sender only
+            self.assertEqual(send().json()["message"], "SES client not initialized")    # under the limit: reaches the provider
+            fetch(self.url, "INSERT INTO otp (otp, email) SELECT 123456, 'busy@example.test' FROM generate_series(1, $1::int)", state.config_otp_send_per_hour_max)
+            limited = send()
+            self.assertEqual((limited.status_code, limited.json()["message"]), (429, "too many codes sent to this recipient, try again later"))
+        finally: state.config_otp_email_sender = None
 
     def test_upload_temp_files_are_closed_after_the_request(self):
         def unclosed_files(call):
@@ -463,6 +522,25 @@ class HttpRouteTests(unittest.TestCase):
         response = self.client.post("/my/object-create", params={"table": "test", "is_background": "true"}, json={"title": "created in background"}, headers=self.auth(self.alice))
         self.assertEqual(self.message(response, 202), "added in background")
         self.assertEqual(self.wait_for_rows("SELECT created_by_id FROM test WHERE title = 'created in background'"), [{"created_by_id": self.alice_id}])
+
+    def test_background_and_cache_bypass_only_on_routes_that_opt_in(self):
+        for path, name in (("/public/object-read", "is_background"), ("/public/object-read", "is_disable_cache"), ("/public/table-column-distinct", "is_disable_cache")):
+            with self.subTest(path=path, name=name):
+                self.assertEqual(self.message(self.client.get(path, params={"table": "test", "column": "title", name: "true"}), 400), f"{name} is not enabled on this route (config_api {name}: True)")
+        self.message(self.client.get("/public/object-read", params={"table": "test", "is_background": "false"}))    # false is no request: allowed anywhere
+        self.message(self.client.get("/private/table-column-distinct", params={"table": "test", "column": "title", "is_disable_cache": "true"}, headers=self.auth(self.alice)))
+        tasks, maximum = self.app.state.runtime_request_background_tasks, self.app.state.config_background_task_max
+        self.app.state.config_background_task_max = 1
+        internal = [object() for _ in range(3)]    # Atom's own background work (last_active_at, mark-read) never fills the cap
+        self.app.state.runtime_background_tasks.update(internal)
+        try:
+            self.assertEqual(self.message(self.client.post("/my/object-create", params={"table": "test", "is_background": "true"}, json={"title": "under the cap"}, headers=self.auth(self.alice)), 202), "added in background")
+            self.wait_for_rows("SELECT id FROM test WHERE title = 'under the cap'")
+            self.app.state.config_background_task_max = len(tasks)    # full
+            self.assertEqual(self.message(self.client.post("/my/object-create", params={"table": "test", "is_background": "true"}, json={"title": "over the cap"}, headers=self.auth(self.alice)), 503), "too many background tasks running, try again later")
+        finally:
+            self.app.state.config_background_task_max = maximum
+            self.app.state.runtime_background_tasks.difference_update(internal)
 
     def test_background_upload_runs_and_closes_its_temp_files(self):
         with warnings.catch_warnings(record=True) as caught:
@@ -504,6 +582,8 @@ class HttpRouteTests(unittest.TestCase):
         self.assertNotIn("background", log_api["errors"])    # background counters are listed once, in the app view
         database = view("database")
         self.assertGreater(database["info"]["size_bytes"], 0)
+        self.assertEqual(database["info"]["name"], fetch(self.url, "SELECT current_database() AS name")[0]["name"])    # the upgrade request names the database, never None
+        self.assertNotIn("None", database["upgrade"]["request"])
         self.assertEqual([pool["name"] for pool in database["pools"]], ["master"])    # only the database it shows: this app's pool to master
         self.assertIn("users", {table["name"].split(".")[-1] for table in database["tables"]})
         self.assertEqual(self.client.get("/admin/monitor", params={"view": "database", "connection": "missing"}, headers=self.auth(self.admin)).status_code, 404)    # unknown connection: 404, as on every route
@@ -530,14 +610,18 @@ class HttpRouteTests(unittest.TestCase):
         before = self.runtime_status()["error_count"]
         requests_sent = self.client.app.state.cache_postgres_table_rule["master"]["log_api"]["buffer_limit"] + 5    # enough to fill the buffer, so a request writes too
         info_logged = lambda: fetch(self.url, "SELECT count(*) AS n FROM log_api WHERE api_id = $1", self.client.app.state.config_api["/info"]["id"])[0]["n"]
-        time.sleep(1.2)    # let earlier requests flush so the baseline is complete
+        state = self.client.app.state
+        self.client.portal.call(functools.partial(state.func_postgres_buffer_flush_all, app_state=state))    # earlier requests' rows written now (after any flush in flight: it holds the flush lock), so the baseline is complete
         logged_before = info_logged()
         fetch(self.url, "ALTER TABLE log_api RENAME TO log_api_offline")
         try:
             with redirect_stdout(io.StringIO()):
                 self.assertEqual({self.client.get("/info").status_code for _ in range(requests_sent)}, {200})    # the API keeps answering
-                time.sleep(1.5)    # at least one periodic flush attempt (config_postgres_buffer_flush_auto_sec=1)
-                during = self.runtime_status()
+                is_outage_seen = lambda status: status["error_count"]["log_api_write"] > before["log_api_write"] and status["error_count"]["buffer_flush"] > before["buffer_flush"] and status["buffer_rows_pending"]["log_api"] > 0
+                deadline, during = time.time() + 10, self.runtime_status()
+                while time.time() < deadline and not is_outage_seen(during):    # a periodic flush (config_postgres_buffer_flush_auto_sec=1) fails; a snapshot taken while its insert is in flight sees 0 rows, so poll
+                    time.sleep(0.1)
+                    during = self.runtime_status()
         finally:
             fetch(self.url, "ALTER TABLE log_api_offline RENAME TO log_api")
         self.assertGreater(during["error_count"]["log_api_write"], before["log_api_write"])
@@ -567,6 +651,8 @@ class HttpRouteTests(unittest.TestCase):
         root = self.client.get("/")
         self.assertEqual((root.status_code, root.headers["content-type"].split(";")[0]), (200, "text/html"))
         self.assertIn('fetch("/static-pages")', root.text)
+        self.assertEqual((root.headers["content-security-policy-report-only"], root.headers["strict-transport-security"], "content-security-policy" in root.headers), (self.app.state.config_page_csp, "max-age=31536000", False))    # report-only first; HSTS in production (config_is_prod defaults on)
+        self.assertNotIn("content-security-policy-report-only", self.client.get("/health").headers)    # pages only
         self.assertIsInstance(self.message(self.client.get("/static-pages")), list)    # the app runs from a temp dir, so its static/ is empty
         self.assertEqual(self.message(self.client.get("/health")), "ok")
         self.assertIn("/health", self.message(self.client.get("/info"))["api_list"])
@@ -574,9 +660,5 @@ class HttpRouteTests(unittest.TestCase):
         self.assertTrue(ready["postgres.master"]["is_ok"], ready)
         self.assertEqual(self.message(self.client.post("/my/ping", headers=self.auth(self.alice))), "pong")
         self.assertEqual(fetch(self.url, "SELECT last_active_at IS NOT NULL AS is_set FROM users WHERE id = $1", self.alice_id), [{"is_set": True}])
-        encoded = self.message(self.client.get("/public/converter-number", params={"datatype": "int", "mode": "encode", "x": "12345"}))
-        self.assertEqual(str(self.message(self.client.get("/public/converter-number", params={"datatype": "int", "mode": "decode", "x": str(encoded)}))), "12345")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        encoded = self.message(self.client.get("/public/number-convert", params={"datatype": "int", "mode": "encode", "x": "12345"}))
+        self.assertEqual(str(self.message(self.client.get("/public/number-convert", params={"datatype": "int", "mode": "decode", "x": str(encoded)}))), "12345")

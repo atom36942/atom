@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 import asyncpg
+from argon2 import PasswordHasher
 
 import function
 from function import func_postgres_schema_init
@@ -13,7 +14,8 @@ from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import requires_postgres
 
-PASSWORD_HASH = "$argon2id$v=19$m=1024,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA"
+ROOT_PASSWORD = "root-test-password"
+HASHER = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
 
 
 @requires_postgres
@@ -22,7 +24,7 @@ class LastActiveTests(unittest.IsolatedAsyncioTestCase):
         self.db_name, self.url = await asyncio.to_thread(create_database)
         self.pool = await asyncpg.create_pool(self.url, min_size=1, max_size=2)
         app_state = SimpleNamespace(**{name: getattr(function, name) for name in function.__all__})
-        await func_postgres_schema_init(app_state=app_state, client_postgres=self.pool, config_postgres_schema=config_postgres_schema_master(), root_user_password_hash=PASSWORD_HASH)
+        await func_postgres_schema_init(app_state=app_state, client_postgres=self.pool, config_postgres_schema=config_postgres_schema_master(), root_user_password=ROOT_PASSWORD, client_password_hasher=HASHER)
         await self.pool.execute("UPDATE users SET updated_at = '2026-01-01', last_active_at = NULL WHERE id = 1")    # what the trigger keeps is checked against this
 
     async def asyncTearDown(self):
@@ -54,7 +56,3 @@ class LastActiveTests(unittest.IsolatedAsyncioTestCase):
     async def test_tables_without_activity_keep_the_plain_trigger(self):
         definition = await self.pool.fetchval("SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'trigger_updated_at_set_test'")
         self.assertTrue(definition.endswith("func_set_updated_at()"), definition)
-
-
-if __name__ == "__main__":
-    unittest.main()

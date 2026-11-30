@@ -74,7 +74,3 @@ class PageVersionTests(unittest.TestCase):
         # a rolling deploy: the new page links ?v=<new>, the request reaches an instance that still has the old file
         old = self.client.get("/static/app/css/app.css?v=0123456789")
         self.assertEqual((old.status_code, old.text, old.headers["cache-control"]), (200, "body{}", "no-cache"))
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -46,7 +46,3 @@ class MonitorDatabaseUpgradeTests(unittest.TestCase):
 
     def test_young_counters_say_so(self):
         self.assertIn("under a day", self.check(stats_age_sec=3600)["window"])
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,15 +1,16 @@
 # import
 import asyncio
-from contextlib import asynccontextmanager
 import inspect
 import asyncpg
 from asyncpg.pool import Pool
 from asyncpg.pool import PoolConnectionProxy
 import httpx
-import redis.asyncio as redis
-from urllib.parse import urlsplit
 from argon2 import PasswordHasher
 from starlette.datastructures import State
+
+from typing import Any
+from .api import func_api_error
+from .redis import func_redis_key_prefix
 
 # function
 def func_client_password_hasher():
@@ -72,49 +73,19 @@ async def func_client_postgres(*, dsn: str, min_size: int = 5, max_size: int = 2
     # the same arguments asyncpg.create_pool passes, with its defaults
     return await _FairPool(dsn, connection_class=asyncpg.Connection, record_class=asyncpg.Record, max_queries=50000, max_inactive_connection_lifetime=300.0, loop=None, **pool_kwargs)
 
-POSTGRES_RESET_TASKS = set()    # resets running after their request answered; kept so they are not garbage collected
-
-async def func_postgres_reset_release(*, acquire_context, conn) -> None:
-    """Reset a borrowed connection's session (rolls back an open transaction, RESET ALL, UNLISTEN, unlocks), close it when that fails, then give it back to the pool (leaving its acquire context)."""
-    try: await conn.reset(timeout=5)
-    except Exception: conn.terminate()
-    finally: await acquire_context.__aexit__(None, None, None)
-
-@asynccontextmanager
-async def func_postgres_acquire_clean(*, client_postgres: asyncpg.Pool):
-    """Borrow a pool connection for SQL someone typed (query runners, pgweb): its session (SET, SET ROLE, advisory locks, LISTEN) is reset before it goes back, and a connection that cannot be reset is closed.
-    The reset runs in the background once the caller is done, so the response does not wait for its round trip; the pool gets the connection back only when it is clean."""
-    acquire_context = client_postgres.acquire()
-    conn = await acquire_context.__aenter__()
-    try: yield conn
-    finally:
-        task = asyncio.create_task(func_postgres_reset_release(acquire_context=acquire_context, conn=conn))
-        POSTGRES_RESET_TASKS.add(task)
-        task.add_done_callback(POSTGRES_RESET_TASKS.discard)
-
 def func_client_redis(*, url: str, max_connections: int = 100, timeout_sec: float = 5, key_prefix: str = ""):
-    """Initialize a single Redis connection pool: when all max_connections are busy, a command waits up to timeout_sec for one instead of failing at once. key_prefix (kept on the client as atom_key_prefix) starts every cache, user-state and rate-limit key, so apps sharing one Redis never read each other's keys."""
+    """Initialize a single Redis connection pool: when all max_connections are busy, a command waits up to timeout_sec for one instead of failing at once; connecting and each reply are bounded by timeout_sec too, so a Redis that stops answering fails requests in seconds (503) instead of holding them. key_prefix (kept on the client as atom_key_prefix) starts every cache, user-state and rate-limit key, so apps sharing one Redis never read each other's keys."""
     if not url: return None
-    client = redis.Redis.from_pool(redis.BlockingConnectionPool.from_url(url, max_connections=max_connections, timeout=timeout_sec))
+    import redis.asyncio as redis    # the SDK only when a Redis URL is set
+    client = redis.Redis.from_pool(redis.BlockingConnectionPool.from_url(url, max_connections=max_connections, timeout=timeout_sec, socket_connect_timeout=timeout_sec, socket_timeout=timeout_sec))
     client.atom_key_prefix = key_prefix
     return client
 
-def func_redis_key_prefix(*, postgres_url: str | None) -> str:
-    """The app's Redis key prefix: its master database name and a colon (shop -> "shop:"), "" without one. Apps on one Redis have different databases, so their keys differ with nothing to set."""
-    try: parts = urlsplit(postgres_url or "")
-    except ValueError: return ""
-    name = parts.path.strip("/") if parts.scheme else ""
-    return f"{name}:" if name else ""
-
-def func_redis_key(*, client_redis, key: str) -> str:
-    """A Redis key with the client's app prefix (func_client_redis key_prefix); unchanged for a client without one or None (the in-memory modes)."""
-    return getattr(client_redis, "atom_key_prefix", "") + key
-
 def func_client_mongodb(*, url: str):
-    """Initialize Motor MongoDB client."""
+    """pymongo's asyncio client (it connects on first use; close() is awaited)."""
     if not url: return None
-    import motor.motor_asyncio
-    return motor.motor_asyncio.AsyncIOMotorClient(url)
+    from pymongo import AsyncMongoClient
+    return AsyncMongoClient(url)
 
 async def func_client_mssql(*, dsn: str, min_size: int = 1, max_size: int = 10, recycle_sec: int = 1800):
     """Initialize MSSQL connection pool; idle connections older than recycle_sec are reopened. Autocommit: aioodbc returns a connection to the pool without a rollback, so a read or a failed write must not leave a transaction open for the next request."""
@@ -143,35 +114,25 @@ async def func_client_aws_close(*, client) -> None:
     """Close an AWS client opened by func_client_aws."""
     await client._context.__aexit__(None, None, None)
 
-async def func_client_s3(*, region_name: str, aws_access_key_id: str, aws_secret_access_key: str):
-    """Initialize the async AWS S3 client."""
-    return await func_client_aws(service="s3", region_name=region_name, aws_access_key_id=aws_access_key_id, aws_secret_access_key=aws_secret_access_key)
-
-async def func_client_sns(*, region_name: str, aws_access_key_id: str, aws_secret_access_key: str):
-    """Initialize the async AWS SNS client."""
-    return await func_client_aws(service="sns", region_name=region_name, aws_access_key_id=aws_access_key_id, aws_secret_access_key=aws_secret_access_key)
-
-async def func_client_ses(*, region_name: str, aws_access_key_id: str, aws_secret_access_key: str):
-    """Initialize the async AWS SES client."""
-    return await func_client_aws(service="ses", region_name=region_name, aws_access_key_id=aws_access_key_id, aws_secret_access_key=aws_secret_access_key)
+AI_TIMEOUT_SEC, AI_RETRY_MAX = 600, 2    # each AI call: a long answer (16000 tokens) fits, a provider that stopped answering does not hold a request forever
 
 def func_client_openai(*, api_key: str):
-    """Initialize the async OpenAI client (await its calls)."""
+    """Initialize the async OpenAI client (await its calls), with an explicit timeout and retry count (AI_TIMEOUT_SEC, AI_RETRY_MAX)."""
     if not api_key: return None
     import openai
-    return openai.AsyncOpenAI(api_key=api_key)
+    return openai.AsyncOpenAI(api_key=api_key, timeout=AI_TIMEOUT_SEC, max_retries=AI_RETRY_MAX)
 
 def func_client_gemini(*, api_key: str):
-    """Initialize the Google Gemini client: in async code call client.aio (await client.aio.models.generate_content(...)), never the sync client.models, which blocks the event loop."""
+    """Initialize the Google Gemini client (timeout AI_TIMEOUT_SEC; its SDK has none by default): in async code call client.aio (await client.aio.models.generate_content(...)), never the sync client.models, which blocks the event loop."""
     if not api_key: return None
     from google import genai
-    return genai.Client(api_key=api_key)
+    return genai.Client(api_key=api_key, http_options={"timeout": AI_TIMEOUT_SEC * 1000})
 
 def func_client_anthropic(*, api_key: str):
-    """Initialize the async Anthropic (Claude) client."""
+    """Initialize the async Anthropic (Claude) client, with an explicit timeout and retry count (AI_TIMEOUT_SEC, AI_RETRY_MAX)."""
     if not api_key: return None
     import anthropic
-    return anthropic.AsyncAnthropic(api_key=api_key)
+    return anthropic.AsyncAnthropic(api_key=api_key, timeout=AI_TIMEOUT_SEC, max_retries=AI_RETRY_MAX)
 
 def func_client_celery(*, url: str):
     """Initialize Celery producer client."""
@@ -223,7 +184,7 @@ def func_client_azure_blob(*, account_name: str, account_key: str):
     from azure.storage.blob.aio import BlobServiceClient
     return BlobServiceClient.from_connection_string(f"DefaultEndpointsProtocol=https;AccountName={account_name};AccountKey={account_key};EndpointSuffix=core.windows.net")
 
-async def func_rabbitmq_close(*, connection, channel) -> None:
+async def func_client_rabbitmq_close(*, connection, channel) -> None:
     """Close the RabbitMQ producer channel, then its connection."""
     if channel is not None and not getattr(channel, "is_closed", True): await channel.close()
     if connection is not None and not getattr(connection, "is_closed", True): await connection.close()
@@ -233,7 +194,7 @@ async def func_client_wait_close(*, client) -> None:
     client.close()
     await client.wait_closed()
 
-async def func_gemini_close(*, client) -> None:
+async def func_client_gemini_close(*, client) -> None:
     """Close the Gemini client's async side, then its sync side."""
     await client.aio.aclose()
     client.close()
@@ -244,37 +205,36 @@ def func_client_sync_close(*, client) -> None:
 
 def func_client_registry(*, app_state: State) -> dict:
     """Atom's clients: name -> (open, close). open() returns the client, or None when its settings are empty (its SDK is then never imported); close(client) may be sync or async, None when there is nothing to close. Each client is defined here once: startup opens them all at once, shutdown and a failed startup close them."""
-    s = app_state
-    aws = {"aws_access_key_id": s.config_aws_access_key_id, "aws_secret_access_key": s.config_aws_secret_access_key}
-    redis_key_prefix = func_redis_key_prefix(postgres_url=getattr(s, "config_postgres_url_master", None) or (s.config_postgres_url_dict or {}).get("master"))    # the master database name: apps sharing one Redis keep apart
+    aws = {"aws_access_key_id": app_state.config_aws_access_key_id, "aws_secret_access_key": app_state.config_aws_secret_access_key}
+    redis_key_prefix = func_redis_key_prefix(postgres_url=getattr(app_state, "config_postgres_url_master", None) or (app_state.config_postgres_url_dict or {}).get("master"))    # the master database name: apps sharing one Redis keep apart
     rabbitmq = {}    # the connection behind the producer channel, closed with it
     async def rabbitmq_open():
-        connection, channel = await func_client_rabbitmq(url=s.config_rabbitmq_url)
+        connection, channel = await func_client_rabbitmq(url=app_state.config_rabbitmq_url)
         rabbitmq["connection"] = connection
         return channel
     return {
         "client_password_hasher": (func_client_password_hasher, None),
-        "client_http": (func_client_http, lambda c: c.aclose()),
+        "client_http": (func_client_http, lambda client: client.aclose()),
         # pool sizes per database: config_<db>_pool_min_size_<name> / config_<db>_pool_max_size_<name> when set, else the shared config_<db>_pool_min_size / config_<db>_pool_max_size
-        "client_postgres_dict": (lambda: func_client_dict_open(url_dict=s.config_postgres_url_dict, client_open=lambda name, url: func_client_postgres(dsn=url, **func_client_pool_size(app_state=s, db="postgres", name=name), is_read_only=s.config_is_read_only, query_timeout_sec=s.config_postgres_query_timeout_sec), client_close=lambda c: c.close()), lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.close())),
-        "client_postgres_pgweb": (dict, lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.close())),    # pgweb sessions, opened on demand
-        "client_redis_dict": (lambda: {name: func_client_redis(url=url, key_prefix=redis_key_prefix) for name, url in (s.config_redis_url_dict or {}).items() if url}, lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.aclose())),
-        "client_mssql_dict": (lambda: func_client_dict_open(url_dict=s.config_mssql_url_dict, client_open=lambda name, url: func_client_mssql(dsn=url, **func_client_pool_size(app_state=s, db="mssql", name=name), recycle_sec=s.config_mssql_pool_recycle_sec), client_close=lambda c: func_client_wait_close(client=c)), lambda d: func_client_dict_close(clients=d, client_close=lambda c: func_client_wait_close(client=c))),
-        "client_clickhouse_dict": (lambda: func_client_dict_open(url_dict=s.config_clickhouse_url_dict, client_open=lambda name, url: func_client_clickhouse(dsn=url), client_close=lambda c: c.close()), lambda d: func_client_dict_close(clients=d, client_close=lambda c: c.close())),
-        "client_mongodb": (lambda: func_client_mongodb(url=s.config_mongodb_url), lambda c: c.close()),
-        "client_s3": (lambda: func_client_s3(region_name=s.config_aws_s3_region_name, **aws), lambda c: func_client_aws_close(client=c)),
-        "client_sns": (lambda: func_client_sns(region_name=s.config_aws_sns_region_name, **aws), lambda c: func_client_aws_close(client=c)),
-        "client_ses": (lambda: func_client_ses(region_name=s.config_aws_ses_region_name, **aws), lambda c: func_client_aws_close(client=c)),
-        "client_openai": (lambda: func_client_openai(api_key=s.config_openai_key), lambda c: c.close()),
-        "client_gemini": (lambda: func_client_gemini(api_key=s.config_gemini_key), lambda c: func_gemini_close(client=c)),
-        "client_anthropic": (lambda: func_client_anthropic(api_key=s.config_anthropic_key), lambda c: c.close()),
-        "client_celery_producer": (lambda: func_client_celery(url=s.config_celery_url), lambda c: func_client_sync_close(client=c)),
-        "client_kafka_producer": (lambda: func_client_kafka(url=s.config_kafka_url, username=s.config_kafka_username, password=s.config_kafka_password), lambda c: c.stop()),
-        "client_rabbitmq_producer": (rabbitmq_open, lambda c: func_rabbitmq_close(connection=rabbitmq.get("connection"), channel=c)),
-        "client_sftp": (lambda: func_client_sftp(host=s.config_sftp_host, port=s.config_sftp_port, username=s.config_sftp_username, password=s.config_sftp_password, known_hosts_path=s.config_sftp_known_hosts_path, is_host_verify=s.config_is_sftp_host_verify), lambda c: func_client_wait_close(client=c)),
-        "client_azure_email": (lambda: func_client_azure_email(connection_string=s.config_azure_email_connection_string), lambda c: c.close()),
-        "client_azure_sms": (lambda: func_client_azure_sms(connection_string=s.config_azure_sms_connection_string), lambda c: c.close()),
-        "client_azure_blob": (lambda: func_client_azure_blob(account_name=s.config_azure_account_name, account_key=s.config_azure_account_key), lambda c: c.close()),
+        "client_postgres_dict": (lambda: func_client_dict_open(url_dict=app_state.config_postgres_url_dict, client_open=lambda name, url: func_client_postgres(dsn=url, **func_client_pool_size(app_state=app_state, db="postgres", name=name), is_read_only=app_state.config_is_read_only, query_timeout_sec=app_state.config_postgres_query_timeout_sec), client_close=lambda client: client.close()), lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: client.close())),
+        "client_postgres_pgweb": (dict, lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: client.close())),    # pgweb sessions, opened on demand
+        "client_redis_dict": (lambda: {name: func_client_redis(url=url, key_prefix=redis_key_prefix) for name, url in (app_state.config_redis_url_dict or {}).items() if url}, lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: client.aclose())),
+        "client_mssql_dict": (lambda: func_client_dict_open(url_dict=app_state.config_mssql_url_dict, client_open=lambda name, url: func_client_mssql(dsn=url, **func_client_pool_size(app_state=app_state, db="mssql", name=name), recycle_sec=app_state.config_mssql_pool_recycle_sec), client_close=lambda client: func_client_wait_close(client=client)), lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: func_client_wait_close(client=client))),
+        "client_clickhouse_dict": (lambda: func_client_dict_open(url_dict=app_state.config_clickhouse_url_dict, client_open=lambda name, url: func_client_clickhouse(dsn=url), client_close=lambda client: client.close()), lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: client.close())),
+        "client_mongodb": (lambda: func_client_mongodb(url=app_state.config_mongodb_url), lambda client: client.close()),
+        "client_s3": (lambda: func_client_aws(service="s3", region_name=app_state.config_aws_s3_region_name, **aws), lambda client: func_client_aws_close(client=client)),
+        "client_sns": (lambda: func_client_aws(service="sns", region_name=app_state.config_aws_sns_region_name, **aws), lambda client: func_client_aws_close(client=client)),
+        "client_ses": (lambda: func_client_aws(service="ses", region_name=app_state.config_aws_ses_region_name, **aws), lambda client: func_client_aws_close(client=client)),
+        "client_openai": (lambda: func_client_openai(api_key=app_state.config_openai_key), lambda client: client.close()),
+        "client_gemini": (lambda: func_client_gemini(api_key=app_state.config_gemini_key), lambda client: func_client_gemini_close(client=client)),
+        "client_anthropic": (lambda: func_client_anthropic(api_key=app_state.config_anthropic_key), lambda client: client.close()),
+        "client_celery_producer": (lambda: func_client_celery(url=app_state.config_celery_url), lambda client: func_client_sync_close(client=client)),
+        "client_kafka_producer": (lambda: func_client_kafka(url=app_state.config_kafka_url, username=app_state.config_kafka_username, password=app_state.config_kafka_password), lambda client: client.stop()),
+        "client_rabbitmq_producer": (rabbitmq_open, lambda client: func_client_rabbitmq_close(connection=rabbitmq.get("connection"), channel=client)),
+        "client_sftp": (lambda: func_client_sftp(host=app_state.config_sftp_host, port=app_state.config_sftp_port, username=app_state.config_sftp_username, password=app_state.config_sftp_password, known_hosts_path=app_state.config_sftp_known_hosts_path, is_host_verify=app_state.config_is_sftp_host_verify), lambda client: func_client_wait_close(client=client)),
+        "client_azure_email": (lambda: func_client_azure_email(connection_string=app_state.config_azure_email_connection_string), lambda client: client.close()),
+        "client_azure_sms": (lambda: func_client_azure_sms(connection_string=app_state.config_azure_sms_connection_string), lambda client: client.close()),
+        "client_azure_blob": (lambda: func_client_azure_blob(account_name=app_state.config_azure_account_name, account_key=app_state.config_azure_account_key), lambda client: client.close()),
     }
 
 def func_client_registry_build(*, app_state: State) -> dict:
@@ -323,3 +283,12 @@ async def func_client_close(*, registry: dict, clients: dict) -> None:
         client, close = clients.get(name), registry[name][1]
         if client is None or close is None: continue
         await func_client_close_one(name=name, client=client, client_close=close)
+
+async def func_client_close_all(*, app_state: State, registry: dict) -> None:
+    """Close every client of registry that is on app_state (func_client_close): at shutdown, and after a failed startup for those already open."""
+    await func_client_close(registry=registry, clients={name: getattr(app_state, name, None) for name in registry})
+
+def func_client_check(*, client: Any, name: str) -> Any:
+    """The client, or 500 "<name> client not initialized" when it is not set (its settings are missing): the one guard for every pool and SDK client."""
+    if not client: raise func_api_error(message=f"{name} client not initialized", status_code=500)
+    return client

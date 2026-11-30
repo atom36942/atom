@@ -4,9 +4,9 @@ import unittest
 
 import asyncpg
 
-from function.pgweb import func_pgweb_catalog
-from function.pgweb import func_pgweb_info
-from function.pgweb import func_pgweb_schema
+from function.pgweb_catalog import func_pgweb_catalog
+from function.pgweb_catalog import func_pgweb_info
+from function.pgweb_catalog import func_pgweb_schema
 from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import fetch
@@ -66,7 +66,3 @@ class PgwebCatalogTests(unittest.TestCase):
 
     def test_unknown_catalog_is_refused(self):
         with self.assertRaisesRegex(Exception, "invalid catalog"): self.run_on_pool(lambda pool: func_pgweb_catalog(pool=pool, kind="nope"))
-
-
-if __name__ == "__main__":
-    unittest.main()

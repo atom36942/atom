@@ -14,7 +14,7 @@ SCHEMA = {"doc": {"id": {"datatype": "bigint"}, "title": {"datatype": "text"}, "
 
 
 def where(filters):
-    return asyncio.run(func_postgres_where_build(client_postgres=None, client_password_hasher=None, cache_postgres_schema=SCHEMA, table="doc", filter=filters))
+    return asyncio.run(func_postgres_where_build(cache_postgres_schema=SCHEMA, table="doc", filter=filters))
 
 
 class VectorValueTests(unittest.TestCase):
@@ -58,7 +58,3 @@ class VectorFilterTests(unittest.TestCase):
     def test_refused(self):
         for bad, message in ((["embedding = [1,0,0]"], "invalid operator"), (["embedding <=> [1,0]"], "takes 3"), (["embedding <=> words"], "list of numbers"), (["title <=> [1,0,0]"], "invalid operator")):
             with self.subTest(bad=bad), self.assertRaisesRegex(Exception, message): where(bad)
-
-
-if __name__ == "__main__":
-    unittest.main()

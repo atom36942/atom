@@ -26,7 +26,7 @@ def param_reads(endpoint, app_state):
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "func_request_param_read":
             kwargs = {k.arg: k.value for k in node.keywords}
-            yield ast.literal_eval(kwargs["mode"]), eval(ast.unparse(kwargs["param_specs"]), {"app_state": app_state})
+            yield ast.literal_eval(kwargs["mode"]), eval(ast.unparse(kwargs["param_specs"]), {**inspect.unwrap(endpoint).__globals__, "app_state": app_state})    # shared specs (function/route_param_spec.py) resolve from the route module
 
 
 class OpenApiTests(unittest.TestCase):
@@ -110,7 +110,7 @@ class OpenApiImportedSpecTests(unittest.TestCase):
         from fastapi import FastAPI
         from starlette.datastructures import State
         from function import func_app_route_list
-        from function import func_endpoint_json_wrap
+        from function import func_app_endpoint_json_wrap
         from function import func_openapi_spec_generate
         source = textwrap.dedent('''
             from fastapi import APIRouter, Request
@@ -132,7 +132,7 @@ class OpenApiImportedSpecTests(unittest.TestCase):
             spec = importlib.util.spec_from_file_location("imported_spec_router", path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            for route in module.router.routes: route.endpoint = func_endpoint_json_wrap(endpoint=route.endpoint, status_code=route.status_code)
+            for route in module.router.routes: route.endpoint = func_app_endpoint_json_wrap(endpoint=route.endpoint, status_code=route.status_code)
             app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
             app.include_router(module.router)
             paths = func_openapi_spec_generate(app_routes=func_app_route_list(app=app), app_state=State())["paths"]
@@ -140,7 +140,3 @@ class OpenApiImportedSpecTests(unittest.TestCase):
         self.assertEqual(names["/imported"], ["order_id"])
         self.assertEqual(names["/imported-plus-extra"], ["order_id", "note"])
         self.assertEqual(names["/not-plain-data"], [])
-
-
-if __name__ == "__main__":
-    unittest.main()

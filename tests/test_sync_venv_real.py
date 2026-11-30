@@ -45,7 +45,3 @@ class RealVenvTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.run_sync()
         self.assertEqual(self.packages(), ["six==1.17.0"])    # failed install: the previous venv is back
         self.assertFalse((self.root / sync.VENV_OLD_DIR).exists())
-
-
-if __name__ == "__main__":
-    unittest.main()

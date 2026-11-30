@@ -19,12 +19,11 @@ try{if(JSON.parse(localStorage.getItem('pgweb')||'{}').theme==='dark')document.d
   --row-line:#f2f2f2; --row-hover:#fff7d6;
   --sel:#3874d7; --sel-fg:#fff; --null:#bbb; --hl:#f1f1f1;
   --green:#7eb54e; --green-h:#64903e; --err:#c0392b; --warn:#b7791f;
-  --table-list-bg:#fbfbfc; --runner-neutral:#f1f1f3;
   --side-on:#cfe0f8; --side-on-fg:#183f78;
   --sql-key:#7a3fb0; --sql-string:#c33b45; --sql-ident:#087f8c; --sql-number:#d45d00;
   --sql-comment:#7b8b78; --sql-param:#1769aa; --sql-type:#9b4d96; --sql-fn:#006d77;
   --apply-bg:#edf7e7; --apply-border:#9fc783; --cancel-bg:#f1eef5; --cancel-border:#c4b8d1;
-  --filter-bg:#f6f4f8; --grid-edge:#c8c8c8;
+  --grid-edge:#c8c8c8;
   --canvas:#eceef2; --card-line:#d3d7de; --card-shadow:0 1px 3px rgba(16,24,40,.08),0 1px 2px rgba(16,24,40,.05); --th-bg:#f4f5f7;    /* cards (grid, row panel, editor) on a grey backdrop */
   --row-h:30px; --bar-h:50px; --side-w:240px;
 }
@@ -37,12 +36,11 @@ try{if(JSON.parse(localStorage.getItem('pgweb')||'{}').theme==='dark')document.d
   --row-line:#1a1d23; --row-hover:#14202d;
   --sel:#4299e1; --sel-fg:#fff; --null:#5f656d; --hl:#1a1d23;
   --green:#8fc95f; --green-h:#a5d977; --err:#f2645a; --warn:#e0a84a;
-  --table-list-bg:#17171e; --runner-neutral:#202027;
   --side-on:#263b5a; --side-on-fg:#eef5ff;
   --sql-key:#c792ea; --sql-string:#f07178; --sql-ident:#89ddff; --sql-number:#f78c6c;
   --sql-comment:#71806f; --sql-param:#82aaff; --sql-type:#ffcb6b; --sql-fn:#80cbc4;
   --apply-bg:#24351f; --apply-border:#577a45; --cancel-bg:#292530; --cancel-border:#574c63;
-  --filter-bg:#1d1a22; --grid-edge:#484852;
+  --grid-edge:#484852;
   --canvas:#060709; --card-line:#2b3038; --card-shadow:0 1px 3px rgba(0,0,0,.55),0 1px 2px rgba(0,0,0,.4); --th-bg:#13161b;
 }
 /* light is the default regardless of OS preference — dark is opt-in via the toggle */
@@ -293,7 +291,6 @@ body.more-open .tab.on{background:transparent;color:var(--nav-fg)}    /* only on
 .th{flex:none;padding:0 9px;height:39px;line-height:39px;font-weight:bold;color:var(--th-fg);
     position:relative;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:none;border-right:1px solid var(--th-line)}
 .th:hover{background:var(--th-hover)}
-.th:last-child{border-right:1px solid var(--th-line)}
 .th .grip{position:absolute;top:0;right:0;width:7px;height:100%;cursor:col-resize}
 .th .grip:hover{background:var(--nav)}
 #canvas{position:relative}
@@ -466,13 +463,6 @@ body.resizing-col *{user-select:none!important}
 #qerrorhead .title{flex:1}#qerrorbody{max-height:320px;overflow:auto;margin:0;padding:12px 14px;
   white-space:pre-wrap;word-break:break-word;font:12px/1.6 Menlo,Monaco,Consolas,"Courier New",monospace}
 
-/* ==== status ==== */
-#status{height:26px;flex:none;display:flex;align-items:center;gap:14px;padding:0 11px;
-        border-top:1px solid var(--th-line);background:var(--side);color:#888;font-size:12px}
-#status[hidden]{display:none}
-#status .sp{flex:1}
-#status b{color:var(--fg);font-weight:bold}
-#status .t{color:var(--green)}
 
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:0;overflow:hidden;
        box-shadow:0 18px 48px rgba(0,0,0,.28);width:min(480px,calc(100vw - 32px));min-width:0;max-width:none}    /* two widths only: 480px for messages and choices, 560px for forms and values (field, add row, filter) */
@@ -636,6 +626,8 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
   line-height:1.5;font-family:Menlo,Monaco,Consolas,"Courier New",monospace;
   border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);box-sizing:border-box}
 #home-dsn::placeholder{color:var(--dim);opacity:.6}
+.login-remember{display:flex;align-items:center;gap:6px;margin:-6px 0 14px;font-size:12px;color:var(--dim);cursor:pointer;width:max-content}
+#dlg-pw{display:block;width:100%;margin-top:10px;padding:7px 10px;font-size:13px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);box-sizing:border-box}
 .login-err{color:var(--err);font-size:12px;margin-bottom:12px;font-weight:500;line-height:1.4;word-break:break-word}
 .login-err[hidden]{display:none}
 .login-blocked{display:flex;gap:10px;align-items:flex-start;margin:0 0 18px;padding:12px 14px;border:1px solid var(--err);border-left-width:4px;
@@ -761,6 +753,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
               <label for="home-dsn">Database URL (DSN)</label>
               <textarea id="home-dsn" rows="2" wrap="soft" placeholder="postgresql://user:password@host:port/dbname" autocomplete="off" spellcheck="false"></textarea>
             </div>
+            <label class="login-remember" title="Unticked: the saved connection keeps no password and asks for it on connect"><input type="checkbox" id="home-remember" checked> Remember password</label>
 
             <div id="home-conn-err" class="login-err" hidden></div>
 
@@ -854,7 +847,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
         <div id="qbar">
           <button id="explain" title="Show the estimated query plan without executing the query">Explain</button>
           <button id="analyze" title="Execute the query and show actual timing and row counts">Analyze</button>
-          <button id="stream" title="Download every row this query returns: CSV, SQL dump, SQL INSERTs or JSON Lines, no row limit, streamed straight to the file">Download</button>
+          <button id="stream" title="Download every row this query returns: CSV, SQL dump, SQL INSERTs or JSON Lines, no row limit, streamed straight to the file where the browser allows">Download</button>
           <button class="primary" id="run" title="Execute the query">Execute</button>
           <button id="cancelquery" hidden>Cancel</button>
           <span id="streamprogress" hidden><progress id="streambar"></progress><span id="streammsg"></span></span>
@@ -870,10 +863,6 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
       </div>
     </div>
 
-    <div id="status" hidden>
-      <span id="st-obj"></span><span id="st-rows"></span><span id="st-size"></span>
-      <span class="sp"></span><span id="st-time" class="t"></span>
-    </div>
   </main>
 </div>
 
@@ -913,7 +902,6 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 /* ==== settings and helpers ==== */
 const ROW_H = 30, PAGE_SIZES = [50, 100, 500], DEFAULT_PAGE_SIZE = 100, SIDE_BATCH = 200, OVER = 6, MAXW = 440, MINW = 64;   /* 29px cell + 1px rule; matches --row-h */
 const DEFAULT_SQL = 'SELECT * FROM test LIMIT 10;';
-const DEFAULT_DSN = 'postgresql://postgres:postgres@localhost:5432/postgres';
 // browsers clamp element height near 2^24 px; past that the spacer stops growing and the
 // tail of a big table becomes unreachable, so the scrollbar is scaled instead of 1:1
 const MAXH = 16000000;
@@ -997,7 +985,7 @@ const DETAIL_ROWS={
 const DETAILS=Object.keys(DETAIL_ROWS);
 
 /* ==== browser storage ==== */
-// All persistent state (preferences, saved connections, SQL draft, column widths) lives under one 'pgweb' key.
+// preferences, saved connections, the SQL draft and column widths live under the 'pgweb' key; the SQL history under 'pgweb-sql-history'
 function pgwebPreferences(){
   try{const data=JSON.parse(localStorage.getItem('pgweb')||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{}}catch{return {}}
 }
@@ -1007,7 +995,7 @@ function removeStored(field){setStored(field,undefined)}
 function setPreference(field,value){setStored(field,String(value))}
 
 const S = { db:'', table:'', kind:'', pk:null, cols:[], widths:[], total:0,
-            rows:[], pageSize:DEFAULT_PAGE_SIZE, local:null, where:null, meta:null, tree:{},
+            rows:[], pageSize:DEFAULT_PAGE_SIZE, local:null, meta:null, tree:{},
             viewPx:0, scale:1, loaded:{}, connected:false, after:null, cursors:[null], pageIndex:0, latestFirst:false,
             activeQueryId:null, cancelRequested:false,
             readOnly:getStored('readOnly') === '1',
@@ -1022,7 +1010,6 @@ let rowsSeq=0;
 // rows of a table page that hold a preview of a very large value (the server sends one over 16 KB); fullRow reads the whole row before anything uses its values
 const cutRows=new WeakSet();
 const markCut=page=>{ for(const [r] of page.cut||[]) if(page.rows[r]) cutRows.add(page.rows[r]); };    // each rows request (open, filter, page, refresh) takes the next number; a response that is no longer the latest is dropped
-const drawStObj=name=>$('st-obj').replaceChildren(el('b',null,name));    // a table name is text, never HTML
 let toastTimer;
 
 function toast(message,isError=false){    // isError: red, for a failure the user can't see in a dialog any more
@@ -1063,18 +1050,15 @@ $('dlg').addEventListener('click', e => {
 
 /* ==== api ==== */
 async function api(body){
-  const t0 = performance.now();
   const r = await fetch('/pgweb', {method:'POST', headers:{'Content-Type':'application/json'},
                                    body:JSON.stringify(body)});
   let j; try{ j = await r.json(); }catch{ throw new Error('bad response from server'); }
-  const ms = performance.now() - t0;
   if(!r.ok || j.status !== 1){
     const msg = String(j?.message ?? j?.detail ?? r.statusText ?? 'request failed');
     if(msg.includes('not_connected')){ disconnected(); throw new Error('not_connected'); }
     const err = new Error(msg); err.status = r.status;
     throw err;
   }
-  $('st-time').textContent = ms.toFixed(1)+' ms';
   return j.message;
 }
 
@@ -1102,18 +1086,12 @@ function drawReadOnly(){
 }
 $('readonly').onclick = () => {
   const next=!S.readOnly;
-  $('dlg-t').textContent = next ? 'Enable read-only mode' : 'Allow database writes';
-  $('dlg-b').textContent = next
-    ? 'Queries will run inside a PostgreSQL read-only transaction. INSERT, UPDATE, DELETE, and DDL will be blocked.'
-    : 'Full CRUD and DDL will be allowed in the query runner. Continue?';
-  $('dlg-f').innerHTML = `<button value="cancel">Cancel</button><button class="primary" id="modeyes">${next?'Enable read only':'Allow writes'}</button>`;
-  $('dlg').showModal();
-  $('modeyes').onclick = e => {
-    e.preventDefault(); S.readOnly=next;
-    setPreference('readOnly', S.readOnly ? '1' : '0');
-    drawReadOnly(); drawRowAdd(); $('dlg').close();
-    toast(S.readOnly ? 'Read-only mode enabled' : 'Writes enabled');
-  };
+  confirmBox({title:next?'Enable read-only mode':'Allow database writes',
+    text:next?'Queries will run inside a PostgreSQL read-only transaction. INSERT, UPDATE, DELETE, and DDL will be blocked.':'Full CRUD and DDL will be allowed in the query runner. Continue?',
+    label:next?'Enable read only':'Allow writes',run:()=>{
+      S.readOnly=next; setPreference('readOnly', S.readOnly ? '1' : '0');
+      drawReadOnly(); drawRowAdd(); toast(S.readOnly ? 'Read-only mode enabled' : 'Writes enabled');
+    }});
 };
 drawReadOnly();
 
@@ -1143,7 +1121,6 @@ function setConnected(on){
   $('connbtn').title = 'Disconnect from this database';
   for(const el of $('optmenu').querySelectorAll('.conn-only')) el.hidden = !on;    // the theme item stays, connected or not
   $('pane').hidden = false;
-  $('status').hidden = true;
   $('sidetabs').hidden = !on;
   $('tablesearch').hidden = !on;
   $('tree').hidden = !on;
@@ -1165,7 +1142,6 @@ function setConnected(on){
     renderHome();
     headEl.textContent=''; rowsEl.textContent=''; canvas.classList.remove('has-rows'); pool=[];
     $('empty').textContent='Not connected'; $('empty').classList.add('on');
-    for(const id of ['st-obj','st-rows','st-size','st-time']) $(id).textContent='';
   }else{
     $('empty').classList.remove('on'); $('empty').textContent='No rows';
   }
@@ -1191,9 +1167,9 @@ function getSavedDsns(){
     for(const item of raw){
       if(!item || !item.dsn) continue;
       // one entry per user, host, port and database: the same database name on two servers stays two entries
-      const dsnKey = maskDsn(item.dsn);
-      if(!String(item.name || '').trim() || !dsnKey || seenDsns.has(dsnKey)) continue;
-      seenDsns.add(dsnKey);
+      const key = dsnKey(item.dsn);
+      if(!String(item.name || '').trim() || !key || seenDsns.has(key)) continue;
+      seenDsns.add(key);
       unique.push(item);
     }
     return unique;
@@ -1204,23 +1180,42 @@ function getSavedDsns(){
 function setSavedDsns(items){
   setStored('savedDsns', items);
 }
-function saveConnection(dsn){
+// the key of a saved connection: user, host, port and database without the password (a changed password, or none, replaces the entry)
+const dsnKey = dsn => copyUrl(dsn) || maskDsn(dsn);
+// isPasswordKept false: the entry keeps the URL without its password (isPasswordAsked) and connecting asks for it
+function saveConnection(dsn, isPasswordKept = true){
   dsn = cleanDsn(dsn);
-  if(!dsn) return;
-  const finalName = parseDsnDb(dsn);
-  let items = getSavedDsns();
-  items = items.filter(i => maskDsn(i.dsn) !== maskDsn(dsn));    // same user, host, port and database (a changed password replaces it)
-  items.unshift({
-    id: 'dsn_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-    name: finalName,
-    dsn,
-    updatedAt: Date.now()
-  });
+  const isPasswordAsked = !isPasswordKept && !!dbParts(dsn)?.password, saved = isPasswordAsked ? copyUrl(dsn) : dsn;
+  if(!saved) return;
+  const items = getSavedDsns().filter(i => dsnKey(i.dsn) !== dsnKey(dsn));
+  items.unshift({ id: 'dsn_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: parseDsnDb(dsn), dsn: saved, ...(isPasswordAsked ? { isPasswordAsked } : {}), updatedAt: Date.now() });
   setSavedDsns(items);
   renderHome();
 }
+// the password of a connection saved without it, from a dialog (null when cancelled)
+function askPassword(dsn){
+  return new Promise(resolve => {
+    const input = Object.assign(el('input'), { type: 'password', id: 'dlg-pw', autocomplete: 'off', placeholder: 'Password' });
+    input.ariaLabel = 'Password for ' + shortDsn(dsn);
+    $('dlg-t').textContent = 'Password';
+    $('dlg-b').replaceChildren(el('div', '', shortDsn(dsn) + ' was saved without its password.'), input);
+    $('dlg-f').innerHTML = '<button value="cancel">Cancel</button><button class="primary" id="dyes">Connect</button>';
+    $('dlg').addEventListener('close', () => resolve(null), { once: true });
+    $('dyes').onclick = ev => { ev.preventDefault(); resolve(input.value); $('dlg').close(); };
+    input.onkeydown = ev => { if(ev.key === 'Enter'){ ev.preventDefault(); $('dyes').click(); } };    // Enter would submit the form with its first button, Cancel
+    $('dlg').showModal(); input.focus();
+  });
+}
+function withPassword(dsn, password){
+  try{ const u = new URL(cleanDsn(dsn).replace(/^postgres(ql)?:\/\//i, 'http://')); u.password = password; return u.href.replace(/^http:\/\//, 'postgresql://').replace(/\/$/, ''); }catch{ return dsn; }
+}
 async function connectFromHome(rawDsn, isReadOnly = false){
-  const dsn = cleanDsn(rawDsn || $('home-dsn')?.value);
+  let dsn = cleanDsn(rawDsn || $('home-dsn')?.value), isPasswordKept = $('home-remember').checked;
+  if(dsn && !dbParts(dsn)?.password && getSavedDsns().some(i => i.isPasswordAsked && dsnKey(i.dsn) === dsnKey(dsn))){
+    const password = await askPassword(dsn);
+    if(password === null) return;
+    dsn = withPassword(dsn, password); isPasswordKept = false;    // stays saved without it
+  }
   const errEl = $('home-conn-err');
   const btn = $('home-connect-btn');
   const btnRo = $('home-connect-ro-btn');
@@ -1244,7 +1239,7 @@ async function connectFromHome(rawDsn, isReadOnly = false){
     setPreference('readOnly', isRo ? '1' : '0');
     drawReadOnly();
     await doConnect(dsn);
-    saveConnection(dsn);
+    saveConnection(dsn, isPasswordKept);
     toast('Connected to ' + S.db + (isRo ? ' (read-only)' : ''));
   }catch(e){
     if(errEl){ errEl.textContent = e.message; errEl.hidden = false; }
@@ -1292,7 +1287,7 @@ function renderHome(){
   list.textContent='';
   if(!shown.length) list.appendChild(el('div','login-saved-empty','No saved connection matches'));
   for(const item of shown){
-    const row=list.appendChild(el('div','saved-conn-row')); row.title=maskDsn(item.dsn)+'\nClick to use this connection';
+    const row=list.appendChild(el('div','saved-conn-row')); row.title=maskDsn(item.dsn)+(item.isPasswordAsked?'\nSaved without its password: asked on connect':'')+'\nClick to use this connection';
     const meta=row.appendChild(el('div','saved-conn-meta'));
     meta.append(el('div','saved-conn-name',item.name||'PostgreSQL'), el('div','saved-conn-url',shortDsn(item.dsn)));
     meta.onclick=()=>{ $('home-dsn').value=item.dsn; $('home-dsn').focus(); $('home-dsn').select(); };
@@ -1330,15 +1325,10 @@ function parseDsnDb(dsn){
 }
 
 function askDisconnect(){
-  $('dlg-t').textContent = 'Disconnect';
-  $('dlg-b').textContent = `Disconnect from ${S.db}? Any unsaved query text stays in the editor.`;
-  $('dlg-f').innerHTML = '<button value="cancel">Cancel</button><button class="danger" id="dyes">Disconnect</button>';
-  $('dlg').showModal();
-  $('dyes').onclick = async ev => {
-    ev.preventDefault(); $('dlg').close();
+  confirmBox({title:'Disconnect',text:`Disconnect from ${S.db}? Any unsaved query text stays in the editor.`,label:'Disconnect',danger:true,run:async()=>{
     try{ await api({action:'disconnect'}); }catch{}
     setConnected(false);
-  };
+  }});
 }
 
 /* ==== sidebar ==== */
@@ -1461,12 +1451,8 @@ function loadHistorySql(sql){
 function askClearSqlHistory(e){
   e?.stopPropagation();
   const count=sqlHistory().length; if(!count) return;
-  $('dlg-t').textContent='';
-  const title=el('span','title','Clear SQL history'); title.appendChild(el('span','dlg-type',sqlHistoryDb())); $('dlg-t').appendChild(title);
-  $('dlg-b').textContent=`All ${count} saved ${count===1?'query':'queries'} of this database will be deleted from this browser. This cannot be undone.`;
-  $('dlg-f').innerHTML='<button value="cancel">Cancel</button><button class="danger" id="histyes">Clear all</button>';
-  $('dlg').showModal();
-  $('histyes').onclick=ev=>{ ev.preventDefault(); $('dlg').close(); sqlHistorySave([]); drawHistory(); toast('SQL history cleared'); };
+  confirmBox({title:'Clear SQL history',sub:sqlHistoryDb(),text:`All ${count} saved ${count===1?'query':'queries'} of this database will be deleted from this browser. This cannot be undone.`,
+    label:'Clear all',danger:true,run:()=>{ sqlHistorySave([]); drawHistory(); toast('SQL history cleared'); }});
 }
 function searchTables(){
   const term = $('q').value.trim().toLowerCase();
@@ -1524,7 +1510,6 @@ function openRunner(){
   for(const t of document.querySelectorAll('.tab')) t.hidden = true;
   $('morewrap').hidden=true; $('moremenu').hidden=true;
   show('query');
-  $('st-obj').textContent=''; $('st-rows').textContent=''; $('st-size').textContent='';
   seedQuery();
   updateSqlHighlight();
   drawResetSql();
@@ -1743,9 +1728,6 @@ async function openObject(table, kind, initialTab = 'rows', first = null){    /*
   for(const input of document.querySelectorAll('.detail-search')) input.value='';
   for(const select of document.querySelectorAll('.detail-filter')){ select.value=''; select.parentElement.classList.remove('on'); }
   drawFilterActions();
-  drawStObj(table);
-  $('st-rows').textContent = `${m.rows.length} rows loaded`;
-  $('st-size').textContent = m.meta.stats.total_size || '';
   drawBatchNav(); buildGrid(); vp.scrollTop=0; render(true);
   show(initialTab || 'rows');
   rowPanelAuto();    // after the view shows: the panel sits below the toolbar, measured from the grid's place
@@ -2001,8 +1983,6 @@ function cellEditBlock(colIndex,row){
   if(!meta) return 'Unknown column';
   if(meta.name===S.pk) return 'The primary key cannot be edited here';
   if(meta.generated) return 'Generated and identity columns cannot be edited';
-  const key=row[S.cols.indexOf(S.pk)];
-  if(typeof key==='number'&&!Number.isSafeInteger(key)) return "This row's key is too large for the browser to send exactly; use the SQL runner";
   return '';
 }
 // save one cell and put what Postgres stored into the grid's row (and the open row panel); throws the server's message
@@ -2085,8 +2065,6 @@ function rowDeleteBlock(row){
   if(S.readOnly) return 'Read-only mode is on';
   if(cutRows.has(row)) return 'Loading the whole row…';
   if(!S.pk) return 'Deleting needs a single-column primary key; use the SQL runner';
-  const key=row[S.cols.indexOf(S.pk)];
-  if(typeof key==='number'&&!Number.isSafeInteger(key)) return "This row's key is too large for the browser to send exactly; use the SQL runner";
   return '';
 }
 function rowPanelDraw(){
@@ -2272,7 +2250,7 @@ function fieldWidget({column,meta={},value=null,isPassword=false,isNew=false,onC
 /* ==== add a row ==== */
 // a form with the same input as Edit for each column; what the database fills (identity, generated, defaults, updated_* that is set on change) is listed apart and left out
 // columns only the app's later flows set (update, verify, deactivate, soft delete, activity, workers, sign-in: oidc_*): folded in the create form when they may be left empty
-const SET_LATER=new Set(['created_at','updated_at','updated_by_id','verified_at','verified_by_id','deactivated_at','deactivated_by_id','deleted_at','deleted_by_id','is_protected',
+const SET_LATER=new Set(['created_at','updated_at','updated_by_id','verified_at','verified_by_id','deactivated_at','deactivated_by_id','deleted_at','deleted_by_id','is_protected','password_changed_at',
   'last_active_at','read_at','finished_at','worker_status','worker_retry_count','worker_processed_at','worker_next_retry_at','worker_last_error']);
 function rowAddBlock(){
   if(S.local||!S.meta||!S.table) return 'Open a table first';
@@ -2461,26 +2439,15 @@ $('rp-search').oninput=rowPanelDraw;
 $('rp-delete').onclick=()=>{
   const row=RP.row; if(!row||rowDeleteBlock(row)) return;
   const pkAt=S.cols.indexOf(S.pk), key=row[pkAt];
-  $('dlg-t').textContent='';
-  const title=el('span','title','Delete row'); title.appendChild(el('span','dlg-type',`${S.table} · ${S.pk} ${compactCellValue(key)}`));    // which row, as the header's subtext
-  $('dlg-t').appendChild(title);
-  $('dlg-b').textContent='This row will be deleted. This cannot be undone.';
-  $('dlg-f').innerHTML='<button value="cancel">Cancel</button><button class="danger" id="dyes">Delete</button>';
-  $('dlg').showModal();
-  $('dyes').onclick=async ev=>{
-    ev.preventDefault(); $('dyes').disabled=true; const seq=dlgSeq;
+  confirmBox({title:'Delete row',sub:`${S.table} · ${S.pk} ${compactCellValue(key)}`,text:'This row will be deleted. This cannot be undone.',label:'Delete',danger:true,run:async()=>{    // which row, as the header's subtext
     try{
       await api({action:'delete_row',table:S.table,pk_value:key,original:Object.fromEntries(S.cols.map((name,i)=>[name,row[i]])),is_read_only:!!S.readOnly});
-      if(sameDialog(seq)) $('dlg').close();
       rowPanelClose();
       const deleted=`Deleted ${S.pk} = ${compactCellValue(key)}`;
       await refreshTableData();
       toast(deleted);    // after the refresh, whose own message would replace it
-    }catch(e){
-      if(!sameDialog(seq)){ toast(`Delete failed: ${e.message}`,true); return; }
-      $('dlg-b').textContent=e.message; $('dlg-f').replaceChildren();
-    }
-  };
+    }catch(e){ alertBox('Delete failed', e.message); }
+  }});
 };
 document.addEventListener('keydown', e=>{
   if(RP.index<0||$('dlg').open||!$('moremenu').hidden||!$('optmenu').hidden||!rpHost().closest('.view')?.classList.contains('on')) return;    // Esc closes an open More menu first
@@ -2670,9 +2637,6 @@ async function refreshTableData(){
     S.rows=[]; lastFirst=-1;
     S.rows=m.rows; markCut(m);
     S.total=m.rows.length; S.after=m.after; S.cursors=[null]; S.pageIndex=0; drawSlowFilterHint(m.ms);
-    drawStObj(S.table);
-    $('st-rows').textContent = `${m.rows.length} rows loaded`;
-    $('st-size').textContent = m.meta?.stats?.total_size || '';
     drawBatchNav(); buildGrid(); vp.scrollTop=0; render(true); rowPanelAuto();
     S.loaded = {};
     const activeTab = document.querySelector('.tab.on')?.dataset?.v;
@@ -2823,7 +2787,7 @@ function openStreamDialog(){
 }
 function openResultDialog(){
   if(!S.local) return;
-  downloadDialog('Download result',`${countOf(S.local.length,'row','rows')} shown`,S.localTruncated?'':'',
+  downloadDialog('Download result',`${countOf(S.local.length,'row','rows')} shown`,'',
     ['csv','json','xml'],`query-result-${safeFilePart(S.db||'export')}`,(format,filename)=>{ saveResult(format,S.local,S.cols,filename); toast(`Downloaded ${countOf(S.local.length,'row','rows')}`); });
 }
 function saveResult(format,rows,cols,filename){
@@ -2845,23 +2809,12 @@ function saveResult(format,rows,cols,filename){
 // a size in the next unit from 1024 up (12 KB, 3.4 MB, 1.5 GB): downloads and server health
 const bytesText=n=>{ if(n==null) return '—'; let v=Number(n); for(const u of ['B','KB','MB','GB','TB']){ if(Math.abs(v)<1024||u==='TB') return (u==='B'||u==='KB'||Math.abs(v)>=10?v.toFixed(0):v.toFixed(1))+' '+u; v/=1024; } };
 async function streamQuery(confirmed=false,filename='',options={file_format:'csv'}){
-  const sql=$('sql').value.trim(); if(!sql) return;
+  const sql=$('sql').value.trim(); if(!sql||!filename) return;
   hideQueryError();
-  const normalized=sql.toLowerCase().replace(/\s+/g,' ').trim();
-  if(!S.readOnly && !confirmed && (normalized.startsWith('truncate') || normalized.startsWith('drop ') ||
-     ((normalized.startsWith('update ') || normalized.startsWith('delete ')) && !normalized.includes(' where ')))){
-    $('dlg-t').textContent='Download from an unbounded query';
-    $('dlg-b').textContent='This query can affect every row. Run it and download the rows it returns?';
-    $('dlg-f').innerHTML='<button value="cancel">Cancel</button><button class="primary" id="streamyes">Run and download</button>';
-    $('dlg').showModal();
-    $('streamyes').onclick=e=>{ e.preventDefault(); $('dlg').close(); streamQuery(true,filename,options); };
-    return;
-  }
-  if(!filename) return;
-
+  let file=null;
   $('stream').disabled=true; $('streamprogress').hidden=false; $('streambar').removeAttribute('value');
   $('streammsg').textContent='Starting…';
-  let bytes=0, chunks=[];
+  let bytes=0;
   try{
     const response=await fetch('/pgweb',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({action:'stream',sql,is_confirmed:confirmed?1:0,is_read_only:S.readOnly?1:0,file_format:options.file_format||'csv',table_name:options.table_name||'',is_create:options.is_create===false?0:1})});
@@ -2870,16 +2823,28 @@ async function streamQuery(confirmed=false,filename='',options={file_format:'csv
       try{ const body=await response.json(); message=String(body?.message??body?.detail??message); }catch{}
       throw new Error(message);
     }
-    const reader=(options.gzip?response.body.pipeThrough(new CompressionStream('gzip')):response.body).getReader();    // gzip in the browser, as the rows arrive
-    while(true){
-      const {done,value}=await reader.read(); if(done) break;
-      bytes+=value.byteLength; $('streammsg').textContent=bytesText(bytes);
-      chunks.push(value);
+    // only once the server answered (never an empty file left by a refused or unconfirmed query): where the browser allows (Chromium), the rows go straight into the file as they arrive; elsewhere they are kept in memory and saved at the end
+    if(window.showSaveFilePicker){
+      try{ file=await (await showSaveFilePicker({suggestedName:filename})).createWritable(); }
+      catch(err){ if(err.name==='AbortError'){ await response.body.cancel().catch(()=>{}); $('streammsg').textContent='Cancelled'; return; } }    // cancelled: the query stops; any other refusal falls back to memory
     }
-    saveFile(chunks,options.gzip?'application/gzip':(response.headers.get('Content-Type')||'text/csv').split(';')[0],filename); chunks=[];
+    const counted=new TransformStream({transform(chunk,out){ bytes+=chunk.byteLength; $('streammsg').textContent=bytesText(bytes); out.enqueue(chunk); }});
+    const stream=(options.gzip?response.body.pipeThrough(new CompressionStream('gzip')):response.body).pipeThrough(counted);    // gzip in the browser, as the rows arrive
+    if(file){ await stream.pipeTo(file); file=null; }    // pipeTo closes the file when the last row is in
+    else{
+      const chunks=[], reader=stream.getReader();
+      for(let r=await reader.read(); !r.done; r=await reader.read()) chunks.push(r.value);
+      saveFile(chunks,options.gzip?'application/gzip':(response.headers.get('Content-Type')||'text/csv').split(';')[0],filename);
+    }
     $('streambar').value=1; $('streammsg').textContent=`${bytesText(bytes)} downloaded`;
     toast(`Saved ${filename} (${bytesText(bytes)})`);
   }catch(err){
+    await file?.abort().catch(()=>{});
+    if(err.message.includes('unbounded_write')){    // the server's check, the same as Execute's: confirm, then run again
+      $('streamprogress').hidden=true;
+      confirmBox({title:'Unbounded write',text:'This statement has no WHERE clause and will affect every row. Run it and download the rows it returns?',label:'Run and download',danger:true,run:()=>streamQuery(true,filename,options)});
+      return;
+    }
     $('streammsg').textContent='Download failed'; showQueryError('Stream failed',err.message);
   }finally{
     $('stream').disabled=!S.connected;
@@ -2925,34 +2890,26 @@ function showQueryResult(seq,m,message){
   $('qcard-sub').title=m.truncated?'The runner shows at most 10,000 rows or 16 MB of data; Download (before Execute) saves every row':message;
   setExports(true); drawResetSql();
 }
-async function runQuery(confirmed){
+// Execute, Explain and Analyze: the same request, Explain and Analyze with EXPLAIN [ANALYZE] in front; a write the server calls unbounded is confirmed, then sent again
+async function runQuery({confirmed=false,explain=false,analyze=false}={}){
   const sql=$('sql').value.trim(); if(!sql) return;
-  hideQueryError(); const queryId=beginQuery(); $('qmsg').className=''; $('qmsg').textContent='running…';
+  const plan=explain||analyze, what=analyze?'Analyze':explain?'Explain':'Query';
+  hideQueryError(); const queryId=beginQuery(); $('qmsg').className=''; $('qmsg').textContent=analyze?'analyzing…':explain?'planning…':'running…';
   const t0=performance.now();
   try{
     const seq=++querySeq;
-    const m = await api({action:'query', sql, is_confirmed: confirmed?1:0,
-                         is_read_only:S.readOnly?1:0,query_id:queryId});
-    const count=m.rows.length.toLocaleString();
-    showQueryResult(seq,m,`${m.truncated ? `${count}+ rows · showing first ${count}${m.limit==='size'?' (16 MB limit)':''}` : count+(m.rows.length===1?' row':' rows')} · ${(performance.now()-t0).toFixed(1)} ms`);
-    sqlHistoryAdd(sql,{ok:true,rows:m.rows.length,truncated:!!m.truncated,ms:performance.now()-t0});
+    const m=await api({action:'query',sql:plan?(analyze?'EXPLAIN ANALYZE ':'EXPLAIN ')+sql:sql,is_confirmed:confirmed?1:0,...(plan?{is_explain:1}:{}),is_read_only:S.readOnly?1:0,query_id:queryId});
+    const count=m.rows.length.toLocaleString(), ms=(performance.now()-t0).toFixed(1);
+    showQueryResult(seq,m,plan?`${m.rows.length} lines · ${ms} ms`:`${m.truncated ? `${count}+ rows · showing first ${count}${m.limit==='size'?' (16 MB limit)':''}` : count+(m.rows.length===1?' row':' rows')} · ${ms} ms`);
+    if(!plan) sqlHistoryAdd(sql,{ok:true,rows:m.rows.length,truncated:!!m.truncated,ms:performance.now()-t0});
   }catch(err){
-    if(S.cancelRequested){ $('qmsg').className=''; $('qmsg').textContent='Canceled'; hideQueryError(); }
-    else if(err.message.includes('unbounded_write')){
-      $('qmsg').textContent='';
-      $('dlg-t').textContent='Unbounded write';
-      $('dlg-b').textContent='This statement has no WHERE clause and will affect every row. Run it?';
-      $('dlg-f').innerHTML='<button value="cancel">Cancel</button><button class="danger" id="yes">Execute anyway</button>';
-      $('dlg').showModal();
-      $('yes').onclick=ev=>{ ev.preventDefault(); $('dlg').close(); runQuery(true); };
-    } else {
-      const message=S.readOnly && /read.only|read-only/i.test(err.message)
-        ? 'Blocked by read-only mode' : err.message;
-      $('qmsg').className=''; $('qmsg').textContent=''; showQueryError('Query failed',message);
-    }
+    $('qmsg').className=''; $('qmsg').textContent=S.cancelRequested?'Canceled':'';
+    if(S.cancelRequested) hideQueryError();
+    else if(err.message.includes('unbounded_write')) confirmBox({title:'Unbounded write',text:'This statement has no WHERE clause and will affect every row. Run it?',label:analyze?'Analyze anyway':'Execute anyway',danger:true,run:()=>runQuery({confirmed:true,explain,analyze})});
+    else showQueryError(`${what} failed`,S.readOnly && /read.only|read-only/i.test(err.message) ? 'Blocked by read-only mode' : err.message);
   } finally { finishQuery(queryId); }
 }
-$('run').onclick = ()=>runQuery(false);
+$('run').onclick = ()=>runQuery();
 $('resetsql').onclick = ()=>{
   $('sql').value=DEFAULT_SQL; S.queryCleared=false;
   removeStored('sql');
@@ -2961,34 +2918,10 @@ $('resetsql').onclick = ()=>{
   $('empty').classList.remove('on'); $('qmsg').textContent=''; $('qmsg').className=''; hideQueryError();
   setExports(false); drawResetSql(); updateSqlHighlight(); $('sql').focus();
 };
-async function explainQuery(analyze=false){
-  const sql = $('sql').value.trim(); if(!sql) return;
-  hideQueryError(); const queryId=beginQuery();
-  $('qmsg').className=''; $('qmsg').textContent=analyze?'analyzing…':'planning…';
-  const t0=performance.now();
-  try{
-    const seq=++querySeq;
-    const m = await api({action:'query', sql:(analyze?'EXPLAIN ANALYZE ':'EXPLAIN ')+sql, is_explain:1,
-                         is_read_only:S.readOnly?1:0,query_id:queryId});
-    showQueryResult(seq,m,`${m.rows.length} lines · ${(performance.now()-t0).toFixed(1)} ms`);
-  }catch(err){
-    if(S.cancelRequested){ $('qmsg').className=''; $('qmsg').textContent='Canceled'; hideQueryError(); }
-    else{
-      const message=S.readOnly && /read.only|read-only/i.test(err.message) ? 'Blocked by read-only mode' : err.message;
-      $('qmsg').className=''; $('qmsg').textContent=''; showQueryError(analyze?'Analyze failed':'Explain failed',message);
-    }
-  }finally{
-    finishQuery(queryId);
-  }
-}
-$('explain').onclick = ()=>explainQuery(false);
+$('explain').onclick = ()=>runQuery({explain:true});
 $('analyze').onclick = () => {
   if(!$('sql').value.trim()) return;
-  $('dlg-t').textContent='Analyze query';
-  $('dlg-b').textContent='EXPLAIN ANALYZE executes the SQL before showing actual timing and row counts. For write statements, database changes will occur. Continue?';
-  $('dlg-f').innerHTML='<button value="cancel">Cancel</button><button class="danger" id="analyzeyes">Analyze query</button>';
-  $('dlg').showModal();
-  $('analyzeyes').onclick=e=>{ e.preventDefault(); $('dlg').close(); explainQuery(true); };
+  confirmBox({title:'Analyze query',text:'EXPLAIN ANALYZE executes the SQL before showing actual timing and row counts. For write statements, database changes will occur. Continue?',label:'Analyze query',danger:true,run:()=>runQuery({analyze:true})});
 };
 function toggleSqlComments(){
   const editor=$('sql'), source=editor.value;
@@ -3095,7 +3028,6 @@ function show(v){
   $('moretab').textContent=secondary?secondary.textContent:'More';    // the arrow is drawn by CSS, with its own spacing
   for(const item of $('moremenu').querySelectorAll('button')) item.classList.toggle('on',item.dataset.v===v);
   $('moremenu').hidden=true;
-  $('status').hidden = true;
   if(v==='query'){
     seedQuery();
     updateSqlHighlight();
@@ -3105,7 +3037,6 @@ function show(v){
   if(v==='rows'){
     $('tools').style.display = S.local ? 'none' : 'flex';
     if(S.cols.length){ lastFirst=-1; render(true); }
-    if(S.table) drawStObj(S.table);
   }
   if(v==='struct' && S.meta?.columns && !S.loaded['struct']){
     S.loaded['struct'] = true;
@@ -3231,7 +3162,7 @@ function runCatalogObject(schema, name){
   $('sql').value = sql;
   updateSqlHighlight();
   drawResetSql();
-  runQuery(false);
+  runQuery();
 }
 const catalogLabel=key=>key.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
 function drawDatabaseCatalog(){
@@ -3307,6 +3238,17 @@ async function openDbInfo(){
 }
 $('dbinfo').onclick = openDbInfo;
 
+// a question in #dlg: the title (and what it is about, its subtext), a sentence, Cancel and the action; run() starts once it closes
+function confirmBox({title,sub='',text,label,danger=false,run}){
+  $('dlg-t').textContent='';
+  if(sub){ const head=el('span','title',title); head.appendChild(el('span','dlg-type',sub)); $('dlg-t').appendChild(head); }
+  else $('dlg-t').textContent=title;
+  $('dlg-b').textContent=text;
+  $('dlg-f').innerHTML='<button value="cancel">Cancel</button>';
+  const go=el('button',danger?'danger':'primary',label); go.type='button'; $('dlg-f').appendChild(go);
+  go.onclick=()=>{ $('dlg').close(); run(); };
+  $('dlg').showModal();
+}
 function alertBox(title, msg){
   openCellValue(title,msg,'Error copied');
 }

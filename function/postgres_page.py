@@ -1,16 +1,16 @@
 # import
 import json
 from typing import Any
-from .middleware import func_api_error
+from .api import func_api_error
 
 # function
-def func_page_limit(*, limit: int, max_limit: int) -> int:
-    """The page size of a list, checked: more than 0, at most max_limit (config_sql_read_limit_max; 0 or None is no maximum)."""
+def func_postgres_page_limit_check(*, limit: int, max_limit: int) -> int:
+    """The page size of a list, checked: more than 0, at most max_limit (config_sql_read_rows_max; 0 or None is no maximum)."""
     if limit < 1: raise Exception("query limit must be greater than 0")
     if max_limit and limit > max_limit: raise Exception(f"query limit {limit} exceeds maximum allowed: {max_limit}")
     return limit
 
-def func_page_keys(*, order: str, columns: dict, default: str = "id desc", alias: str = "") -> list:
+def func_postgres_page_keys(*, order: str, columns: dict, default: str = "id desc", alias: str = "") -> list:
     """The page keys of a list: order ("col [asc|desc] [nulls first|last], ...", checked against columns {name: {"datatype", "is_nullable"}}) as
     [{"name", "sql", "desc", "nulls", "type", "nullable"}], with id added last (in the direction of the last key) when the order omits it,
     so every row has one place in the order. Each column keeps its own direction; NULLs go where the order says, else last ascending and first descending (Postgres's default)."""
@@ -31,14 +31,14 @@ def func_page_keys(*, order: str, columns: dict, default: str = "id desc", alias
         keys.append({"name": "id", "sql": f'{alias}"id"', "desc": keys[-1]["desc"], "nulls": "first" if keys[-1]["desc"] else "last", "type": str(columns["id"].get("datatype") or "bigint"), "nullable": False})
     return keys
 
-def func_page_order_sql(*, keys: list) -> str:
-    """The ORDER BY of a list (without the words ORDER BY), from func_page_keys; NULLS FIRST/LAST only where it differs from Postgres's default, so plain orders match plain indexes."""
+def func_postgres_page_order_sql(*, keys: list) -> str:
+    """The ORDER BY of a list (without the words ORDER BY), from func_postgres_page_keys; NULLS FIRST/LAST only where it differs from Postgres's default, so plain orders match plain indexes."""
     def nulls(key):
         default = "first" if key["desc"] else "last"
         return "" if key.get("nulls", default) == default else f' NULLS {key["nulls"].upper()}'
     return ", ".join(f'{key["sql"]} {"DESC" if key["desc"] else "ASC"}{nulls(key)}' for key in keys)
 
-def func_page_after_where(*, keys: list, after: Any, values: list) -> str:
+def func_postgres_page_after_where(*, keys: list, after: Any, values: list) -> str:
     """The condition for the rows after the cursor (after: the previous response's after), or "" for the first page; values are bound, never formatted into SQL.
     Written so an index on the keys jumps straight to the cursor: key1 <= v1 AND (key1 < v1 OR (key2 <= v2 AND (...))) for descending keys, the mirror for ascending,
     each key in its own direction, NULLs where the order puts them."""
@@ -63,7 +63,7 @@ def func_page_after_where(*, keys: list, after: Any, values: list) -> str:
         return f"({bound} AND {rest})" if bound else rest
     return condition(0)
 
-def func_page_offset(*, page: Any, after: Any, limit: int, offset_max: int) -> int:
+def func_postgres_page_offset(*, page: Any, after: Any, limit: int, offset_max: int) -> int:
     """The OFFSET of an optional page number: 0 without page. page jumps to page N within the first offset_max rows (config_page_offset_max),
     worked out from the params alone, never by counting the table; deeper, or page with after, is a 400. after stays the way to page on."""
     if page is None: return 0
@@ -73,7 +73,20 @@ def func_page_offset(*, page: Any, after: Any, limit: int, offset_max: int) -> i
     if offset_max and offset > offset_max: raise func_api_error(message=f"page reaches past {offset_max:,} rows: page on with after", status_code=400)
     return offset
 
-def func_page_after_next(*, keys: list, rows: list, limit: int) -> str | None:
+def func_postgres_page_limit_sql(*, limit: int, offset: int, values: list) -> str:
+    """The LIMIT (and OFFSET) of a page read, both bound so every page number is one SQL text in asyncpg's statement cache: limit + 1 rows, the extra one telling func_postgres_page_after_next there is a next page."""
+    values.append(limit + 1)
+    if not offset: return f"LIMIT ${len(values)}"
+    values.append(offset)
+    return f"LIMIT ${len(values) - 1} OFFSET ${len(values)}"
+
+def func_postgres_page_tail(*, keys: list, after: Any, page: Any, limit: int, values: list, offset_max: int) -> tuple:
+    """The cursor condition and the end of a page read: (after_sql, "ORDER BY ... LIMIT $n [OFFSET $m]"), values appended; after_sql is "" on the first page. Every list's paging in one place."""
+    offset = func_postgres_page_offset(page=page, after=after, limit=limit, offset_max=offset_max)
+    after_sql = func_postgres_page_after_where(keys=keys, after=after, values=values)
+    return after_sql, f"ORDER BY {func_postgres_page_order_sql(keys=keys)} {func_postgres_page_limit_sql(limit=limit, offset=offset, values=values)}"
+
+def func_postgres_page_after_next(*, keys: list, rows: list, limit: int) -> str | None:
     """The after of the next page: the key values of this page's last row, as JSON text, when the list read limit + 1 rows and got the extra one; None on the last page."""
     if len(rows) <= limit: return None
     last = rows[limit - 1]

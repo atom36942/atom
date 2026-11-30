@@ -4,21 +4,72 @@ from typing import Any
 import orjson
 from fastapi import Request
 
+import csv
+import io
+
 # function
-def func_query_bool_parse(*, value: Any, default: bool = False) -> bool:
-    """Parse a query-string boolean, retaining legacy 1/0 compatibility."""
+BOOL_TEXT = {"true": True, "1": True, "yes": True, "on": True, "t": True, "y": True, "false": False, "0": False, "no": False, "off": False, "f": False, "n": False}    # the one set of true/false words: query strings, bodies, .env, filters and CSV cells (t/f as Postgres writes them)
+
+def func_request_bool_parse(*, value: Any, default: bool | None = None) -> bool | None:
+    """value as True or False: a bool, or text of BOOL_TEXT in any case (true/false, 1/0, yes/no, on/off, t/f, y/n); None gives default; anything else is a ValueError (400)."""
     if value is None: return default
     if isinstance(value, bool): return value
-    normalized = str(value).strip().lower()
-    if normalized in ("true", "1"): return True
-    if normalized in ("false", "0"): return False
-    raise ValueError(f"invalid boolean query value: {value!r}; expected 'true' or 'false'")
+    if (parsed := BOOL_TEXT.get(str(value).strip().lower())) is None: raise ValueError(f"invalid boolean value: {value!r}; use true or false")
+    return parsed
 
 async def func_request_form_close(*, request: Request) -> None:
     """Close the upload temp files of forms read by func_request_param_read; FastAPI only closes forms it parses itself."""
     for form_data in getattr(request.state, "form_list", []): await form_data.close()
     request.state.form_list = []
-    return
+
+def func_request_param_types(*, strict_types: bool) -> dict:
+    """func_request_param_read's converters by spec type, built once per strict_types at import (not per call): strict_types refuses lossy numbers and a non-object dict."""
+    def smart_dict(value):
+        if value is None: return {}
+        if isinstance(value, dict): return value
+        if isinstance(value, str):
+            value = value.strip()
+            if value.startswith("{"):
+                parsed = orjson.loads(value)
+                if isinstance(parsed, dict): return parsed
+        if strict_types: raise ValueError("expected an object")
+        return {}
+    def smart_list(value):
+        if value is None: return []
+        if isinstance(value, list): return value
+        if isinstance(value, str):
+            value = value.strip()
+            if not value: return []
+            if value.startswith(("[", "{")):
+                parsed = orjson.loads(value)
+                return parsed if isinstance(parsed, list) else [parsed]
+            return [x.strip() for x in value.split(",") if x.strip()]
+        return [value]
+    def smart_int(value):
+        if strict_types:
+            if isinstance(value, bool): raise ValueError("boolean is not an integer")
+            if not isinstance(value, (int, str)):
+                if not isinstance(value, float) or not value.is_integer():
+                    raise ValueError("expected a whole number")
+            if isinstance(value, str) and "_" in value: raise ValueError("underscore digit separators not allowed")
+        return int(value)
+    def smart_float(value):
+        if strict_types and isinstance(value, bool): raise ValueError("boolean is not a number")
+        val = float(value)
+        if not math.isfinite(val): raise ValueError("number must be finite")
+        return val
+    return {
+        "int": smart_int, "bigint": smart_int, "smallint": smart_int, "integer": smart_int, "int4": smart_int, "int8": smart_int,
+        "float": smart_float, "number": smart_float, "numeric": smart_float,
+        "str": str, "any": lambda value: value,
+        "bool": lambda v: func_request_bool_parse(value=v),
+        "dict": smart_dict, "object": smart_dict,
+        "file": lambda value: [item for item in (value if isinstance(value, list) else [value] if value is not None else []) if hasattr(item, "file")],
+        "list": smart_list
+    }
+
+PARAM_TYPE, PARAM_TYPE_STRICT = func_request_param_types(strict_types=False), func_request_param_types(strict_types=True)
+PARAM_TYPE_OPENAPI = {**dict.fromkeys(("int", "bigint", "smallint", "integer", "int4", "int8"), "integer"), **dict.fromkeys(("float", "number", "numeric"), "number"), "str": "string", "any": "string", "bool": "boolean", "dict": "object", "object": "object", "file": "string", "list": "array"}    # each spec type as the OpenAPI spec names it (func_openapi_spec_generate): the same names as PARAM_TYPE
 
 async def func_request_param_read(*, request: Request, mode: str, param_specs: list, strict: bool = False, strict_types: bool = False, reject_unknown: bool = False) -> dict:
     """Read and validate parameters from query, form, body or header.
@@ -58,55 +109,7 @@ async def func_request_param_read(*, request: Request, mode: str, param_specs: l
     if param_specs is None:
         if reject_unknown: raise Exception("reject_unknown requires parameter specifications")
         return params_dict
-    def smart_dict(v):
-        if v is None: return {}
-        if isinstance(v, dict): return v
-        if isinstance(v, str):
-            v = v.strip()
-            if v.startswith("{"):
-                parsed = orjson.loads(v)
-                if isinstance(parsed, dict): return parsed
-        if strict_types: raise ValueError("expected an object")
-        return {}
-    def smart_list(v):
-        if v is None: return []
-        if isinstance(v, list): return v
-        if isinstance(v, str):
-            v = v.strip()
-            if not v: return []
-            if v.startswith(("[", "{")):
-                parsed = orjson.loads(v)
-                return parsed if isinstance(parsed, list) else [parsed]
-            return [x.strip() for x in v.split(",") if x.strip()]
-        return [v]
-    def smart_bool(v):
-        if isinstance(v, bool): return v
-        value = str(v).strip().lower()
-        if value in ("true", "1", "yes", "on", "ok"): return True
-        if value in ("false", "0", "no", "off"): return False
-        raise ValueError(f"invalid boolean value: {v!r}")
-    def smart_int(v):
-        if strict_types:
-            if isinstance(v, bool): raise ValueError("boolean is not an integer")
-            if not isinstance(v, (int, str)):
-                if not isinstance(v, float) or not v.is_integer():
-                    raise ValueError("expected a whole number")
-            if isinstance(v, str) and "_" in v: raise ValueError("underscore digit separators not allowed")
-        return int(v)
-    def smart_float(v):
-        if strict_types and isinstance(v, bool): raise ValueError("boolean is not a number")
-        val = float(v)
-        if not math.isfinite(val): raise ValueError("number must be finite")
-        return val
-    TYPE_MAP = {
-        "int": smart_int, "bigint": smart_int, "smallint": smart_int, "integer": smart_int, "int4": smart_int, "int8": smart_int,
-        "float": smart_float, "number": smart_float, "numeric": smart_float,
-        "str": str, "any": lambda v: v, 
-        "bool": smart_bool,
-        "dict": smart_dict, "object": smart_dict,
-        "file": lambda v: [x for x in (v if isinstance(v, list) else [v] if v is not None else []) if hasattr(x, "file")],
-        "list": smart_list
-    }
+    TYPE_MAP = PARAM_TYPE_STRICT if strict_types else PARAM_TYPE
     names = {spec["name"] for spec in param_specs}
     if reject_unknown and set(params_dict) - names: raise Exception("request contains unknown parameters")
     output_dict = params_dict.copy() if not strict else {}
@@ -119,11 +122,11 @@ async def func_request_param_read(*, request: Request, mode: str, param_specs: l
         if not isinstance(is_required, bool): raise Exception(f"parameter '{key}' required must be bool")
         allowed_values = param_spec.get("allowed")
         default_value = param_spec.get("default")
-        if dtype not in TYPE_MAP and not dtype.startswith("list:"): raise Exception(f"parameter '{key}' has invalid dtype '{dtype}'")
+        if not isinstance(dtype, str) or (dtype not in TYPE_MAP and not (dtype.startswith("list:") and dtype[5:] in TYPE_MAP and dtype[5:] not in ("list", "file"))): raise Exception(f"parameter '{key}' has invalid dtype '{dtype}': use one of {', '.join(TYPE_MAP)} or list:<one of them but list and file>")
         if is_required and default_value is not None: raise Exception(f"parameter '{key}' is required, default must be None")
+        if allowed_values is not None and not isinstance(allowed_values, (list, tuple)): raise Exception(f"parameter '{key}' allowed_values must be a list or tuple")    # checked before it is used below
         if default_value is not None and allowed_values is not None and default_value not in allowed_values:
             raise Exception(f"parameter '{key}' default '{default_value}' violating allowed_values: {allowed_values}")
-        if allowed_values is not None and not isinstance(allowed_values, (list, tuple)): raise Exception(f"parameter '{key}' allowed_values must be a list or tuple")
         val = params_dict.get(key)
         if val is None:
             val = default_value
@@ -139,8 +142,8 @@ async def func_request_param_read(*, request: Request, mode: str, param_specs: l
                 raise Exception(f"parameter '{key}' cannot be empty")
         if val is not None:
             try:
-                if dtype.startswith("list:") and ":" in dtype:
-                    inner_type = dtype.split(":")[1]
+                if dtype.startswith("list:"):
+                    inner_type = dtype[5:]
                     val_list = TYPE_MAP["list"](val)
                     val = [TYPE_MAP[inner_type](x) for x in val_list]
                 else:
@@ -171,42 +174,40 @@ async def func_request_param_read(*, request: Request, mode: str, param_specs: l
         output_dict[key] = val
     return output_dict
 
-def func_attach_user_audit_fields(*, request: Request, obj_list: list, field: str = "created_by_id") -> list:
+def func_request_audit_fields_add(*, request: Request, obj_list: list, field: str = "created_by_id") -> list:
     """Inject current user ID into payload objects for audit field tracking."""
     user_id = getattr(getattr(request, "state", None), "user", {}).get("id")
     if user_id:
         return [dict(item, **{field: user_id}) for item in obj_list]
     return obj_list
 
-async def func_extract_request_object_list(*, request: Request) -> list:
+async def func_request_object_list_read(*, request: Request) -> list:
     """Extract single or batch object payload list from request body."""
-    app_state = request.app.state
-    ob = await app_state.func_request_param_read(request=request, mode="body", strict=False, param_specs=[])
+    ob = await func_request_param_read(request=request, mode="body", strict=False, param_specs=[])
     return ob.get("obj_list", [ob])
 
-async def func_converter_number(*, datatype: str, mode: str, x: str) -> Any:
-    """Encodes a string to an integer or decodes an integer to a string based on base-39 charset mapping."""
-    type_limits = {"smallint": 2, "int": 5, "bigint": 11}
-    charset = "abcdefghijklmnopqrstuvwxyz0123456789_-.@#"
-    if datatype not in type_limits: raise ValueError(f"invalid type: {datatype}, allowed: {list(type_limits.keys())}")
-    base = len(charset)
-    max_len = type_limits[datatype]
-    if mode == "encode":
-        val_str = str(x)
-        val_len = len(val_str)
-        if val_len > max_len: raise ValueError(f"input too long {val_len} > {max_len}")
-        result_num = val_len
-        for char in val_str:
-            char_idx = charset.find(char)
-            if char_idx == -1: raise ValueError("invalid character in input")
-            result_num = result_num * base + char_idx
-        return result_num
-    if mode == "decode":
-        try: num_val = int(x)
-        except Exception: raise ValueError("invalid integer for decoding") from None
-        decoded_chars = []
-        while num_val > 0:
-            num_val, reminder = divmod(num_val, base)
-            decoded_chars.append(charset[reminder])
-        return "".join(decoded_chars[::-1][1:]) if decoded_chars else ""
-    raise ValueError(f"invalid mode: {mode}")
+CSV_BATCH_ROWS = 5000    # CSV rows read and written per batch, so memory stays flat at any file size
+
+async def func_request_csv_chunks_read(*, upload_file: Any, chunk_size: int):
+    """Generator: reads an uploaded CSV file in chunks and yields lists of dictionaries."""
+    is_wrapped_upload = hasattr(upload_file, "file")
+    if is_wrapped_upload:
+        await upload_file.seek(0)
+        f = io.TextIOWrapper(upload_file.file, encoding="utf-8-sig", newline="")    # utf-8-sig: a BOM (Atom's own export, Excel) is not part of the first column's name
+    else:
+        content = await upload_file.read()
+        try: f = io.StringIO(content.decode("utf-8-sig"))
+        except UnicodeDecodeError as e: raise Exception(f"the CSV file is not UTF-8: {e}") from None
+    chunk = []
+    try:
+        reader = csv.DictReader(f)
+        try:
+            for row in reader:
+                chunk.append(row)
+                if len(chunk) >= chunk_size:
+                    yield chunk
+                    chunk = []
+        except (UnicodeDecodeError, csv.Error) as e: raise Exception(f"the CSV file is not UTF-8 CSV: {e}") from None    # a client's file (400), never a 500
+        if chunk: yield chunk
+    finally:
+        if is_wrapped_upload: f.detach()

@@ -130,3 +130,39 @@ def app_login(client, *, path, body):
     response = client.post(path, json=body)
     assert response.status_code == 200, response.text
     return response.json()["message"]["access_token"]
+
+
+class AppTestCase(unittest.TestCase):
+    """The real app, booted once per class on throwaway databases. A class's setUpClass makes its master with cls.database_create() (cls.db_name, cls.url) and any other database the same way,
+    then calls cls.app_boot(env=..., config_extend=...) for cls.app and cls.client; tearDownClass stops the app and drops every database the class made."""
+    @classmethod
+    def database_create(cls):
+        if "database_names" not in cls.__dict__: cls.database_names = []
+        name, url = create_database()
+        cls.database_names.append(name)
+        return name, url
+
+    @classmethod
+    def app_boot(cls, *, env=None, config_extend=None):
+        try: cls.handle = app_start(env={"config_postgres_url_master": cls.url, **(env or {})}, config_extend=config_extend)
+        except BaseException:
+            cls.databases_drop()
+            raise
+        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+
+    @classmethod
+    def databases_drop(cls):
+        for name in cls.__dict__.get("database_names", []): drop_database(name)
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if "handle" in cls.__dict__: app_stop(cls.handle)
+        finally: cls.databases_drop()
+
+    @classmethod
+    def bearer_login(cls, *, username="admin", password=None, role=None):
+        """{"Authorization": "Bearer <token>"} of a login (admin with APP_TEST_ENV's root password by default), or of a new sign-up when role is given."""
+        password = password or APP_TEST_ENV["config_root_user_password"]
+        path, body = ("/auth/signup-username-password", {"role": role}) if role else ("/auth/login-username-password", {})
+        return {"Authorization": "Bearer " + app_login(cls.client, path=path, body={"username": username, "password": password, **body})}

@@ -28,7 +28,7 @@ Skipped unless their setting is in the environment (never read from `.env`):
 ATOM_TEST_POSTGRES_URL=postgresql://user@localhost:5432/postgres ATOM_TEST_REDIS_URL=redis://localhost:6379/15 venv/bin/python -m script.check
 ```
 
-CI sets them against PostgreSQL (PostGIS), Redis and RabbitMQ services (the real venv builds run in their own job). The HTTP tests start the app from a temporary working directory with test-only settings, so they never read your `.env` or touch your `tmp/`.
+Every test that needs a real service lives in `tests/integration/`; one that needs the running app subclasses `AppTestCase` (`tests/integration/support.py`), which boots it once per class on throwaway databases. CI sets them against PostgreSQL (PostGIS), Redis and RabbitMQ services (the real venv builds run in their own job). The HTTP tests start the app from a temporary working directory with test-only settings, so they never read your `.env` or touch your `tmp/`.
 
 ## Coverage
 ```bash
@@ -44,4 +44,4 @@ CI runs `pip-audit` on `requirements.txt` and fails on a package with a known vu
 venv/bin/pip install pip-audit && venv/bin/pip-audit
 ```
 
-Dependabot opens weekly pull requests for newer pinned packages and GitHub Actions, once a release is a week old; CI tests each before you merge. Packages it excludes (see its config in `.github/`) are updated by hand together, then checked with `venv/bin/pip check`.
+Dependabot opens weekly pull requests for newer pinned packages and GitHub Actions, once a release is a week old; CI tests each before you merge. After an update, `venv/bin/pip check` confirms the installed packages agree.

@@ -23,8 +23,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from starlette.responses import PlainTextResponse
 
-from function import func_endpoint_json_wrap
-from function import func_response_json
+from function import func_app_endpoint_json_wrap
+from function import func_app_response_json
 
 
 class Color(enum.Enum):
@@ -63,7 +63,7 @@ class ResponseJsonTests(unittest.TestCase):
         for name, content in CASES.items():
             with self.subTest(case=name):
                 expected = JSONResponse(content=jsonable_encoder(content))
-                actual = func_response_json(content=content)
+                actual = func_app_response_json(content=content)
                 self.assertEqual(actual.body, expected.body)
                 self.assertEqual(actual.headers["content-type"], expected.headers["content-type"])
                 self.assertEqual(actual.status_code, 200)
@@ -71,14 +71,14 @@ class ResponseJsonTests(unittest.TestCase):
     def test_unsupported_value_fails_like_fastapi(self):
         content = {"range": asyncpg.Range(1, 5)}
         with self.assertRaises(Exception) as fastapi_error: JSONResponse(content=jsonable_encoder(content))
-        with self.assertRaises(Exception) as atom_error: func_response_json(content=content)
+        with self.assertRaises(Exception) as atom_error: func_app_response_json(content=content)
         self.assertIs(type(atom_error.exception), type(fastapi_error.exception))
 
     def test_wrapper_passes_responses_through_and_keeps_signature(self):
         async def endpoint(*, request): return PlainTextResponse("raw")
-        wrapped = func_endpoint_json_wrap(endpoint=endpoint, status_code=None)
+        wrapped = func_app_endpoint_json_wrap(endpoint=endpoint, status_code=None)
         self.assertEqual(asyncio.run(wrapped(request=None)).body, b"raw")
-        self.assertIs(func_endpoint_json_wrap(endpoint=wrapped, status_code=None), wrapped)
+        self.assertIs(func_app_endpoint_json_wrap(endpoint=wrapped, status_code=None), wrapped)
         self.assertEqual(wrapped.__wrapped__, endpoint)
 
     def test_loaded_routes_return_orjson_bodies(self):
@@ -93,13 +93,9 @@ class ResponseJsonTests(unittest.TestCase):
         app2 = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
         module_router = APIRouter()
         module_router.routes.extend(router.routes)
-        for route in module_router.routes: route.endpoint = func_endpoint_json_wrap(endpoint=route.endpoint, status_code=route.status_code)
+        for route in module_router.routes: route.endpoint = func_app_endpoint_json_wrap(endpoint=route.endpoint, status_code=route.status_code)
         app2.include_router(module_router)
         for path, response in expected.items():
             with self.subTest(path=path):
                 actual = TestClient(app2).get(path)
                 self.assertEqual((actual.status_code, actual.content), (response.status_code, response.content))
-
-
-if __name__ == "__main__":
-    unittest.main()

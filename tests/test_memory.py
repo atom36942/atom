@@ -102,7 +102,3 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(stopped, {"is_tracing": False, "stops_at": None})
         self.assertFalse(tracemalloc.is_tracing())
         with self.assertRaisesRegex(Exception, "invalid action"): func_memory_trace(app_state=state, action="later")
-
-
-if __name__ == "__main__":
-    unittest.main()

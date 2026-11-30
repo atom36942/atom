@@ -4,15 +4,16 @@
 # command: venv/bin/python -m script.check tests.test_sync    (one module, class or test; ruff still runs)
 
 # info: Runs Atom's startup checks, ruff, a syntax check of the pages' JavaScript and the tests in one go and prints only what needs attention: a summary line, each failing test with its traceback, and why tests were skipped.
-# - startup: imports the app and runs func_check in a separate process, with the project's .env: catches config, duplicate func_* and import errors without opening a connection or starting a server
+# - startup: imports the app and runs func_config_check in a separate process, with the project's .env: catches config, duplicate func_* and import errors without opening a connection or starting a server
 # - names: every app_state.func_* the project's code calls (function_extend, router_extend, script_extend, files_extend, config_extend.py) is defined in Atom or the project; a name Atom renamed or removed otherwise fails only when that line runs
 # - routes (projects only): every quoted path in static_extend/ pages and .js files whose first part is a config_api route's first part (/admin, /my, /auth, the project's own /<feature>, ...) is a config_api route; ${...} counts as one route value ({name}), anything after ? or # is ignored, and /static/ files and third-party URLs are not checked; a route Atom renamed or removed otherwise fails only when the page calls it
 # - pages: every .html (its inline scripts) and .js file in static/ and static_extend/ is parsed with node --check; skipped when node is not installed
 # - tests come from tests/ in Atom and tests_extend/ in a project; service tests run when their ATOM_TEST_* setting is in the environment (see tests/README.md)
+# - secrets (Atom only): no key, token or URL password in Atom's own tracked files (SECRET_PATTERNS; example passwords in SECRET_PLACEHOLDERS)
 # - rules (projects only): AGENTS.md's Enforced code rules: no secret in code or docs, Postgres only through asyncpg, .env in .gitignore, no pool or SDK client opened in function_extend/ or router_extend/, no role or permission check in router_extend/; each break is named with its file and line
 # - standard (projects only, report only, never fails the check): how many of AGENTS.md's measurable Defaults the project's code and pages follow, and which it misses; a Default kept on purpose has its reason in docs_extend/
 # - a test running over TEST_TIMEOUT_SEC stops the check: it prints the test and every thread's stack (where it waits), then exits 1
-# - exit code 0 only when startup, ruff, names, routes, rules, pages and every test pass
+# - exit code 0 only when startup, ruff, names, routes, rules, secrets, pages and every test pass
 
 # import
 import ast
@@ -22,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -36,7 +38,7 @@ from pathlib import Path
 # setting
 TEST_FOLDERS = ["tests", "tests_extend"]
 SKIP_REASONS_MAX = 5
-STARTUP_CODE = "import main; main.app.state.func_check(app=main.app)"
+STARTUP_CODE = "import main; main.app.state.func_config_check(app=main.app)"
 STARTUP_TIMEOUT_SEC = 120
 STARTUP_ERROR_LINES = 3
 TEST_TIMEOUT_SEC = 60
@@ -48,14 +50,16 @@ NAME_USE = re.compile(r"\bstate\.(func_\w+)")
 ROUTE_PAGE_FOLDER = "static_extend"
 ROUTE_SKIP = {"", "static"}    # "/" and the /static file mount: not API routes
 ROUTE_START = re.compile(r"""(["'`])/(?=[A-Za-z$])""")
-PAGE_TMP = "tmp/check"
+PAGE_TMP = "tmp"    # each run writes its page scripts to its own tmp/check-* folder, so two checks never share files
 SCRIPT_TAG = re.compile(r"<script(?P<attrs>[^>]*)>(?P<code>.*?)</script>", re.DOTALL | re.IGNORECASE)
 SCRIPT_TYPES = ("", "text/javascript", "module")    # other types (application/json, importmap, templates) are not JavaScript
-SECRET_PATTERNS = [r"AKIA[0-9A-Z]{16}", r"sk-[A-Za-z0-9_-]{20,}", r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(postgres(ql)?|redis|mongodb(\+srv)?|amqp)://[^:/\s\"']+:[^@\s\"']+@"]
+SECRET_PATTERNS = [r"AKIA[0-9A-Z]{16}", r"sk-[A-Za-z0-9_-]{20,}", r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(postgres(ql)?|redis|mongodb(\+srv)?|amqp)://[^:/\s\"']+:(?P<password>[^@\s\"']+)@", r"AccountKey=[A-Za-z0-9+/]{40,}={0,2}", r"AIza[0-9A-Za-z_-]{35}", r"gh[pousr]_[A-Za-z0-9]{36,}", r"github_pat_[A-Za-z0-9_]{60,}", r"atk_[A-Za-z0-9_-]{40,}"]
+SECRET_PLACEHOLDERS = {"postgres", "guest", "pass", "password", "<password>", "secret", "p", "***", "s3cret", "p%40ss", "hunter2", "secret-value"}    # Atom's own docs, CI and test fixtures: example URL passwords, never real ones
+SECRET_SKIP_SUFFIXES = (".png", ".jpg", ".ico", ".gif", ".webp", ".woff", ".woff2", ".gz", ".zip", ".pyc")
 STANDARD_PAGE_LOGIN = "/auth/login"
 RULE_CODE_FOLDERS = ["function_extend", "router_extend", "script_extend", "files_extend", "static_extend", "docs_extend"]
 RULE_CLIENT_FOLDERS = ["function_extend", "router_extend"]    # scripts run as their own process and may open their own
-RULE_CLIENT_CALLS = {"asyncpg.create_pool", "asyncpg.connect", "create_pool", "redis.Redis", "Redis", "redis.from_url", "Redis.from_url", "httpx.AsyncClient", "httpx.Client", "AsyncClient", "boto3.client", "boto3.resource", "AsyncIOMotorClient", "MongoClient", "OpenAI", "AsyncOpenAI", "openai.OpenAI", "openai.AsyncOpenAI", "Anthropic", "AsyncAnthropic", "anthropic.Anthropic", "anthropic.AsyncAnthropic", "genai.Client", "BlobServiceClient", "BlobServiceClient.from_connection_string"}
+RULE_CLIENT_CALLS = {"asyncpg.create_pool", "asyncpg.connect", "create_pool", "redis.Redis", "Redis", "redis.from_url", "Redis.from_url", "httpx.AsyncClient", "httpx.Client", "AsyncClient", "boto3.client", "boto3.resource", "AsyncIOMotorClient", "MongoClient", "AsyncMongoClient", "OpenAI", "AsyncOpenAI", "openai.OpenAI", "openai.AsyncOpenAI", "Anthropic", "AsyncAnthropic", "anthropic.Anthropic", "anthropic.AsyncAnthropic", "genai.Client", "BlobServiceClient", "BlobServiceClient.from_connection_string"}
 RULE_ACCESS_FOLDER = "router_extend"
 RULE_ACCESS_KEYS = {"role", "permissions"}
 RULE_DRIVERS = re.compile(r"^\s*(import|from)\s+(psycopg|psycopg2|sqlalchemy)\b", re.MULTILINE)
@@ -96,11 +100,11 @@ def page_scripts_read(*, path):
     return scripts
 
 
-def node_check(*, node, code, is_module, name):
-    """node --check on code saved under tmp/; the error with the temporary path replaced by name, or None when it parses."""
+def node_check(*, node, code, is_module, name, folder):
+    """node --check on code saved in folder; the error with the temporary path replaced by name, or None when it parses."""
     error = None
     for suffix in ([".mjs"] if is_module else [".cjs"] if is_module is False else [".cjs", ".mjs"]):
-        file = Path(PAGE_TMP, f"page{suffix}")
+        file = Path(folder, f"page{suffix}")
         file.write_text(code, encoding="utf-8")
         done = subprocess.run([node, "--check", str(file)], capture_output=True, text=True, check=False)    # noqa: S603 - node from PATH, a file this script wrote
         if done.returncode == 0: return None
@@ -114,8 +118,9 @@ def pages_check():
     if not node: return None, "node is not installed: page scripts were not checked"
     paths = sorted(path for folder in PAGE_FOLDERS if Path(folder).is_dir() for path in Path(folder).rglob("*") if path.suffix in (".html", ".js") and path.is_file())
     os.makedirs(PAGE_TMP, exist_ok=True)
-    try: errors = [error for path in paths for is_module, code in page_scripts_read(path=path) if (error := node_check(node=node, code=code, is_module=is_module, name=str(path)))]
-    finally: shutil.rmtree(PAGE_TMP, ignore_errors=True)
+    folder = tempfile.mkdtemp(prefix="check-", dir=PAGE_TMP)
+    try: errors = [error for path in paths for is_module, code in page_scripts_read(path=path) if (error := node_check(node=node, code=code, is_module=is_module, name=str(path), folder=folder))]
+    finally: shutil.rmtree(folder, ignore_errors=True)
     return not errors, "\n\n".join(errors)
 
 
@@ -148,16 +153,24 @@ def route_paths(*, text):
     return paths
 
 
-def routes_config_api():
-    """The project's config_api: config_extend.py's when it defines one (it keeps Atom's entries), else Atom's config.py."""
+def routes_config_api(*, root="."):
+    """The project's config_api: root's config_extend.py's when it defines one (it keeps Atom's entries), else Atom's config.py; read from root, whatever the working directory."""
     import importlib
-    return getattr(importlib.import_module("config_extend"), "config_api", None) or importlib.import_module("config").config_api
+    import importlib.util
+    folder = str(Path(root).resolve())
+    sys.path.insert(0, folder)    # config_extend.py imports config: the one next to it
+    try:
+        spec = importlib.util.spec_from_file_location("config_extend", Path(folder, "config_extend.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return getattr(module, "config_api", None) or importlib.import_module("config").config_api
+    finally: sys.path.remove(folder)
 
 
 def routes_check(*, root=".", config_api=None):
     """(status, output) of the routes the project's pages call: True ok, False with each unknown path and where it is, None outside a project."""
     if not Path(root, "config_extend.py").is_file(): return None, "not a project (no config_extend.py)"
-    routes = config_api if config_api is not None else routes_config_api()
+    routes = config_api if config_api is not None else routes_config_api(root=root)
     patterns = [re.compile("^" + re.sub(r"\\\{[^/]*?\\\}", "[^/]+", re.escape(route)) + "$") for route in routes]
     starts = {route.strip("/").split("/")[0] for route in routes} - ROUTE_SKIP
     def is_route(path): return any(pattern.match(path) for pattern in patterns) or (path.endswith("{}") and not path.endswith("/{}") and is_route(path[:-2]))    # a trailing ${...} glued to the route adds its query
@@ -203,6 +216,11 @@ def rule_client_opened(*, tree):
     return found
 
 
+def rule_config_imported(*, tree):
+    """[line] of every `import config` / `from config import`: it gives only the code defaults, never config_extend.py or .env (settings come from app_state, or func_config_read() in a script)."""
+    return [node.lineno for node in ast.walk(tree) if (isinstance(node, ast.Import) and any(alias.name == "config" for alias in node.names)) or (isinstance(node, ast.ImportFrom) and node.module == "config" and not node.level)]
+
+
 def rule_access_checked(*, tree):
     """[(line, key)] for every role or permissions read from the request's user (request.state.user["role"], .get("permissions"))."""
     found = []
@@ -210,6 +228,22 @@ def rule_access_checked(*, tree):
         if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value in RULE_ACCESS_KEYS and "state.user" in ast.unparse(node.value): found.append((node.lineno, node.slice.value))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in RULE_ACCESS_KEYS and "state.user" in ast.unparse(node.func.value): found.append((node.lineno, node.args[0].value))
     return found
+
+
+def secrets_check(*, root="."):
+    """(status, output) of the secret scan over Atom's own files (Git's tracked and new files, never ignored ones such as .env): True ok, False with each hit and where it is, None in a project (rules_check scans it) or without Git."""
+    root = Path(root)
+    if (root / "config_extend.py").is_file(): return None, "a project: rules scans it"
+    try: listed = subprocess.run(["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"], capture_output=True, text=True, check=True).stdout    # noqa: S603, S607 - fixed command, read only
+    except (OSError, subprocess.CalledProcessError): return None, "not a Git checkout"
+    secret = re.compile("|".join(SECRET_PATTERNS))
+    breaks = []
+    for name in sorted(filter(None, listed.split("\0"))):
+        path = root / name
+        if name.endswith(SECRET_SKIP_SUFFIXES) or not path.is_file(): continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        breaks += [f"{name}:{text.count(chr(10), 0, match.start()) + 1}: a secret in Atom's files" for match in secret.finditer(text) if match.group("password") not in SECRET_PLACEHOLDERS]
+    return not breaks, "\n".join(breaks)
 
 
 def rules_check(*, root="."):
@@ -228,6 +262,7 @@ def rules_check(*, root="."):
         except SyntaxError: continue    # ruff and startup report it
         folder = path.relative_to(root).parts[0]
         if folder in RULE_CLIENT_FOLDERS: breaks += [f"{name}:{line}: {call}() opens a pool or client (use Atom's: app_state.client_*)" for line, call in rule_client_opened(tree=tree)]
+        if folder in RULE_CODE_FOLDERS: breaks += [f"{name}:{line}: imports config, which holds only the code defaults (use app_state.config_*, or func_config_read() in a script)" for line in rule_config_imported(tree=tree)]
         if folder == RULE_ACCESS_FOLDER: breaks += [f"{name}:{line}: checks the user's {key} in a route (config_api does it: user_check_role, user_check_permission)" for line, key in rule_access_checked(tree=tree)]
     gitignore = (root / ".gitignore").read_text(encoding="utf-8") if (root / ".gitignore").exists() else ""
     if not re.search(r"^/?\.env$", gitignore, re.MULTILINE): breaks.append(".gitignore: .env is not listed (it would be committed)")
@@ -323,7 +358,7 @@ def main():
     is_ruff_ok, ruff_output = ruff_run()
     pages = pages_check()
     result = tests_run(suite=tests_load(names=names))
-    steps = [("startup", *startup_finish(process=startup)), ("ruff", is_ruff_ok, ruff_output), *([("names", *names)] if (names := names_check())[0] is not None else []), *([("routes", *routes)] if (routes := routes_check())[0] is not None else []), *([("rules", *rules)] if (rules := rules_check())[0] is not None else []), ("pages", *pages)]
+    steps = [("startup", *startup_finish(process=startup)), ("ruff", is_ruff_ok, ruff_output), *([("names", *names)] if (names := names_check())[0] is not None else []), *([("routes", *routes)] if (routes := routes_check())[0] is not None else []), *([("rules", *rules)] if (rules := rules_check())[0] is not None else []), *([("secrets", *secrets)] if (secrets := secrets_check())[0] is not None else []), ("pages", *pages)]
     print("\n".join(summary_format(steps=steps, result=result, seconds=time.monotonic() - started, standard=standard_check())))
     sys.exit(0 if all(status is not False for _, status, _ in steps) and result.wasSuccessful() else 1)
 

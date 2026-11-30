@@ -1,6 +1,6 @@
 """Vector search (pgvector) end to end: the extension installed from config_postgres_schema_master, a vector column with its hnsw index, writes from lists, the <=> filter with order by distance and cursor paging, the column returned only when named, export, and the clear error when the extension is missing.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database; skipped where the Postgres server has no pgvector.
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database; skipped where the Postgres server has no pgvector.
 """
 import asyncio
 import functools
@@ -11,9 +11,7 @@ import asyncpg
 
 from function.postgres_schema import func_postgres_schema_types_check
 
-from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
+from tests.integration.support import AppTestCase
 from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import fetch
@@ -24,29 +22,23 @@ DOCS = [("north", [0, 1, 0]), ("north-east", [0.7, 0.7, 0]), ("east", [1, 0, 0])
 
 
 @requires_postgres
-class VectorTests(unittest.TestCase):
+class VectorTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
+        cls.db_name, cls.url = cls.database_create()
         if not fetch(cls.url, "SELECT 1 AS ok FROM pg_available_extensions WHERE name = 'vector'"):
-            drop_database(cls.db_name)
+            cls.databases_drop()
             raise unittest.SkipTest("pgvector is not on this Postgres server")
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.app_boot()
         state = cls.app.state
         cls.call = lambda fn, **kwargs: cls.client.portal.call(functools.partial(fn, **kwargs))
-        cls.call(state.func_postgres_schema_tables_init, app_state=state, client_postgres=state.client_postgres_dict["master"], tables={"doc": {"column": DOC}})
+        cls.call(state.func_postgres_schema_tables_init, client_postgres=state.client_postgres_dict["master"], tables={"doc": {"column": DOC}})
         state.cache_postgres_table_rule["master"]["doc"] = {"private_read_blocked": []}    # the table the test adds, in the schema like a project table
         state.cache_postgres_schema_dict["master"] = cls.call(state.func_postgres_schema_read, client_postgres=state.client_postgres_dict["master"])
         for path in ("/admin/object-create", "/admin/object-read", "/admin/object-read-export"): state.config_api[path]["rate_limit"] = None
-        cls.admin = {"Authorization": "Bearer " + app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})}
+        cls.admin = cls.bearer_login()
         response = cls.client.post("/admin/object-create", params={"table": "doc"}, json={"obj_list": [{"title": title, "embedding": vector} for title, vector in DOCS]}, headers=cls.admin)
         assert response.status_code == 200, response.text
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
 
     def read(self, status=200, **params):
         query = {"table": "doc", **{k: json.dumps(v) if isinstance(v, list) else v for k, v in params.items()}}
@@ -106,7 +98,3 @@ class VectorTests(unittest.TestCase):
         try:
             with self.assertRaisesRegex(Exception, "doc.embedding is a vector column: it needs the PostgreSQL extension vector"): asyncio.run(run())
         finally: drop_database(db_name)
-
-
-if __name__ == "__main__":
-    unittest.main()

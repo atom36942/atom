@@ -1,13 +1,18 @@
 # import
 from fastapi import APIRouter
 from fastapi import Request
+from function.route_param_spec import OBJECT_READ
+from function.route_param_spec import OBJECT_READ_EXPORT
+from function.route_param_spec import PAGE
+from function.route_param_spec import TABLE_COLUMN_DISTINCT
+from function.route_param_spec import TABLE_COLUMN_GROUPBY
 
 # router
 router = APIRouter()
 
 # api
-@router.post("/private/send-email")
-async def func_api_private_send_email(*, request: Request):
+@router.post("/private/email-send")
+async def func_api_private_email_send(*, request: Request):
     app_state = request.app.state
     ob = await app_state.func_request_param_read(request=request, mode="body", param_specs=[{"name": "service", "type": "str", "required": True, "allowed": app_state.config_email_services}, {"name": "sender", "type": "str", "required": True}, {"name": "to", "type": "list", "required": True}, {"name": "subject", "type": "str", "required": True}, {"name": "text", "type": "str", "required": True}, {"name": "cc", "type": "list", "default": []}, {"name": "bcc", "type": "list", "default": []}, {"name": "reply_to", "type": "list", "default": []}])
     res = await app_state.func_email_send(app_state=app_state, service=ob["service"], sender=ob["sender"], to=ob["to"], subject=ob["subject"], text=ob["text"], cc=ob["cc"], bcc=ob["bcc"], reply_to=ob["reply_to"])
@@ -30,32 +35,29 @@ async def func_api_private_blob_upload_presigned(*, request: Request):
 @router.get("/private/object-read")
 async def func_api_private_object_read(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "limit", "type": "int", "default": app_state.config_sql_read_limit_default}, {"name": "after", "type": "str"}, {"name": "page", "type": "int", "minimum": 1}, {"name": "order", "type": "str", "default": "id desc"}, {"name": "column", "type": "str", "default": "*"}, {"name": "relation", "type": "list", "default": []}, {"name": "filter", "type": "list", "default": []}, {"name": "group_column", "type": "str"}, {"name": "group_values", "type": "list"}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=OBJECT_READ + [{"name": "limit", "type": "int", "default": app_state.config_sql_read_rows_default}])
     return {"status": 1, "message": await app_state.func_route_object_read(request=request, group="private", params=oq)}
 
 @router.get("/private/object-read-export")
 async def func_api_private_object_read_export(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "order", "type": "str", "default": "id desc"}, {"name": "column", "type": "str", "default": "*"}, {"name": "filter", "type": "list", "default": []}, {"name": "limit", "type": "int"}], strict=True, strict_types=True, reject_unknown=True)
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=OBJECT_READ_EXPORT, strict=True, strict_types=True, reject_unknown=True)
     return await app_state.func_route_object_read_export(request=request, group="private", params=oq)
 
 @router.get("/private/user-read")
 async def func_api_private_user_read(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "limit", "type": "int", "default": app_state.config_sql_read_limit_default}, {"name": "after", "type": "str"}, {"name": "page", "type": "int", "minimum": 1}, {"name": "order", "type": "str", "default": "id desc"}, {"name": "filter", "type": "list", "default": []}], reject_unknown=True)
-    allowed = [column for column in app_state.cache_users_access["private_read"] if column not in app_state.func_object_read_blocked(app_state=app_state, table="users", group="private")]
-    blocked = [column for column in request.state.cache_postgres_schema.get("users", {}) if column not in allowed]
-    res = await app_state.func_postgres_read(config_page_offset_max=app_state.config_page_offset_max, client_postgres=request.state.client_postgres, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=request.state.cache_postgres_schema, config_sql_read_limit_max=app_state.config_sql_read_limit_max, config_sql_read_relation_fetch_limit_max=app_state.config_sql_read_relation_fetch_limit_max, table="users", filter=oq["filter"], limit=oq["limit"], after=oq.get("after"), page=oq.get("page"), order=oq["order"], column=",".join(allowed), relation=[], read_blocked=[*blocked, "password"])
-    return {"status": 1, "message": res}
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "limit", "type": "int", "default": app_state.config_sql_read_rows_default}] + PAGE + [{"name": "order", "type": "str", "default": "id desc"}, {"name": "filter", "type": "list", "default": []}], reject_unknown=True)
+    return {"status": 1, "message": await app_state.func_route_user_read(request=request, params=oq)}
 
 @router.get("/private/table-column-groupby")
 async def func_api_private_table_column_groupby(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "col", "type": "list", "required": True}, {"name": "agg", "type": "str", "allowed": ["count", "sum", "avg", "min", "max"], "default": "count"}, {"name": "agg_col", "type": "str", "default": "*"}, {"name": "limit", "type": "int", "default": 1000}, {"name": "after", "type": "str"}, {"name": "page", "type": "int", "minimum": 1}, {"name": "order", "type": "str", "default": "count desc"}, {"name": "filter", "type": "list", "default": []}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=TABLE_COLUMN_GROUPBY)
     return {"status": 1, "message": await app_state.func_route_table_column_groupby(request=request, group="private", params=oq)}
 
 @router.get("/private/table-column-distinct")
 async def func_api_private_table_column_distinct(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "col", "type": "str", "required": True}, {"name": "limit", "type": "int", "default": 1000}, {"name": "after", "type": "str"}, {"name": "page", "type": "int", "minimum": 1}, {"name": "order", "type": "str", "allowed": ["item asc", "item desc", "asc", "desc"], "default": "item asc"}, {"name": "filter", "type": "list", "default": []}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=TABLE_COLUMN_DISTINCT)
     return {"status": 1, "message": await app_state.func_route_table_column_distinct(request=request, group="private", params=oq)}

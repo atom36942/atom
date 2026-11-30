@@ -1,6 +1,8 @@
 """HTTP status codes from func_api_error, middleware checks, and known infrastructure failures."""
 import io
+import inspect
 import unittest
+from unittest.mock import patch
 from contextlib import redirect_stderr
 import asyncpg
 import httpx
@@ -10,20 +12,20 @@ import redis.exceptions
 
 from function import func_api_error
 from function import func_middleware_api_response_error
-from function import func_middleware_check_active
-from function import func_middleware_check_ratelimiter
-from function import func_middleware_check_role
-from function import func_middleware_check_auth
-from function import func_middleware_check_user_status
-from function import func_auth_check_signup_role
+from function import func_middleware_active_check
+from function import func_middleware_ratelimiter_check
+from function import func_middleware_role_check
+from function import func_middleware_auth_check
+from function import func_middleware_user_status_check
+from function import func_auth_signup_role_check
 from function import func_token_decode
 from function import func_postgres_query_runner_read
-from function import func_producer
-from function import func_run_broker
+from function import func_producer_send
+from function import func_consumer_broker_run
 
 
 async def status_of(error):
-    message, response = await func_middleware_api_response_error(exception=error, is_traceback=False, sentry_dsn=None)
+    message, response = func_middleware_api_response_error(exception=error, is_traceback=False, sentry_dsn=None)
     return response.status_code, orjson.loads(response.body)
 
 
@@ -32,15 +34,16 @@ class BrokerConfigTests(unittest.TestCase):
         settings = {"config_redis_url_queue": None, "config_rabbitmq_url": None, "config_kafka_url": None, "config_celery_url": None}
         for broker, key in (("redis", "config_redis_url_queue"), ("rabbitmq", "config_rabbitmq_url"), ("kafka", "config_kafka_url"), ("celery", "config_celery_url")):
             with self.subTest(broker=broker), self.assertRaisesRegex(Exception, f"{broker} consumer needs {key}: set it in .env"):
-                func_run_broker(broker=broker, task="c", broker_settings=settings, setup_callback=None, execute_callback=None)
+                func_consumer_broker_run(broker=broker, task="c", broker_settings=settings, setup_callback=None, execute_callback=None)
         with self.assertRaisesRegex(Exception, "invalid broker: sqs"):
-            func_run_broker(broker="sqs", task="c", broker_settings=settings, setup_callback=None, execute_callback=None)
+            func_consumer_broker_run(broker="sqs", task="c", broker_settings=settings, setup_callback=None, execute_callback=None)
 
 
 class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
-    async def raised(self, coro):
+    async def raised(self, call):
         try:
-            await coro
+            result = call()
+            if inspect.isawaitable(result): await result    # the middleware checks are sync or async
         except Exception as error:
             return await status_of(error)
         self.fail("expected an exception")
@@ -50,7 +53,7 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_printed_error_names_its_request(self):
         printed = io.StringIO()
-        with redirect_stderr(printed): await func_middleware_api_response_error(exception=Exception("invalid limit"), is_traceback=True, sentry_dsn=None, request_id="3f2a9c1b7d4e6f80")
+        with redirect_stderr(printed): func_middleware_api_response_error(exception=Exception("invalid limit"), is_traceback=True, sentry_dsn=None, request_id="3f2a9c1b7d4e6f80")
         self.assertEqual(printed.getvalue().strip(), "400 Exception: invalid limit (request 3f2a9c1b7d4e6f80)")
 
     async def test_func_api_error_sets_status_and_keeps_message(self):
@@ -63,38 +66,46 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
         user_state = dict(client_postgres=None, client_redis=None, cache_users={}, config_redis_cache_ttl_sec=60)
         limiter = {"cache_ratelimiter": {}, "client_redis": None, "url_path": "/x", "identifier": "7"}
         for label, coro, expected in [
-            ("disabled endpoint", lambda: func_middleware_check_active(is_active=False), 404),
-            ("missing credential", lambda: func_middleware_check_auth(user_dict={}, url_path="/my/x", auth=["jwt"]), 401),
-            ("refresh token on access route", lambda: func_middleware_check_auth(user_dict={"_token_type": "refresh"}, url_path="/my/x", auth=["jwt"]), 401),
-            ("wrong role", lambda: func_middleware_check_role(user_dict={"id": 7, "role": 9}, user_check_role={"mode": "token", "roles": [1]}, **role), 403),
-            ("role claim not in token", lambda: func_middleware_check_role(user_dict={"id": 7}, user_check_role={"mode": "token", "roles": [1]}, **role), 500),
-            ("deactivated user", lambda: func_middleware_check_user_status(user_dict={"id": 7, "deactivated_at": "2026-01-01"}, user_check={"mode": "token"}, column="deactivated_at", **user_state), 403),
-            ("redis limiter without redis", lambda: func_middleware_check_ratelimiter(rate_limit={"mode": "redis", "limit": 1, "window_sec": 60}, **limiter), 500),
+            ("disabled endpoint", lambda: func_middleware_active_check(is_active=False), 404),
+            ("missing credential", lambda: func_middleware_auth_check(user_dict={}, url_path="/my/x", auth=["jwt"]), 401),
+            ("refresh token on access route", lambda: func_middleware_auth_check(user_dict={"_token_type": "refresh"}, url_path="/my/x", auth=["jwt"]), 401),
+            ("wrong role", lambda: func_middleware_role_check(user_dict={"id": 7, "role": 9}, user_check_role={"mode": "token", "roles": [1]}, **role), 403),
+            ("role claim not in token", lambda: func_middleware_role_check(user_dict={"id": 7}, user_check_role={"mode": "token", "roles": [1]}, **role), 500),
+            ("deactivated user", lambda: func_middleware_user_status_check(user_dict={"id": 7, "deactivated_at": "2026-01-01"}, user_check={"mode": "token"}, column="deactivated_at", **user_state), 403),
+            ("redis limiter without redis", lambda: func_middleware_ratelimiter_check(rate_limit={"mode": "redis", "limit": 1, "window_sec": 60}, **limiter), 500),
         ]:
             with self.subTest(label):
-                self.assertEqual((await self.raised(coro()))[0], expected)
+                self.assertEqual((await self.raised(coro))[0], expected)
 
     async def test_missing_clients_are_server_errors(self):
         for label, coro in [
-            ("postgres", lambda: func_postgres_query_runner_read(client_postgres=None, config_query_runner_read_limit=10, sql="SELECT 1")),
-            ("redis queue", lambda: func_producer(broker="redis", client_celery_producer=None, client_kafka_producer=None,
+            ("postgres", lambda: func_postgres_query_runner_read(client_postgres=None, config_query_runner_rows_max=10, sql="SELECT 1")),
+            ("redis queue", lambda: func_producer_send(broker="redis", client_celery_producer=None, client_kafka_producer=None,
                                                   client_rabbitmq_producer=None, client_redis_producer=None, task="c", payload={})),
         ]:
             with self.subTest(label):
-                status, body = await self.raised(coro())
+                status, body = await self.raised(coro)
                 self.assertEqual(status, 500)
                 self.assertRegex(body["message"], "not initialized")
 
     async def test_rate_limit_returns_429_after_the_limit(self):
         args = dict(client_redis=None, rate_limit={"mode": "inmemory", "limit": 1, "window_sec": 60}, url_path="/x", identifier="7", cache_ratelimiter={})
-        await func_middleware_check_ratelimiter(**args)
-        self.assertEqual((await self.raised(func_middleware_check_ratelimiter(**args)))[0], 429)
+        await func_middleware_ratelimiter_check(**args)
+        self.assertEqual((await self.raised(lambda: func_middleware_ratelimiter_check(**args)))[0], 429)
+
+    async def test_in_memory_rate_limiter_stays_bounded_between_sweeps(self):
+        import function.middleware as middleware
+        cache = {}
+        with patch.object(middleware, "RATELIMITER_INMEMORY_KEY_MAX", 100):
+            for n in range(250): await func_middleware_ratelimiter_check(client_redis=None, rate_limit={"mode": "inmemory", "limit": 5, "window_sec": 60}, url_path="/x", identifier=str(n), cache_ratelimiter=cache)
+        self.assertLessEqual(len(cache), 100)
+        self.assertIn("ratelimiter:/x:249", cache)    # the newest caller is counted
 
     async def test_signup_policy_denials_are_403(self):
         for allowed in ([], [5]):
             with self.subTest(allowed=allowed):
                 try:
-                    func_auth_check_signup_role(role=1, config_signup_allowed_roles=allowed)
+                    func_auth_signup_role_check(role=1, config_signup_allowed_roles=allowed)
                 except Exception as error:
                     self.assertEqual((await status_of(error))[0], 403)
                 else:
@@ -107,7 +118,7 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
                                (expired, "authentication token expired"),
                                (wrong_signature, "authentication token signature invalid")]:
             with self.subTest(token=token[:12]):
-                status, body = await self.raised(func_token_decode(headers={"Authorization": f"Bearer {token}"}, config_token_secret_key="k" * 32))
+                status, body = await self.raised(lambda token=token: func_token_decode(headers={"Authorization": f"Bearer {token}"}, config_token_secret_key="k" * 32))
                 self.assertEqual((status, body), (401, {"status": 0, "message": message}))
 
     async def test_other_token_validation_errors_keep_generic_401(self):
@@ -127,7 +138,3 @@ class ErrorStatusTests(unittest.IsolatedAsyncioTestCase):
         ]:
             with self.subTest(error=type(error).__name__):
                 self.assertEqual((await status_of(error))[0], expected)
-
-
-if __name__ == "__main__":
-    unittest.main()

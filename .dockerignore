@@ -3,9 +3,13 @@
 .env.*
 secret/
 
-# Git
+# Git, CI and tests (not needed to run the app)
 .git
 .gitignore
+.github/
+tests/
+htmlcov/
+.coverage
 
 # Python & bytecode
 __pycache__/

@@ -4,15 +4,21 @@ import csv
 import io
 import pathlib
 import unittest
+from datetime import UTC
 from datetime import date
+from datetime import datetime
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from unittest.mock import patch
 import orjson
-from function import func_csv_cell
+from function import func_export_csv_cell
+from function import func_export_csv_row
+from function import func_postgres_buffer_flush
 from function import func_postgres_create
 from function import func_postgres_read
-from function import func_csv_stream
-from function import func_export_limit
+from function import func_export_csv_stream
+from function import func_export_limit_check
 from function import func_postgres_update
 from function import func_postgres_delete
 from function import func_postgres_mark_read
@@ -25,16 +31,17 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
         self.pool, self.conn = database()
         self.schema = {"product": {name: {"datatype": dtype, "is_nullable": "NO" if name == "id" else "YES"} for name, dtype in
                        [("id", "bigint"), ("name", "text"), ("created_by_id", "bigint"), ("password", "text")]}}
-        self.common = dict(client_postgres=self.pool, client_password_hasher=None, cache_postgres_schema=self.schema, table="product")
-        self.write_args = self.common | dict(client_postgres_conn=None, column_regex={})
+        self.common = dict(client_postgres=self.pool, cache_postgres_schema=self.schema, table="product")
+        self.filter_args = dict(cache_postgres_schema=self.schema, table="product")
+        self.write_args = self.common | dict(client_postgres_conn=None, client_password_hasher=None, column_regex={})
 
     async def create(self, **changes):
         return await func_postgres_create(**(self.write_args | dict(buffer_postgres={}, buffer_limit=10,
             mode="now", obj_list=[{"name": "item", "created_by_id": 7}]) | changes))
 
     async def read(self, **changes):
-        return await func_postgres_read(**(self.common | dict( config_sql_read_limit_max=100,
-            config_sql_read_relation_fetch_limit_max=100, filter=[], limit=10,
+        return await func_postgres_read(**(self.common | dict( config_sql_read_rows_max=100,
+            config_sql_read_relation_rows_max=100, filter=[], limit=10,
             order="id desc", column="*", relation=[]) | changes))
 
     async def update(self, **changes):
@@ -86,7 +93,7 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.create(mode="buffer", buffer_postgres=buffer), "buffered")
         self.conn.fetch.assert_not_awaited()
         self.conn.fetch.return_value = [{"id": 42}]
-        self.assertEqual(await self.create(mode="flush", buffer_postgres=buffer), "flushed")
+        self.assertEqual(await func_postgres_buffer_flush(client_postgres=self.pool, cache_postgres_schema=self.schema, buffer_postgres=buffer), "flushed")
         self.conn.fetch.assert_awaited_once()
         self.assertTrue(all(not values for values in buffer.values()))
 
@@ -118,7 +125,7 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
         await self.create(mode="buffer", buffer_postgres=buffer)
         self.conn.fetch.side_effect = RuntimeError("database unavailable")
         with self.assertRaisesRegex(RuntimeError, "database unavailable"):
-            await self.create(mode="flush", buffer_postgres=buffer)
+            await func_postgres_buffer_flush(client_postgres=self.pool, cache_postgres_schema=self.schema, buffer_postgres=buffer)
         self.assertEqual(sum(map(len, buffer.values())), 1)
 
     async def test_concurrent_buffered_writers_insert_every_row_exactly_once(self):
@@ -129,7 +136,7 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
             return []
         self.conn.fetch.side_effect = fetch
         await asyncio.gather(*(self.create(mode="buffer", buffer_postgres=buffer, obj_list=[{"name": f"row-{i}", "created_by_id": 7}]) for i in range(300)))
-        await self.create(mode="flush", buffer_postgres=buffer)
+        await func_postgres_buffer_flush(client_postgres=self.pool, cache_postgres_schema=self.schema, buffer_postgres=buffer)
         self.assertEqual(sorted(inserted), sorted(f"row-{i}" for i in range(300)))
 
     async def test_failed_buffered_insert_puts_rows_back_ahead_of_new_ones(self):
@@ -156,34 +163,43 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("is_trusted", path.read_text(), f"{path.name}: request data must never skip validation")
 
     async def test_csv_stream_writes_bom_header_and_rows_as_stored_in_chunks(self):
-        async def rows():
-            for i in range(10000): yield (i, f"=n{i}")
-        chunks = [chunk async for chunk in func_csv_stream(rows=rows(), columns=["id", "name"])]
+        async def batches():
+            for start in range(0, 10000, 3000): yield [(i, f"=n{i}") for i in range(start, min(start + 3000, 10000))]
+        chunks = [chunk async for chunk in func_export_csv_stream(batches=batches(), columns=["id", "name"])]
         self.assertTrue(chunks[0].startswith("\ufeffid,name"))
         self.assertGreater(len(chunks), 2, "sent in pieces, not one string")
         lines = list(csv.reader(io.StringIO("".join(chunks)[1:])))
         self.assertEqual((lines[1], lines[-1], len(lines)), (["0", "'=n0"], ["9999", "'=n9999"], 10001))    # values as stored; only formula text is guarded
 
     def test_export_limit_is_the_users_choice_up_to_the_setting(self):
-        self.assertEqual(func_export_limit(config_export_limit=1000000, limit=None), 1000000)
-        self.assertEqual(func_export_limit(config_export_limit=1000000, limit=500), 500)
+        self.assertEqual(func_export_limit_check(config_export_rows_max=1000000, limit=None), 1000000)
+        self.assertEqual(func_export_limit_check(config_export_rows_max=1000000, limit=500), 500)
         for limit in (0, 1000001):
-            with self.subTest(limit=limit), self.assertRaises(Exception) as caught: func_export_limit(config_export_limit=1000000, limit=limit)
+            with self.subTest(limit=limit), self.assertRaises(Exception) as caught: func_export_limit_check(config_export_rows_max=1000000, limit=limit)
             self.assertEqual((caught.exception.status_code, str(caught.exception)), (400, "Rows must be between 1 and 1,000,000."))
 
     def test_csv_cells_are_readable_and_formula_safe(self):
-        self.assertEqual([func_csv_cell(value=v) for v in (None, 5, -5, "plain", "-1+1", "=SUM(A1)", "@x", {"a": 1}, [1, 2], date(2026, 1, 2))],
-                         ["", 5, -5, "plain", "'-1+1", "'=SUM(A1)", "'@x", '{"a":1}', "[1,2]", "2026-01-02"])
+        values = (None, 5, -5, "plain", "-1+1", "=SUM(A1)", "@x", {"a": 1}, [1, 2], date(2026, 1, 2), datetime(2026, 1, 2, 3, 4, tzinfo=UTC), True, 2.5, Decimal("1.10"), "", (1, "a"))
+        self.assertEqual([func_export_csv_cell(value=v) for v in values[:10]], ["", 5, -5, "plain", "'-1+1", "'=SUM(A1)", "'@x", '{"a":1}', "[1,2]", "2026-01-02"])
+        self.assertEqual(func_export_csv_row(row=values), [func_export_csv_cell(value=v) for v in values], "the row fast path writes each value as func_export_csv_cell does")
 
-    async def test_read_binds_filters_and_limit_and_removes_password(self):
-        self.conn.fetch.return_value = [{"id": 3, "name": "item", "password": "private"}]
+    async def test_read_binds_filters_and_limit_and_never_selects_password(self):
+        self.conn.fetch.return_value = [{"id": 3, "name": "item"}]
         result = await self.read(filter=[{"created_by_id": "eq,7"}], limit=10)
         sql, *values = self.conn.fetch.await_args.args
         self.assertEqual(values, [7, 11])
+        self.assertNotIn("password", sql.split(" FROM ")[0])    # column=* is listed without it: the hash never leaves Postgres
+        self.assertNotIn("SELECT *", sql)
         self.assertIn('"created_by_id" = $1', sql)
         self.assertIn('ORDER BY "id" DESC LIMIT $2', sql)
         self.assertNotIn("OFFSET", sql)
         self.assertEqual(result, {"obj_list": [{"id": 3, "name": "item"}], "after": None})
+
+    async def test_a_custom_read_blocked_list_still_blocks_password(self):
+        await self.read(read_blocked=["name"])
+        self.assertNotRegex(self.conn.fetch.await_args.args[0].split(" FROM ")[0], "password|name")
+        for changes in ({"column": "password"}, {"filter": ["password = x"]}, {"order": "password asc"}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(Exception, "restricted|blocked"): await self.read(read_blocked=["name"], **changes)
 
     async def test_read_returns_the_cursor_of_the_next_page_from_the_extra_row(self):
         self.conn.fetch.return_value = [{"id": 9, "name": "c"}, {"id": 8, "name": "b"}, {"id": 7, "name": "a"}]
@@ -215,8 +231,8 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
         self.conn.fetch.return_value = [{"id": 9}, {"id": 8}, {"id": 7}]
         result = await self.read(limit=2, page=4)
         sql, *values = self.conn.fetch.await_args.args
-        self.assertTrue(sql.endswith("LIMIT $1 OFFSET 6"), sql)
-        self.assertEqual((values, result["after"]), ([3], '["8"]'))    # after page 4, Next goes on with the cursor
+        self.assertTrue(sql.endswith("LIMIT $1 OFFSET $2"), sql)    # bound: one SQL text for every page number
+        self.assertEqual((values, result["after"]), ([3, 6], '["8"]'))    # after page 4, Next goes on with the cursor
         await self.read(limit=2, page=1)
         self.assertNotIn("OFFSET", self.conn.fetch.await_args.args[0])
 
@@ -227,7 +243,7 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((caught.exception.status_code, str(caught.exception)), (400, message))
         self.conn.fetch.assert_not_awaited()
         await self.read(page=5, limit=10, config_page_offset_max=40)    # 40 rows skipped: the deepest page allowed
-        self.assertIn("OFFSET 40", self.conn.fetch.await_args.args[0])
+        self.assertEqual(self.conn.fetch.await_args.args[-1], 40)    # OFFSET $n, bound
 
     async def test_read_invalid_limit_and_restricted_column_never_query(self):
         for changes in ({"limit": 0}, {"limit": 101}, {"column": "password"}):
@@ -237,23 +253,23 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_filter_values_stay_outside_sql(self):
         value = "x' OR 1=1 --"
-        sql, values = await func_postgres_where_build(**self.common, filter=[{"name": "eq," + value}])
+        sql, values = await func_postgres_where_build(**self.filter_args, filter=[{"name": "eq," + value}])
         self.assertNotIn(value, sql)
         self.assertEqual(values, [value])
 
     async def test_filter_rejects_unknown_and_restricted_columns(self):
         for column in ("missing", "password"):
             with self.subTest(column=column), self.assertRaisesRegex(Exception, "filtering on column 'password' is blocked|invalid filter column"):
-                await func_postgres_where_build(**self.common, filter=[{column: "eq,hello"}])
+                await func_postgres_where_build(**self.filter_args, filter=[{column: "eq,hello"}])
 
     async def test_a_private_read_refuses_the_table_s_blocked_columns(self):
-        from types import SimpleNamespace
         from function import func_object_access
-        state = SimpleNamespace(func_check_table_access=lambda **kwargs: None, cache_postgres_table_rule={"master": {"product": {"read_blocked": {"private": ["password", "name"], "public": [], "my": [], "admin": ["password"]}}}})
-        blocked = func_object_access(app_state=state, table="product", group="private", action="read")
-        self.assertEqual(blocked, ["password", "name"])
-        self.assertEqual(func_object_access(app_state=state, table="product", group="admin", action="read"), ["password"])
-        with self.assertRaisesRegex(Exception, "filtering on column 'name' is blocked"): await func_postgres_where_build(**self.common, filter=[{"name": "eq,x"}], read_blocked=blocked)
+        state = SimpleNamespace(cache_postgres_table_rule={"master": {"product": {"read_blocked": {"private": ["password", "name"], "public": [], "my": [], "admin": ["password"]}}}})
+        with patch("function.object.func_object_table_access_check"):
+            blocked = func_object_access(app_state=state, table="product", group="private", action="read")
+            self.assertEqual(blocked, ["password", "name"])
+            self.assertEqual(func_object_access(app_state=state, table="product", group="admin", action="read"), ["password"])
+        with self.assertRaisesRegex(Exception, "filtering on column 'name' is blocked"): await func_postgres_where_build(**self.filter_args, filter=[{"name": "eq,x"}], read_blocked=blocked)
 
     async def test_update_includes_owner_in_query_and_returns_updated_ids(self):
         self.conn.fetch.return_value = [{"id": 3}]
@@ -280,8 +296,8 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
                 await self.update(cache_postgres_schema=schema)
                 sql, *values = self.conn.fetch.await_args.args
                 self.assertIn('"name" = CASE WHEN "id"=$1::bigint THEN $2', sql)
-                self.assertIn('AND "created_by_id"=$4', sql)
-                self.assertEqual(values, [3, "new", 3, 7])
+                self.assertIn('WHERE "id" = ANY($3::bigint[]) AND "created_by_id"=$4', sql)
+                self.assertEqual(values, [3, "new", [3], 7])
 
     async def test_update_and_delete_of_one_statement_send_no_transaction(self):
         self.conn.fetch.return_value = [{"id": 3}]
@@ -322,8 +338,9 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
         self.conn.fetchval.assert_not_awaited()
 
     async def test_mark_read_failure_is_counted(self):
-        counts = {}
+        state = SimpleNamespace(runtime_error_count={}, runtime_background_tasks=set())
         self.conn.execute.side_effect = RuntimeError("database down")
-        func_postgres_mark_read(client_postgres=self.pool, table="message", ownership_column="received_by_id", user_id=7, ids=[1, 2], runtime_error_count=counts)
+        func_postgres_mark_read(app_state=state, client_postgres=self.pool, table="message", ownership_column="received_by_id", user_id=7, ids=[1, 2])
+        self.assertEqual(len(state.runtime_background_tasks), 1)    # tracked: shutdown waits for it, and it is never garbage-collected mid-run
         await asyncio.sleep(0.01)
-        self.assertEqual(counts, {"mark_read": 1})
+        self.assertEqual((state.runtime_error_count, state.runtime_background_tasks), ({"mark_read": 1}, set()))

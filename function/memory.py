@@ -10,6 +10,7 @@ from collections import Counter
 from collections import deque
 import psutil
 from starlette.datastructures import State
+from .app import func_app_state_values
 try: import resource
 except ImportError: resource = None    # Windows has no resource module
 
@@ -59,7 +60,7 @@ async def func_memory_report(*, app_state: State, top_types: int = 20, yield_eve
         info = {"pid": process.pid, "threads": process.num_threads(), "uptime_sec": round(time.time() - process.create_time())}
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource else None
     system = psutil.virtual_memory()
-    state = vars(app_state)["_state"]
+    state = func_app_state_values(app_state=app_state)
     items = []
     for name, value in list(state.items()):    # a copy: the state may gain entries while this yields
         if name.startswith(("func_", "config_", "runtime_memory_trace_")) or callable(value) and not isinstance(value, (dict, list)): continue
@@ -96,7 +97,6 @@ async def func_memory_history_periodic_task(*, app_state: State, interval_sec: i
             await asyncio.sleep(interval_sec)
         except asyncio.CancelledError: break
         except Exception: await asyncio.sleep(interval_sec)
-    return
 
 def func_memory_trace_report(*, app_state: State, root: str, top_lines: int = 20) -> dict:
     """While tracing, the source lines that allocated the most memory still in use, each marked atom, project or package (installed packages and Python itself); Atom's and the project's files are shown relative to the project root."""

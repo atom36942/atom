@@ -13,8 +13,7 @@ class FilterLanguageTests(unittest.IsolatedAsyncioTestCase):
         columns = [("id", "bigint"), ("name", "text"), ("rating", "numeric"), ("tags", "text[]"), ("nums", "integer[]"),
                    ("meta", "jsonb"), ("is_on", "boolean"), ("created_at", "timestamp with time zone"),
                    ("created_by_id", "bigint"), ("password", "text"), ("coordinate", "geography")]
-        self.common = dict(client_postgres=None, client_password_hasher=None,
-                           cache_postgres_schema={"t": {name: {"datatype": dtype} for name, dtype in columns}}, table="t")
+        self.common = dict(cache_postgres_schema={"t": {name: {"datatype": dtype} for name, dtype in columns}}, table="t")
 
     async def where(self, *filters):
         return await func_postgres_where_build(**self.common, filter=list(filters))
@@ -30,10 +29,11 @@ class FilterLanguageTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(item=item):
                 self.assertEqual(await self.where(item), ("WHERE " + sql, values))
 
-    async def test_list_and_range_operators_bind_one_placeholder_per_value(self):
+    async def test_list_and_range_operators_bind_one_array_or_two_values(self):
         for item, sql, values in [
-            ("id in 1,2,3", '"id" IN ($1,$2,$3)', [1, 2, 3]), ("id in (1,2,3)", '"id" IN ($1,$2,$3)', [1, 2, 3]),
-            ("id not in 1,2", '"id" NOT IN ($1,$2)', [1, 2]), ("id between 1 AND 9", '"id" BETWEEN $1 AND $2', [1, 9]),
+            ("id in 1,2,3", '"id" = ANY($1)', [[1, 2, 3]]), ("id in (1,2,3)", '"id" = ANY($1)', [[1, 2, 3]]), ("id in 7", '"id" = ANY($1)', [[7]]),    # one SQL text for any list length
+            ("id not in 1,2", '"id" <> ALL($1)', [[1, 2]]), ("id between 1 AND 9", '"id" BETWEEN $1 AND $2', [1, 9]),
+            ("tags in a,b", '"tags" IN ($1,$2)', [["a"], ["b"]]),    # an array column compares whole arrays: one placeholder each
         ]:
             with self.subTest(item=item):
                 self.assertEqual(await self.where(item), ("WHERE " + sql, values))
@@ -56,7 +56,7 @@ class FilterLanguageTests(unittest.IsolatedAsyncioTestCase):
             ("tags overlap api,db", '"tags" && $1', [["api", "db"]]), ("nums any 4", '$1 = ANY("nums")', [4]),
             ("meta contains k|v", '"meta" @> $1::jsonb', ['{"k":"v"}']), ("meta contains k|3|int", '"meta" @> $1::jsonb', ['{"k":3}']),
             ('meta contains {"a":1}', '"meta" @> $1::jsonb', ['{"a":1}']), ("meta exists k", '"meta" ? $1', ["k"]),
-            ("coordinate point 77.1|28.6|0|500", 'ST_Distance("coordinate", ST_Point($1, $2)::geography) BETWEEN $3 AND $4', [77.1, 28.6, 0.0, 500.0]),
+            ("coordinate point 77.1|28.6|0|500", '(ST_DWithin("coordinate", ST_Point($1, $2)::geography, $4) AND ST_Distance("coordinate", ST_Point($1, $2)::geography) BETWEEN $3 AND $4)', [77.1, 28.6, 0.0, 500.0]),
         ]:
             with self.subTest(item=item):
                 self.assertEqual(await self.where(item), ("WHERE " + sql, values))
@@ -68,7 +68,7 @@ class FilterLanguageTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_values_must_match_the_column_type(self):
         for item in ("id = abc", "is_on = maybe", "rating > high"):
-            with self.subTest(item=item), self.assertRaises(ValueError):
+            with self.subTest(item=item), self.assertRaisesRegex(Exception, f"^column '{item.split()[0]}': invalid value: "):    # a 400 naming the column
                 await self.where(item)
 
     async def test_combinations_number_placeholders_in_order(self):
@@ -113,11 +113,20 @@ class FilterLanguageTests(unittest.IsolatedAsyncioTestCase):
         await self.where({"_and": caller_and}, "created_by_id = 42")
         self.assertEqual(caller_and, [{"id": "gt,0"}])
 
+    async def test_or_splits_only_whole_filters_and_commas_split_only_lists(self):
+        for item, sql, values in [
+            ("name ilike %cats or dogs%", '"name" ILIKE $1', ["%cats or dogs%"]), ("name = 'x OR id = 2'", '"name" = $1', ["x OR id = 2"]),
+            ("name = a OR id = 2", '("name" = $1  OR  "id" = $2)', ["a", 2]), ("name = a, b", '"name" = $1', ["a, b"]),
+            ('meta contains {"a":1,"b":2}', '"meta" @> $1::jsonb', ['{"a":1,"b":2}']), ("tags contains a,b", '"tags" @> $1', [["a", "b"]]),
+        ]:
+            with self.subTest(item=item):
+                self.assertEqual(await self.where(item), ("WHERE " + sql, values))
+
     async def test_malformed_filters_raise(self):
         for filters, message in [([{"id": "5"}], "Expected 'operator,value'"), ([{"_or": {"id": "eq,1"}}], "must be a list"),
                                  ([{"_and": {"id": "eq,1"}}], "must be a list"), (["nope = 1"], "invalid filter column"),
                                  (["password = x"], "blocked"), (["name"], "invalid filter: name"),
-                                 (["id bogus 5"], "invalid filter"), (["id = 1 OR nonsense"], "invalid filter: nonsense"),
+                                 (["id bogus 5"], "invalid filter"), (["id = 1 OR nonsense"], "invalid literal"),
                                  ([""], "invalid filter"), ([5], "invalid filter: 5")]:
             with self.subTest(filters=filters), self.assertRaisesRegex(Exception, message):
                 await self.where(*filters)
@@ -131,7 +140,7 @@ class RelationStringTests(unittest.IsolatedAsyncioTestCase):
 
     async def relate(self, relation, rows=None, limit_max=10):
         return await func_postgres_relation(client_postgres=self.client, obj_list=rows or self.rows, relation=[relation],
-                                            config_sql_read_relation_fetch_limit_max=limit_max)
+                                            config_sql_read_relation_rows_max=limit_max)
 
     async def test_count_batches_ids_and_defaults_missing_to_zero(self):
         self.client.fetch.return_value = [{"id": 1, "value": 4}]
@@ -176,12 +185,8 @@ class RelationStringTests(unittest.IsolatedAsyncioTestCase):
             ("id,comment,task_id,count", "5 parts"), ("id,comment,task_id,fetch,*", "explicit limit required"),
             ("id,comment,task_id,fetch|99,*", "exceeds maximum"), ("id,comment,task_id,drop,*", "invalid operator"),
             ("id,comment;drop,task_id,count,*", "invalid identifier"), ("missing,comment,task_id,count,*", "source column missing"),
-            ("id,comment,task_id,fetch|2,body;x", "invalid value"), ("id,comment,task_id,sum,password", "restricted column"),
+            ("id,comment,task_id,fetch|2,body;x", "invalid identifier"), ("id,comment,task_id,sum,password", "restricted column"),
         ]:
             with self.subTest(relation=relation), self.assertRaisesRegex(Exception, message):
                 await self.relate(relation)
         self.client.fetch.assert_not_awaited()
-
-
-if __name__ == "__main__":
-    unittest.main()

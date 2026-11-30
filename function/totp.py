@@ -14,10 +14,10 @@ import jwt
 import orjson
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from starlette.datastructures import State
-from .auth import func_auth_check_user_active
-from .auth import func_token_check_secret_key
-from .auth import func_token_encode
-from .middleware import func_api_error
+from .api import func_api_error
+from .auth import func_auth_user_active_check
+from .token import func_token_issue
+from .token import func_token_secret_key_check
 
 TOTP_STEP_SEC = 30
 TOTP_DIGITS = 6
@@ -118,39 +118,41 @@ async def func_totp_enable(*, client_postgres: asyncpg.Pool, user_id: int, code:
     return {"recovery_codes": codes}
 
 async def func_totp_disable(*, client_postgres: asyncpg.Pool, user_id: int, code: str, config_totp_encryption_key: str | None) -> str:
-    """Turn 2FA off with a current or recovery code; clearing totp_enabled_at clears the secret, last step and recovery codes (trigger users_totp_clear)."""
+    """Turn 2FA off with a current or recovery code: totp_enabled_at, the secret, last step and recovery codes are cleared together (whatever config_is_totp_clear and its trigger say)."""
     key = func_totp_key(config_totp_encryption_key=config_totp_encryption_key)
     user = await func_totp_user_read(client_postgres=client_postgres, user_id=user_id)
     if not user["totp_enabled_at"]: raise func_api_error(message="2FA is not on", status_code=400)
     await func_totp_check(client_postgres=client_postgres, key=key, user=user, code=code, is_recovery_allowed=True)
-    await client_postgres.execute("UPDATE users SET totp_enabled_at = NULL WHERE id = $1", user_id)
+    await client_postgres.execute("UPDATE users SET totp_enabled_at = NULL, totp_secret = NULL, totp_last_step = NULL, totp_recovery = NULL WHERE id = $1", user_id)
     return "2FA off"
 
-def func_mfa_token_encode(*, user_id: int, config_token_secret_key: str) -> str:
+def func_totp_mfa_token_encode(*, user_id: int, config_token_secret_key: str) -> str:
     """A 5-minute JWT of type mfa holding only the user id: proof the first login step passed. The middleware opens routes only for access tokens, so it works on /auth/login-totp alone."""
-    func_token_check_secret_key(config_token_secret_key=config_token_secret_key)
+    func_token_secret_key_check(config_token_secret_key=config_token_secret_key)
     return jwt.encode({"exp": int(time.time()) + TOTP_MFA_TOKEN_SEC, "data": orjson.dumps({"id": user_id}).decode(), "type": "mfa"}, str(config_token_secret_key))
 
-def func_mfa_token_decode(*, mfa_token: str, config_token_secret_key: str) -> int:
+def func_totp_mfa_token_decode(*, mfa_token: str, config_token_secret_key: str) -> int:
     """The user id in an mfa token; expired, forged or another type is 401."""
-    func_token_check_secret_key(config_token_secret_key=config_token_secret_key)
+    func_token_secret_key_check(config_token_secret_key=config_token_secret_key)
     try: payload = jwt.decode(str(mfa_token or ""), str(config_token_secret_key), algorithms="HS256")
     except jwt.PyJWTError: raise func_api_error(message="mfa token invalid or expired", status_code=401) from None
     if payload.get("type") != "mfa": raise func_api_error(message="mfa token invalid or expired", status_code=401)
     return orjson.loads(payload["data"])["id"]
 
-async def func_auth_login_finish(*, app_state: State, user: dict) -> dict:
+async def func_totp_login_finish(*, app_state: State, user: dict) -> dict:
     """The end of every login: access and refresh tokens (the app's token settings), or, for a user with 2FA on, {"mfa_required": true, "mfa_token"} for /auth/login-totp."""
-    if user and user.get("totp_enabled_at"): return {"mfa_required": True, "mfa_token": func_mfa_token_encode(user_id=user["id"], config_token_secret_key=app_state.config_token_secret_key)}
-    return await func_token_encode(user=user, config_token_secret_key=app_state.config_token_secret_key, config_access_token_expires_sec=app_state.config_access_token_expires_sec, config_refresh_token_expires_sec=app_state.config_refresh_token_expires_sec, token_column=app_state.cache_users_access["token"])
+    if user and user.get("totp_enabled_at"): return {"mfa_required": True, "mfa_token": func_totp_mfa_token_encode(user_id=user["id"], config_token_secret_key=app_state.config_token_secret_key)}
+    return await func_token_issue(app_state=app_state, user=user)
 
-async def func_auth_login_totp(*, client_postgres: asyncpg.Pool, mfa_token: str, code: str, config_totp_encryption_key: str | None, config_token_secret_key: str, config_access_token_expires_sec: int, config_refresh_token_expires_sec: int, token_column: list) -> Any:
-    """The second login step: a valid mfa token and a current or recovery code give the same tokens as a login without 2FA."""
-    user_id = func_mfa_token_decode(mfa_token=mfa_token, config_token_secret_key=config_token_secret_key)
+async def func_totp_login(*, app_state: State, client_postgres: asyncpg.Pool, mfa_token: str, code: str) -> Any:
+    """The second login step: a valid mfa token and a current or recovery code give the same tokens as a login without 2FA (func_token_issue)."""
+    config_totp_encryption_key = app_state.config_totp_encryption_key
+    user_id = func_totp_mfa_token_decode(mfa_token=mfa_token, config_token_secret_key=app_state.config_token_secret_key)
+    if not config_totp_encryption_key: raise func_api_error(message="2FA not configured: set config_totp_encryption_key", status_code=500)    # a user has 2FA on, so the key went missing from the server: its fault, not the caller's
     key = func_totp_key(config_totp_encryption_key=config_totp_encryption_key)
     user = dict(await client_postgres.fetchrow("SELECT * FROM users WHERE id = $1", user_id) or {})
     if not user: raise func_api_error(message="mfa token invalid or expired", status_code=401)
-    func_auth_check_user_active(user=user)
+    func_auth_user_active_check(user=user)
     if not user.get("totp_enabled_at"): raise func_api_error(message="2FA is no longer on for this user: log in again", status_code=401)
     await func_totp_check(client_postgres=client_postgres, key=key, user=user, code=code, is_recovery_allowed=True)
-    return await func_token_encode(user=user, config_token_secret_key=config_token_secret_key, config_access_token_expires_sec=config_access_token_expires_sec, config_refresh_token_expires_sec=config_refresh_token_expires_sec, token_column=token_column)
+    return await func_token_issue(app_state=app_state, user=user)

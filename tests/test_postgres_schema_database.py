@@ -3,16 +3,16 @@ import asyncio
 import unittest
 from types import SimpleNamespace
 import config
-from function import func_check_postgres_schema
-from function import func_check_table_access
-from function import func_buffer_limit
+from function import func_config_postgres_schema_check
+from function import func_object_table_access_check
+from function import func_postgres_buffer_limit_read
 from function import func_postgres_control_table_check
 from function import func_postgres_schema_users_init
 from function import func_object_access
 from function import func_postgres_ownership_column_dict
-from function import func_column_regex
+from function import func_postgres_column_regex_read
 from function import func_postgres_column_regex_dict
-from function import func_page_keys
+from function import func_postgres_page_keys
 from function import func_postgres_delete
 from function import func_postgres_int_mapping
 from function import func_postgres_log_database
@@ -38,7 +38,7 @@ class SchemaDictTests(unittest.TestCase):
 
 class SchemaCheckTests(unittest.TestCase):
     def check(self, **values):
-        func_check_postgres_schema(app_state=SimpleNamespace(**{"config_postgres_schema_master": MASTER, "config_postgres_url_dict": {"master": "postgresql://x", "telemetry": "postgresql://y"}, **values}))
+        func_config_postgres_schema_check(app_state=SimpleNamespace(**{"config_postgres_schema_master": MASTER, "config_postgres_url_dict": {"master": "postgresql://x", "telemetry": "postgresql://y"}, **values}))
 
     def test_a_database_schema_with_tables_without_id(self):
         self.check(config_postgres_schema_telemetry={"table": {"reading": READING}, "sql": {"reading_hypertable": "SELECT create_hypertable('reading', 'time', if_not_exists => TRUE)"}, "control": {"global": {"extension": ["timescaledb"]}}})
@@ -149,20 +149,20 @@ class TableRuleTests(unittest.TestCase):
 
     def test_routes_allow_only_what_control_lists(self):
         state = SimpleNamespace(cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": {"table": {"task": {"column": self.COLUMNS}, "tag": {"column": self.COLUMNS}}, "control": nest(my_read=["task"], my_update=["task"], my_create=["tag"], buffer_limit={"task": 500})}, "logs": {"table": {"event": {"column": self.COLUMNS}}, "control": nest(admin_create=["*"], admin_read=["*"], admin_update=["event"], admin_delete=["event"])}}))
-        func_check_table_access(app_state=state, table="task", group="my", action="read")
-        for action in ("create", "read", "update", "delete"): func_check_table_access(app_state=state, connection="logs", table="event", group="admin", action=action)    # admin: what its admin_* lists give
+        func_object_table_access_check(app_state=state, table="task", group="my", action="read")
+        for action in ("create", "read", "update", "delete"): func_object_table_access_check(app_state=state, connection="logs", table="event", group="admin", action=action)    # admin: what its admin_* lists give
         for kwargs, message in (({"table": "task", "group": "my", "action": "delete"}, r"my delete not allowed for table: task \(add \"task\" to control.tier.my.delete in config_postgres_schema_master\)"),
                                 ({"table": "task", "group": "public", "action": "read"}, "public read not allowed for table: task"), ({"table": "other", "group": "admin", "action": "read"}, r"admin read not allowed for table: other \(add \"other\" to control.tier.admin.read in config_postgres_schema_master\)"),
                                 ({"table": "task", "group": "my", "action": "read", "relation": ["tags,tag,id,task_id"]}, "my read not allowed for table: tag"),
                                 ({"connection": "logs", "table": "task", "group": "my", "action": "read"}, "config_postgres_schema_logs")):
-            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, message) as raised: func_check_table_access(app_state=state, **kwargs)
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, message) as raised: func_object_table_access_check(app_state=state, **kwargs)
             self.assertEqual(raised.exception.status_code, 403)
-        self.assertEqual((func_buffer_limit(app_state=state, table="task"), func_buffer_limit(app_state=state, table="tag"), func_buffer_limit(app_state=state, table="event", connection="logs")), (500, 100, 100))
+        self.assertEqual((func_postgres_buffer_limit_read(app_state=state, table="task"), func_postgres_buffer_limit_read(app_state=state, table="tag"), func_postgres_buffer_limit_read(app_state=state, table="event", connection="logs")), (500, 100, 100))
 
     def test_the_gate_applies_ownership_and_column_rules(self):
-        state = SimpleNamespace(func_check_table_access=func_check_table_access, cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": {"table": {"task": {"column": self.COLUMNS}}, "control": nest(my_read=["task"], my_update=["task"], my_delete=["task"], private_read=["task"], public_create=["task"])}}))
+        state = SimpleNamespace(func_object_table_access_check=func_object_table_access_check, cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": {"table": {"task": {"column": self.COLUMNS}}, "control": nest(my_read=["task"], my_update=["task"], my_delete=["task"], private_read=["task"], public_create=["task"])}}))
         self.assertEqual(func_object_access(app_state=state, table="task", group="private", action="read"), ["note"])
-        joined = SimpleNamespace(func_check_table_access=lambda **kwargs: None, cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": MASTER}))
+        joined = SimpleNamespace(func_object_table_access_check=lambda **kwargs: None, cache_postgres_table_rule=func_postgres_table_rule_dict(schemas={"master": MASTER}))
         self.assertEqual(func_object_access(app_state=joined, table="test", group="admin", action="read", relation=["created_by_id,users,id,user"]), ["password", "totp_secret", "totp_recovery"])    # a joined table's read_blocked is refused too
         self.assertEqual(func_object_access(app_state=state, table="task", group="my", action="read", ownership_column="assigned_to_id"), [])
         func_object_access(app_state=state, table="task", group="my", action="update", ownership_column="created_by_id", obj_list=[{"id": 1, "note": "x"}])
@@ -178,8 +178,8 @@ class TableRuleTests(unittest.TestCase):
         rules = func_postgres_column_regex_dict(schemas=schemas)
         self.assertEqual(rules, {"master": {"customer": {"email": ["^[^@]+@[^@]+$", "Email must look like name@example.com"], "code": ["^[A-Z]{2}$", "code: invalid format"]}}, "logs": {"event": {"code": ["^[0-9]+$", "code: invalid format"]}}})
         state = SimpleNamespace(cache_column_regex=rules)
-        self.assertEqual(func_column_regex(app_state=state, table="contact"), {}, "the same column name in another table has its own rule, or none")
-        self.assertEqual(func_column_regex(app_state=state, table="event", connection="logs"), {"code": ["^[0-9]+$", "code: invalid format"]})
+        self.assertEqual(func_postgres_column_regex_read(app_state=state, table="contact"), {}, "the same column name in another table has its own rule, or none")
+        self.assertEqual(func_postgres_column_regex_read(app_state=state, table="event", connection="logs"), {"code": ["^[0-9]+$", "code: invalid format"]})
         for column, message in (({"name": "n", "datatype": "text", "regex_message": "x"}, "the column needs regex"), ({"name": "n", "datatype": "text", "regex": "^(a$"}, "invalid regex"),
                                 ({"name": "n", "datatype": "text", "regex": "^a'$"}, "single quote"), ({"name": "n", "datatype": "text", "regex": "^a$", "regex_message": ""}, "regex_message is the error")):
             with self.subTest(column=column), self.assertRaisesRegex(Exception, message): func_postgres_schema_config_validate(config_postgres_schema={"table": {"t": {"column": [column]}}})
@@ -191,10 +191,12 @@ class TableRuleTests(unittest.TestCase):
         class Conn:
             def __init__(self): self.sql = []
             async def execute(self, sql, *args): self.sql.append(sql)
+            async def fetchval(self, sql, *args): return None    # no root yet
+        hasher = SimpleNamespace(hash=lambda password: "hash", verify=lambda stored, password: False, check_needs_rehash=lambda stored: False)
         users = {"users": ["id", "username", "password", "role", "deleted_at", "deactivated_at", "totp_enabled_at", "totp_secret", "totp_last_step", "totp_recovery"]}
         for name, expected in (("master", True), ("telemetry", False)):
             conn, context = Conn(), {**func_postgres_schema_context_build(config_postgres_schema={"table": {"users": {"column": []}}}), "database": name, "triggers": {}}
-            asyncio.run(func_postgres_schema_users_init(conn=conn, db_tables=users, catalog=context["catalog"], context=context, root_user_password_hash="hash"))
+            asyncio.run(func_postgres_schema_users_init(conn=conn, db_tables=users, catalog=context["catalog"], context=context, root_user_password="secret", client_password_hasher=hasher))
             with self.subTest(database=name): self.assertEqual(any("INSERT INTO users" in sql for sql in conn.sql), expected)
 
     def test_users_lists_are_flat_settings_with_id_first(self):
@@ -220,14 +222,14 @@ class TableRuleTests(unittest.TestCase):
         state = SimpleNamespace(cache_postgres_table_rule=func_postgres_table_rule_dict(schemas=schemas))
         for kwargs in ({"table": "task", "group": "admin", "action": "read"}, {"table": "anything", "group": "admin", "action": "read"}, {"table": "task", "group": "admin", "action": "update"},
                        {"connection": "crm", "table": "product", "group": "public", "action": "read"}, {"connection": "crm", "table": "lead", "group": "admin", "action": "create"}):
-            func_check_table_access(app_state=state, **kwargs)    # admin_read ["*"]: every table of master; crm's tables were made outside Atom
+            func_object_table_access_check(app_state=state, **kwargs)    # admin_read ["*"]: every table of master; crm's tables were made outside Atom
         for kwargs, message in (({"table": "task", "group": "admin", "action": "delete"}, r"add \"task\" to control.tier.admin.delete in config_postgres_schema_master"),
                                 ({"connection": "crm", "table": "lead", "group": "admin", "action": "read"}, "control.tier.admin.read in config_postgres_schema_crm"),
                                 ({"connection": "warehouse", "table": "task", "group": "my", "action": "read"}, "config_postgres_schema_warehouse"),
                                 ({"connection": "replica1", "table": "task", "group": "admin", "action": "read"}, "database replica1 has no config_postgres_schema_replica1")):
-            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, message) as raised: func_check_table_access(app_state=state, **kwargs)
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Exception, message) as raised: func_object_table_access_check(app_state=state, **kwargs)
             self.assertEqual(raised.exception.status_code, 403)
-        self.assertEqual(func_buffer_limit(app_state=state, table="task", connection="replica1"), 100, "no schema: no rules, never master's")
+        self.assertEqual(func_postgres_buffer_limit_read(app_state=state, table="task", connection="replica1"), 100, "no schema: no rules, never master's")
         self.assertFalse(state.cache_postgres_table_rule["crm"]["product"]["is_managed"])
         func_postgres_control_table_check(schemas=schemas, cache_postgres_schema_dict={"master": {"task": {}}, "crm": {"product": {}, "lead": {}}, "warehouse": {}})
         with self.assertRaisesRegex(Exception, r"config_postgres_schema_crm: control.tier.admin.create: lead is not a table of database crm"):
@@ -245,9 +247,9 @@ class RoutesNeedingIdTests(unittest.IsolatedAsyncioTestCase):
     SCHEMA = {"reading": {"time": {"datatype": "timestamp with time zone"}, "device": {"datatype": "text"}, "value": {"datatype": "double precision"}}}
 
     def test_read_without_id_needs_an_order(self):
-        with self.assertRaisesRegex(Exception, r"table has no id: pass order") as raised: func_page_keys(order="", columns=self.SCHEMA["reading"])
+        with self.assertRaisesRegex(Exception, r"table has no id: pass order") as raised: func_postgres_page_keys(order="", columns=self.SCHEMA["reading"])
         self.assertEqual(raised.exception.status_code, 400)
-        self.assertEqual([key["name"] for key in func_page_keys(order="time desc,device", columns=self.SCHEMA["reading"])], ["time", "device"], "no id added to the order")
+        self.assertEqual([key["name"] for key in func_postgres_page_keys(order="time desc,device", columns=self.SCHEMA["reading"])], ["time", "device"], "no id added to the order")
 
     async def test_update_and_delete_need_id(self):
         pool, conn = database()
@@ -257,7 +259,3 @@ class RoutesNeedingIdTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Exception, "table 'reading' has no id: delete needs one"):
             await func_postgres_delete(client_postgres=pool, client_postgres_conn=None, cache_postgres_schema=self.SCHEMA, table="reading", ids=[1], created_by_id=None)
         conn.fetch.assert_not_awaited()
-
-
-if __name__ == "__main__":
-    unittest.main()

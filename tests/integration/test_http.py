@@ -7,13 +7,9 @@ variables: config.py loads .env from the working directory and startup resets
 import json
 import os
 import time
-import unittest
 
+from tests.integration.support import AppTestCase
 from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
@@ -27,25 +23,17 @@ config_postgres_schema_reports = {"table": {"log_api": base_config_postgres_sche
 
 
 @requires_postgres
-class HttpIntegrationTests(unittest.TestCase):
+class HttpIntegrationTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.reports_db_name, cls.reports_url = create_database()    # second database: ?connection= switching and the separate log_api database
+        cls.db_name, cls.url = cls.database_create()
+        cls.reports_db_name, cls.reports_url = cls.database_create()    # second database: ?connection= switching and the separate log_api database
         fetch(cls.reports_url, "CREATE TABLE report (id bigserial PRIMARY KEY, title text)")
         fetch(cls.reports_url, "INSERT INTO report (title) VALUES ('from reports')")
-        cls.handle = app_start(env=cls.database_env(), config_extend=LOG_API_ON_REPORTS)
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.app_boot(env=cls.database_env(), config_extend=LOG_API_ON_REPORTS)
         cls.workdir = cls.handle["workdir"]
         cls.token = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "alice", "password": "alice-pass"})
         cls.admin_token = app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally:
-            drop_database(cls.db_name)
-            drop_database(cls.reports_db_name)
 
     @classmethod
     def database_env(cls):
@@ -105,6 +93,13 @@ class HttpIntegrationTests(unittest.TestCase):
         allowed = self.client.get("/admin/object-read", params={"table": "test"}, headers=self.auth(self.admin_token))
         self.assertEqual(allowed.status_code, 200, allowed.text)
 
+    def test_auth_holds_under_a_root_path(self):
+        from fastapi.testclient import TestClient
+        client = TestClient(self.app, root_path="/api")    # uvicorn --root-path /api: the scope path keeps the prefix, the router strips it (its own loop: only routes without the database)
+        denied = client.get("/api/admin/object-read", params={"table": "test"})
+        self.assertEqual((denied.status_code, denied.json()["message"]), (401, "authorization missing"))
+        self.assertEqual(client.get("/api/health").json(), {"status": 1, "message": "ok"})
+
     def test_create_then_read_own_objects(self):
         created = self.client.post("/my/object-create", params={"table": "test"}, json={"title": "from http"}, headers=self.auth())
         self.assertEqual(created.status_code, 200, created.text)
@@ -129,9 +124,9 @@ class HttpIntegrationTests(unittest.TestCase):
             ("admin read users, all columns", "get", "/admin/object-read", {"table": "users", "column": "*"}, self.admin_token),
             ("admin read with users relation", "get", "/admin/object-read", {"table": "test", "relation": user_relation}, self.admin_token),
             ("my read with users relation", "get", "/my/object-read", {"table": "test", "relation": user_relation}, self.token),
-            ("distinct password", "get", "/admin/table-column-distinct", {"table": "users", "col": "password"}, self.admin_token),
-            ("group by password", "get", "/admin/table-column-groupby", {"table": "users", "col": json.dumps(["password"])}, self.admin_token),
-            ("max of password", "get", "/admin/table-column-groupby", {"table": "users", "col": json.dumps(["role"]), "agg": "max", "agg_col": "password"}, self.admin_token),
+            ("distinct password", "get", "/admin/table-column-distinct", {"table": "users", "column": "password"}, self.admin_token),
+            ("group by password", "get", "/admin/table-column-groupby", {"table": "users", "column": json.dumps(["password"])}, self.admin_token),
+            ("max of password", "get", "/admin/table-column-groupby", {"table": "users", "column": json.dumps(["role"]), "agg": "max", "agg_column": "password"}, self.admin_token),
             ("filter on password", "get", "/admin/object-read", {"table": "users", "filter": json.dumps(["password is not null"])}, self.admin_token),
         ]:
             with self.subTest(label):
@@ -176,7 +171,7 @@ class HttpIntegrationTests(unittest.TestCase):
         deadline, types = time.time() + 10, set()
         while time.time() < deadline and not {2, 3} <= types:    # cache set, then cache hit
             types = {r["response_type"] for r in fetch(self.reports_url, "SELECT response_type FROM log_api WHERE api_id = $1", self.api_id("/public/object-read"))}
-            time.sleep(0.5)
+            time.sleep(0.1)
         self.assertTrue({2, 3} <= types, types)
 
     def test_cache_hit_is_sent_gzipped_only_to_clients_that_accept_it(self):
@@ -216,7 +211,7 @@ class HttpIntegrationTests(unittest.TestCase):
         deadline, rows_logged = time.time() + 10, []
         while time.time() < deadline and not rows_logged:
             rows_logged = fetch(self.reports_url, "SELECT status_code, response_type, error FROM log_api WHERE api_id = 9001")
-            time.sleep(0.5)
+            time.sleep(0.1)
         self.assertEqual(rows_logged, [{"status_code": 200, "response_type": 5, "error": "export failed midway"}])    # 5: error
 
     def test_rate_limit_returns_429(self):
@@ -234,7 +229,7 @@ class HttpIntegrationTests(unittest.TestCase):
         deadline, rows = time.time() + 10, []
         while time.time() < deadline and not rows:
             rows = fetch(self.reports_url, "SELECT host(ip_address) AS ip_address FROM log_api WHERE ip_address = '49.36.10.5' LIMIT 1")
-            time.sleep(0.5)
+            time.sleep(0.1)
         self.assertEqual(rows, [{"ip_address": "49.36.10.5"}])
 
     def test_separate_log_database_gets_only_the_log_api_table(self):
@@ -247,10 +242,10 @@ class HttpIntegrationTests(unittest.TestCase):
         self.client.get("/my/profile", headers=self.auth())
         deadline, usage = time.time() + 10, []
         while time.time() < deadline and "/my/profile" not in [r["api"] for r in usage]:
-            usage = self.client.get("/my/api-usage", params={"days": 1}, headers=self.auth()).json()["message"]
-            time.sleep(0.5)
+            usage = self.client.get("/my/api-usage-read", params={"days": 1}, headers=self.auth()).json()["message"]
+            time.sleep(0.1)
         self.assertIn("/my/profile", [r["api"] for r in usage])
-        response = self.client.get("/my/api-usage", params={"days": 1, "connection": "reports"}, headers=self.auth())
+        response = self.client.get("/my/api-usage-read", params={"days": 1, "connection": "reports"}, headers=self.auth())
         self.assertEqual((response.status_code, response.json()["message"]), (400, "connection not allowed on this route"))
 
     def test_requests_are_written_to_log_api(self):
@@ -260,7 +255,7 @@ class HttpIntegrationTests(unittest.TestCase):
         while time.time() < deadline:
             rows = fetch(self.reports_url, "SELECT status_code, response_type, method FROM log_api WHERE api_id = $1", self.api_id("/my/profile"))
             if {200, 401} <= {r["status_code"] for r in rows}: break
-            time.sleep(0.5)
+            time.sleep(0.1)
         self.assertTrue({200, 401} <= {r["status_code"] for r in rows}, rows)
         self.assertIn(5, {r["response_type"] for r in rows})    # 5: error
         self.assertEqual({r["method"] for r in rows}, {1})    # 1: GET
@@ -275,7 +270,7 @@ class HttpIntegrationTests(unittest.TestCase):
         deadline, rows = time.time() + 10, []
         while time.time() < deadline and not rows:
             rows = fetch(self.reports_url, "SELECT status_code FROM log_api WHERE request_id = $1", own)
-            time.sleep(0.5)
+            time.sleep(0.1)
         self.assertEqual(rows, [{"status_code": 401}])
 
     def api_id(self, path):
@@ -286,7 +281,7 @@ class HttpIntegrationTests(unittest.TestCase):
 
     def wait_logged(self, path):
         deadline = time.time() + 10
-        while time.time() < deadline and not self.logged_count(path): time.sleep(0.5)
+        while time.time() < deadline and not self.logged_count(path): time.sleep(0.1)
         return self.logged_count(path)
 
     def test_route_with_is_log_api_false_is_not_logged(self):
@@ -335,27 +330,17 @@ class HttpIntegrationTests(unittest.TestCase):
         self.assertEqual(fetch(self.reports_url, "SELECT count(*) AS n FROM log_api WHERE api_id IS NULL")[0]["n"], 0)    # every row names a config_api route
 
 @requires_postgres
-class LogApiOffIntegrationTests(unittest.TestCase):
+class LogApiOffIntegrationTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url, "config_is_log_api": "false"})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.db_name, cls.url = cls.database_create()
+        cls.app_boot(env={"config_is_log_api": "false"})
         cls.token = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "alice", "password": "alice-pass"})
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
 
     def test_config_is_log_api_false_writes_no_rows(self):
         self.assertIsNone(self.app.state.client_postgres_log_api)
         self.client.get("/health")
-        time.sleep(2)    # past config_postgres_buffer_flush_auto_sec, so a buffered row would have been written
+        self.assertEqual(self.app.state.buffer_postgres_log_api, {}, "nothing buffered, so no flush can write a row")
         self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM log_api"), [{"n": 0}])
-        response = self.client.get("/my/api-usage?days=1", headers={"Authorization": f"Bearer {self.token}"})
+        response = self.client.get("/my/api-usage-read?days=1", headers={"Authorization": f"Bearer {self.token}"})
         self.assertEqual(response.status_code, 503, response.text)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -89,14 +89,14 @@ class FunctionPackageTests(unittest.TestCase):
 
     def test_imported_helpers_do_not_conflict_with_definitions(self):
         self.write_module("custom_parser.py", """
-            from function.request import func_query_bool_parse
+            from function.request import func_request_bool_parse
             def func_custom_parse(*, value):
-                return func_query_bool_parse(value=value)
+                return func_request_bool_parse(value=value)
         """)
         self.assert_success(self.run_python("""
-            from function import func_custom_parse, func_query_bool_parse
-            from function.request import func_query_bool_parse as original
-            assert func_query_bool_parse is original
+            from function import func_custom_parse, func_request_bool_parse
+            from function.request import func_request_bool_parse as original
+            assert func_request_bool_parse is original
             assert func_custom_parse(value="true") is True
         """))
 
@@ -122,7 +122,3 @@ class FunctionPackageTests(unittest.TestCase):
         result = self.run_python("import function")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("custom load failure", result.stderr)
-
-
-if __name__ == "__main__":
-    unittest.main()

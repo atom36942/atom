@@ -22,12 +22,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copy the rest of the application codebase into the container
-COPY . .
-
-# Run as a non-root user; it owns /app because startup resets ./tmp
-RUN useradd --create-home --uid 1000 atom && chown -R atom /app
+# Run as a non-root user that owns /app (startup resets ./tmp); the code is copied already owned by it, with no chown -R layer
+RUN useradd --create-home --uid 1000 atom && chown atom /app
+COPY --chown=atom . .
 USER atom
+
+# Compile bytecode once at build, so a container starts without writing .pyc files
+RUN python -m compileall -q .
 
 # Document the port that the application listens on
 EXPOSE 8000

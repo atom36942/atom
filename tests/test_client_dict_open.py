@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
-from function.clients import func_client_dict_open
-from function.clients import func_client_postgres
+from function.client import func_client_dict_open
+from function.client import func_client_postgres
 
 
 class ClientDictOpenTests(unittest.IsolatedAsyncioTestCase):
@@ -24,12 +24,8 @@ class ClientDictOpenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"master": "client"})
 
     async def test_query_timeout_reaches_asyncpg_only_when_set(self):
-        with patch("function.clients._FairPool", new=AsyncMock()) as create_pool:
+        with patch("function.client._FairPool", new=AsyncMock()) as create_pool:
             await func_client_postgres(dsn="postgresql://a", query_timeout_sec=30)
             self.assertEqual(create_pool.await_args.kwargs["command_timeout"], 30)
             await func_client_postgres(dsn="postgresql://a")
             self.assertNotIn("command_timeout", create_pool.await_args.kwargs)
-
-
-if __name__ == "__main__":
-    unittest.main()

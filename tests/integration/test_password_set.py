@@ -1,32 +1,21 @@
 """Forgot password and invites end to end: a code sent to the email or mobile sets a new password; no code, a wrong one, role 1 or a blocked user is refused; existing routes are unchanged.
 
-Same real-app boot as test_http.py (support.app_start), against a throwaway database; codes are written to the otp table as /public/otp-send-* would after sending.
+Same real-app boot as test_http.py (support.AppTestCase), against a throwaway database; codes are written to the otp table as /public/otp-send-* would after sending.
 """
-import unittest
 
-from tests.integration.support import app_login
-from tests.integration.support import app_start
-from tests.integration.support import app_stop
-from tests.integration.support import create_database
-from tests.integration.support import drop_database
+from tests.integration.support import AppTestCase
 from tests.integration.support import fetch
 from tests.integration.support import requires_postgres
 
 
 @requires_postgres
-class PasswordSetTests(unittest.TestCase):
+class PasswordSetTests(AppTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.db_name, cls.url = create_database()
-        cls.handle = app_start(env={"config_postgres_url_master": cls.url})
-        cls.app, cls.client = cls.handle["app"], cls.handle["client"]
+        cls.db_name, cls.url = cls.database_create()
+        cls.app_boot()
         for path in ("/public/password-set", "/auth/login-email-password", "/auth/login-mobile-password", "/admin/user-create", "/admin/user-update"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
-        cls.admin = {"Authorization": "Bearer " + app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})}
-
-    @classmethod
-    def tearDownClass(cls):
-        try: app_stop(cls.handle)
-        finally: drop_database(cls.db_name)
+        cls.admin = cls.bearer_login()
 
     def invite(self, username, **columns):
         """An admin adds a person as today, with a password nobody is told, then sets their email or mobile."""
@@ -86,7 +75,3 @@ class PasswordSetTests(unittest.TestCase):
     def test_user_create_still_needs_a_password(self):
         response = self.client.post("/admin/user-create", json={"role": 2, "username": "nopass"}, headers=self.admin)
         self.assertEqual(response.status_code, 400, response.text)
-
-
-if __name__ == "__main__":
-    unittest.main()

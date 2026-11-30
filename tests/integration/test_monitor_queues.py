@@ -34,7 +34,3 @@ class MonitorQueuesTests(unittest.TestCase):
 
     def test_without_a_queue_redis_it_is_off(self):
         self.assertEqual(asyncio.run(func_monitor_queues(client_redis=None, tasks=["x"])), {"is_enabled": False, "tasks": []})
-
-
-if __name__ == "__main__":
-    unittest.main()

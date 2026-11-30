@@ -47,11 +47,15 @@ class PgwebAccessTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertIn("own page", response.json()["message"])
 
+    def test_only_a_localhost_host_header_is_allowed(self):
+        for host in ("localhost:8000", "127.0.0.1:9000", "[::1]:8000", "localhost", "LOCALHOST:1"):
+            with self.subTest(host=host): self.assertEqual(self.post(JSON | {"Host": host}).status_code, 200)
+        for host in ("evil.example", "evil.example:8000", "localhost.evil.example", "127.0.0.1.nip.io:8000"):    # DNS rebinding: Host and Origin both name the attacker's site, the connection comes from 127.0.0.1
+            with self.subTest(host=host):
+                response = self.post(JSON | {"Host": host, "Origin": f"http://{host}"})
+                self.assertEqual((response.status_code, "restricted to localhost" in response.json()["message"]), (403, True))
+
     def test_cross_site_simple_content_types_are_refused(self):
         for content_type in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", ""):
             with self.subTest(content_type=content_type):
                 self.assertEqual(self.post({"Content-Type": content_type}).status_code, 415)
-
-
-if __name__ == "__main__":
-    unittest.main()

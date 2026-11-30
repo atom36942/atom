@@ -13,7 +13,7 @@ Atom is a backend. Its front end is how a page works with it (routes, login, sto
 - Before a project task: `python3 sync.py --status`; if Atom is behind, follow [Update](#update) first.
 - Match surrounding code: naming, density, one-line statements, comments. Never expose `.env` values or credentials (key names only).
 - Every database and service in `.env` is real, usually production: never start the app or run a script with it. Project scripts are imported or tested with mocks, never run.
-- Test on your own local run, invisible to the developer: everything it makes lives in your own folder `~/.atom/<project>/`, outside the project and never in it; the developer sees only the result. There: `local.env` with `config_postgres_url_master` of a throwaway local database (`createdb <project>_agent`, or the `postgis/postgis` Docker image; it needs `postgis`, `pg_trgm`, `btree_gin`), `config_root_user_password` and `config_token_secret_key` (random values), plus a throwaway local Redis, ClickHouse, ... only when a feature needs one, never `.env`'s ([config.md](docs/config.md#local-run)). Start it with `ATOM_ENV_FILE=~/.atom/<project>/local.env venv/bin/uvicorn main:app --port <free port>` (Atom then reads only that file; a free port leaves the developer's own server alone); startup creates the schema and `admin`; add test data through the admin APIs. Stop the server when done.
+- Test on your own local run, invisible to the developer, in your own folder `~/.atom/<project>/` (never in the project): `local.env` with a throwaway local database `<project>_agent` (with `postgis`, `pg_trgm`, `btree_gin`) and random `config_root_user_password` and `config_token_secret_key`, plus a throwaway local Redis or other service only when a feature needs one, never `.env`'s ([config.md](docs/config.md#local-run)). Start it with `ATOM_ENV_FILE=~/.atom/<project>/local.env venv/bin/uvicorn main:app --port <free port>`; startup creates the schema and `admin`; add test data through the admin APIs; stop the server when done.
 - Keep in `~/.atom/<project>/` whatever saves the next run from starting at zero: `local.env`, the `<project>_agent` database and its test data (with the script that seeds it), and `notes.md` (the Atom version last audited, what was changed, what was skipped and why, what to check next). Read it first in every run and keep it current; drop and rebuild anything that no longer matches the code. Never save `.env` values or production data there.
 - One simple rule over exceptions; no backward-compat shims. Docs describe patterns (`<feature>.py`, `/page/<name>`), never specific file names.
 - A framework change keeps Atom's design decisions ([about.md](docs/about.md), with the reason for each) unless the user asks to change one.
@@ -44,11 +44,11 @@ Enforced:
 - A schema `config_postgres_schema_<name>` (one per database) is `{"table", "control", "sql"}`; each table is only `{"column": [...]}`; startup stops on an unknown or removed key and names its replacement ([config.md](docs/config.md#parts)).
 - Column access is column keys: `read_blocked` / `write_blocked` (lists of `my`, `public`, `private`, `admin`), `ownership` (`read`, `update`, `delete`: the `/my` actions that may find a user's rows by it; `created_by_id` is always the owner); formats `regex` + `regex_message` (API and database `CHECK`), `allowed_values`; labels `int_mapping` ([config.md](docs/config.md#column-keys)).
 - A **tier** is one of `my`, `public`, `private`, `admin`: the access level of a table route ([tier.md](docs/tier.md)); `control`, `read_blocked` and `write_blocked` are set per tier.
-- `control` lists tables, in four parts: `global` (`extension`; switches `is_updated_at_set`, `is_protected_delete_disabled`, `is_truncate_disabled`, default `True` in every database), `table` (`{table: n}` for `buffer_limit`, `retention_day`), `row` (guards `update_disabled`, `delete_disabled`; `delete_max` `{table: n}`), `tier` (`public`: `create`, `read`; `private`: `read`; `my`: `create`, `read`, `update`, `delete`, `delete_all`; `admin`: `create`, `read`, `update`, `delete`). Atom's table routes are closed unless the table is in `control.tier.<tier>.<action>` (never `users` in a write list); `/admin/*` needs the route's grant and the table in `tier.admin`; `["*"]` (every table) only in `tier.admin` (Atom's master default). A database without a schema is closed to every table route; a control-only schema gates tables made outside Atom (each must exist there). `_disabled` is enforced by the database, `_blocked` by Atom's routes ([config.md](docs/config.md#control)).
+- `control` has four parts: `global` (`extension`, three database switches), `table` (`buffer_limit`, `retention_day`), `row` (`update_disabled`, `delete_disabled`, `delete_max`), `tier` (`public`: create, read; `private`: read; `my`: create, read, update, delete, delete_all; `admin`: create, read, update, delete). Atom's table routes are closed unless the table is in `control.tier.<tier>.<action>` (never `users` in a write list); `/admin/*` also needs the route's grant; `["*"]` only in `tier.admin` (Atom's master default). A database without a schema is closed to every table route. `_disabled` is enforced by the database, `_blocked` by Atom's routes ([config.md](docs/config.md#control)).
 - Audit columns (`created_at`, `created_by_id`, `updated_at`, `updated_by_id`, `deleted_at`, `deleted_by_id`) are Atom's: a request sending one gets 400. Soft delete and restore are `mode=soft` / `mode=restore` on `/admin/object-delete` and `/admin/user-delete` (`/my/object-delete` and `/my/user-delete`: `mode=soft`).
 - Users, logins, tokens and permissions live in `master` only; other databases hold data (`?connection=<name>`). The users setup is flat settings in `config.py` `# auth`: `config_users_token_column`, `config_users_private_read_column`, `config_users_update_alone_column`, `config_is_root_user`, `config_is_users_password_log`, `config_is_users_delete_log` (and `config_is_totp_clear` in `# totp`) ([auth.md](docs/auth.md)).
 - Settings are typed: `config_is_<what>` is true or false, `config_schedule_script_<script>` a schedule; anything else stops startup.
-- `script.check` fails on: a secret in code or docs (only in `.env`); Postgres through anything but asyncpg (`psycopg`, `sqlalchemy`); `.env` missing from `.gitignore`; a pool or SDK client opened in `function_extend/` or `router_extend/` (use Atom's; a script is its own process and may open its own); a role or permission check in `router_extend/` (`config_api` does it).
+- `script.check` fails on: a secret in code or docs (only in `.env`); Postgres through anything but asyncpg (`psycopg`, `sqlalchemy`); `.env` missing from `.gitignore`; a pool or SDK client opened in `function_extend/` or `router_extend/` (use Atom's; a script is its own process and may open its own); a role or permission check in `router_extend/` (`config_api` does it); `import config` / `from config import` in a `*_extend/` file (code defaults only: `app_state.config_*`, or `func_config_read()` in a script).
 
 Rules:
 - User id and role come only from `request.state.user`.
@@ -61,16 +61,22 @@ Rules:
 - Another system that must know when something happens gets a webhook (`func_webhook_send` in the change's transaction, [webhook.md](docs/webhook.md)), never a loop of its own calling it. A route another service calls takes `webhook_verify` (its scheme in `config_webhook_verify_scheme`), never signature code in the route.
 - Lists page after a cursor, never a total count; every CSV export goes through `func_<db>_export` ([crud.md](docs/crud.md)).
 - Temporary files in `tmp/<feature>/`; data users change at runtime in the database; never placeholder or demo data.
-- Security: no route returns more than its screen needs; values bound and escaped; nothing secret in a URL ([backend.md](docs/backend.md#security-rules-check-them-in-every-review)).
+- Security: no route returns more than its screen needs; values bound and escaped; nothing secret in a URL ([backend.md](docs/backend.md#security)).
+- Never `is_trusted=True` with request data: it skips the column checks.
+- Pooled connections go back without a session reset: no plain `SET`, `LISTEN` or unreleased advisory lock in project code (`SET LOCAL` inside a transaction).
+- Never compress in a route or read around the body limits (`config_request_body_max_kb`): raise the setting, or upload large files straight to storage.
+- Never re-enable a risky route Atom ships with `is_active: False` (`/admin/postgres-query-runner-write`, the public blob uploads).
+- A queued job runs at least once and may run twice: it must be safe to repeat.
 
 Defaults:
-- Scale to 100× today's data: one SQL statement per screen read, an index for every filter and sort, aggregates in SQL, streamed exports, batched resumable scripts ([backend.md](docs/backend.md#scale-and-speed-defaults-a-project-keeps-working-at-100-todays-data)).
+- Scale to 100× today's data: one SQL statement per screen read, an index for every filter and sort, aggregates in SQL, streamed exports, batched resumable scripts ([backend.md](docs/backend.md#scale-and-speed)).
 - Thin route in `router_extend/<f>.py` → logic in `function_extend/<f>.py` (`func_<f>_*`); files named after the feature in every folder ([extend.md](docs/extend.md)).
 - One path, one method (startup stops otherwise): the path names the API (its `config_api` entry, its `log_api` row), the action is in the path, the method only says how it is called: `/user/user-read` and `/user/user-delete`, never GET and DELETE on `/users`.
+- Method: GET reads, PUT updates, DELETE deletes (query params only: a DELETE body has no defined meaning), POST everything else and a read or delete that needs a body (SQL text, a list of URLs).
 - Paths `/<feature>/<thing>-<verb>`; use Atom's generic routes (`/private/object-read`, `/my/object-*`, and the admin object routes granted by id for selected users' create, read, update, delete on the tables in `control.tier.admin`) before writing one ([auth-permission.md](docs/auth-permission.md#admin-routes-one-id-each)).
 - Roles: 1 is Atom's admin; a project's users start at 2, each new kind takes the next number.
 - Scripts: `# type`, `# command`, `# info`, then `# import`, `# config`, `# setting`, `# logic`, `# main` ([backend.md](docs/backend.md#scripts)).
-- Postgres is the base: background work that must not be lost goes on Atom's Postgres queue (`func_producer(broker="postgres")` from the project's own route, run by its own `script_extend/consumer_<feature>` through `func_run_broker`); Redis, RabbitMQ, Kafka or Celery only when Postgres can't keep up ([queue.md](docs/queue.md)).
+- Postgres is the base: background work that must not be lost goes on Atom's Postgres queue (`func_producer_send(broker="postgres")` from the project's own route, run by its own `script_extend/consumer_<feature>` through `func_consumer_broker_run`); Redis, RabbitMQ, Kafka or Celery only when Postgres can't keep up ([queue.md](docs/queue.md)).
 
 ## Front end ([frontend.md](docs/frontend.md))
 Atom is a backend: a page's look, layout, words and build are the project's own (a family of apps keeps its shared look in its `docs_extend/`). Atom sets only how a page works with it.
@@ -87,19 +93,40 @@ Defaults (the working code: `static/monitor.html` and `static/api.html`; copy it
 - Lists page after a cursor with no total count; search asks the server; export streams from `/<feature>/export` up to `export_limit`; counts and totals in SQL: the browser never downloads a table that grows.
 - One page per app; pages share no CSS or JS files; no script or style from another site; a viewport meta tag.
 
-## Optional features
-Built only when an app needs them, each with its own doc: user management ([user-management.md](docs/user-management.md)), messaging, file storage, queues, schedules, Redis, ClickHouse and more (the list in [README.md](README.md)).
-
 ## Where the detail is
-| Area | Doc |
+Optional features are built only when an app needs them. Read the doc before working on its task:
+
+| Task | Doc |
 | :--- | :--- |
-| Backend rules in full (structure, `config_api`, data, settings, routes, users, scripts) | [backend.md](docs/backend.md) |
-| Pages: login and token, storage, lists, export, reference code | [frontend.md](docs/frontend.md) |
-| Auth, roles, permissions, API keys, 2FA, single sign-on; user management | [auth.md](docs/auth.md) and its `auth-*.md`, [user-management.md](docs/user-management.md) |
-| Tiers: the route path and who reaches which table | [tier.md](docs/tier.md) |
-| Rows, paging, ownership, export | [crud.md](docs/crud.md), [ownership.md](docs/ownership.md) |
-| Every setting; extending; syncing | [config.md](docs/config.md), [extend.md](docs/extend.md), [sync.md](docs/sync.md) |
-| Why Atom is built this way | [about.md](docs/about.md) |
+| Write a route, function, SQL, settings or a script (the backend rules in full) | [backend.md](docs/backend.md) |
+| Add a project's routes, tables, clients, startup hook | [extend.md](docs/extend.md) |
+| Find or set a setting, a `config_api` key, a schema or column key, `control` | [config.md](docs/config.md) |
+| Understand a design decision, startup or the request path | [about.md](docs/about.md) |
+| Update a project, pin or roll back Atom | [sync.md](docs/sync.md) |
+| Pick a route group or tier, open a table to one | [tier.md](docs/tier.md) |
+| Read, write, filter, page or export rows | [crud.md](docs/crud.md) |
+| Search text, or rows by meaning | [crud-search.md](docs/crud-search.md), [crud-vector.md](docs/crud-vector.md) |
+| Let users reach only their own rows | [ownership.md](docs/ownership.md) |
+| Add a database, sync a schema, buffer writes, the API log, read-only mode | [database.md](docs/database.md) |
+| Store time-series data | [timescaledb.md](docs/timescaledb.md) |
+| Users, roles, logins, tokens, OTP, password reset | [auth.md](docs/auth.md) |
+| Grant selected users an admin route | [auth-permission.md](docs/auth-permission.md) |
+| Let another system call the API | [auth-api-key.md](docs/auth-api-key.md) |
+| Two-factor login; single sign-on | [auth-totp.md](docs/auth-totp.md), [auth-oidc.md](docs/auth-oidc.md) |
+| A page that manages an app's users | [user-management.md](docs/user-management.md) |
+| Build a page: login, storage, lists, export | [frontend.md](docs/frontend.md) |
+| Upload or serve files | [storage.md](docs/storage.md) |
+| Run background jobs | [queue.md](docs/queue.md) |
+| Run a script on a schedule; clean old rows | [schedule.md](docs/schedule.md) |
+| Send or receive webhooks | [webhook.md](docs/webhook.md) |
+| In-app messages, email, SMS | [messaging.md](docs/messaging.md) |
+| Cache, rate limits and shared state in Redis | [redis.md](docs/redis.md) |
+| Use the built-in pages (Monitor, PgWeb, API) and admin APIs | [admin.md](docs/admin.md) |
+| Find or fix a slow route | [performance.md](docs/performance.md) |
+| Compare measured throughput | [benchmark.md](docs/benchmark.md) |
+| Check what is protected and how; harden production | [security.md](docs/security.md) |
+| First steps with curl | [quickstart.md](docs/quickstart.md) |
+| Run on Windows | [windows.md](docs/windows.md) |
 
 ## Verify
 - `venv/bin/python -m script.check` (Windows `venv\Scripts\`): startup checks, ruff, the Enforced code rules, every `app_state.func_*` the project calls still defined and every route its pages call still in `config_api` (a renamed Atom function or route fails here, not in production), every page's JavaScript and every test, as CI runs it; a test name such as `tests_extend.test_invoice` runs just that.

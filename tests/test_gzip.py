@@ -1,5 +1,10 @@
 """Responses over 1 KB are gzipped when the client accepts gzip (func_app_gzip_add); small, already encoded and non-gzip requests pass unchanged."""
 import gzip
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,6 +15,7 @@ from starlette.testclient import TestClient
 
 from function import func_app_gzip_add
 
+ROOT = Path(__file__).resolve().parents[1]
 ROWS = [{"id": i, "title": f"row {i}", "note": "the same text again"} for i in range(200)]
 
 
@@ -61,10 +67,8 @@ class GzipTests(unittest.TestCase):
         self.assertEqual(response.text.count("\n"), 2001)
 
     def test_main_adds_gzip_outside_atoms_middleware_and_inside_cors(self):
-        text = (Path(__file__).resolve().parent.parent / "main.py").read_text()
-        self.assertLess(text.index("app.add_middleware(middleware)"), text.index("func_app_gzip_add(app=app)"))
-        self.assertLess(text.index("func_app_gzip_add(app=app)"), text.index("func_app_cors_add(app=app"))
-
-
-if __name__ == "__main__":
-    unittest.main()
+        """The real app's middleware, outermost first, from a fresh import of main with CORS on (only test settings, from a temp folder)."""
+        code = "import io, contextlib, json\nwith contextlib.redirect_stdout(io.StringIO()): import main\nprint(json.dumps([m.cls.__name__ for m in main.app.user_middleware]))"
+        env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(ROOT), "config_token_secret_key": "atom-gzip-test-secret-key-at-least-32-bytes", "config_cors_allow_origins": '["https://app.example.test"]'}
+        with tempfile.TemporaryDirectory() as folder: done = subprocess.run([sys.executable, "-c", code], cwd=folder, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(done.stdout.splitlines()[-1]), ["CORSMiddleware", "GZipMiddleware", "middleware"])

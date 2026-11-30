@@ -32,7 +32,3 @@ class HealthReadyTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(time.perf_counter() - started, 1, "checked at the same time, each within the timeout")
         self.assertEqual({name: check["is_ok"] for name, check in checks.items()}, {"postgres.master": True, "postgres.reports": False, "redis.cache": False})
         self.assertNotIn("refused", str(checks))
-
-
-if __name__ == "__main__":
-    unittest.main()

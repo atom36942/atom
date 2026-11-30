@@ -13,7 +13,9 @@ from pathlib import Path
 from script.check import names_check
 from script.check import pages_check
 from script.check import routes_check
+from script.check import routes_config_api
 from script.check import rules_check
+from script.check import secrets_check
 from script.check import standard_check
 from script.check import summary_format
 
@@ -148,6 +150,11 @@ fetch("https://api.other.com/admin/x"); const re = /a\/b/; const s = "a / b"; co
     def test_outside_a_project_the_step_is_skipped(self):
         with tempfile.TemporaryDirectory() as root: self.assertIsNone(routes_check(root=root, config_api=self.API)[0])
 
+    def test_the_config_api_is_read_from_the_root_s_config_extend(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "config_extend.py").write_text('config_api = {"/shop/order-read": {"id": 200}}\n')
+            self.assertEqual(routes_config_api(root=root), {"/shop/order-read": {"id": 200}}, "not the working directory's config_extend")
+
 
 def project_make(test, files):
     """A throwaway project folder with files ({path: text}), removed after the test."""
@@ -167,17 +174,38 @@ class RulesTests(unittest.TestCase):
     def test_a_project_following_the_rules_passes(self):
         files = {"function_extend/invoice.py": "import asyncpg\nasync def func_invoice_read(*, client_postgres): return await client_postgres.fetch('SELECT 1')",
                  "router_extend/invoice.py": "async def invoice_read(request):\n    user_id = request.state.user['id']\n    row = {'role': 2}\n    return row['role'], row.get('permissions')",
-                 "script_extend/invoice_sync.py": "import asyncpg\nasync def main(): return await asyncpg.connect('')"}
+                 "script_extend/invoice_sync.py": "import asyncpg\nfrom function import func_config_read\nconfig = func_config_read()\nasync def main(): return await asyncpg.connect('')"}
         self.assertEqual(rules_check(root=project_make(self, files)), (True, ""))
 
     def test_each_break_is_named_with_its_line(self):
         files = {"function_extend/invoice.py": "import httpx\nimport redis.asyncio as redis\nclient = httpx.AsyncClient()\npool = redis.Redis.from_url('')",
                  "router_extend/invoice.py": "import psycopg2\ndef read(request):\n    if request.state.user['role'] != 2: return\n    return request.state.user.get('permissions')",
-                 "files_extend/key.txt": "\npostgresql://app:hunter2@db.example.com/app", ".gitignore": ""}
+                 "files_extend/key.txt": "\npostgresql://app:hunter2@db.example.com/app", ".gitignore": "",
+                 "script_extend/invoice_sync.py": "import os\nfrom config import config_postgres_url_dict", "function_extend/report.py": "import config as settings"}
         status, output = rules_check(root=project_make(self, files))
         self.assertIs(status, False)
-        for line in ["function_extend/invoice.py:3: httpx.AsyncClient()", "function_extend/invoice.py:4: redis.Redis.from_url()", "router_extend/invoice.py:1: Postgres only through asyncpg (no psycopg2)", "router_extend/invoice.py:3: checks the user's role", "router_extend/invoice.py:4: checks the user's permissions", "files_extend/key.txt:2: a secret in code", ".gitignore: .env is not listed"]:
+        for line in ["function_extend/invoice.py:3: httpx.AsyncClient()", "function_extend/invoice.py:4: redis.Redis.from_url()", "router_extend/invoice.py:1: Postgres only through asyncpg (no psycopg2)", "router_extend/invoice.py:3: checks the user's role", "router_extend/invoice.py:4: checks the user's permissions", "files_extend/key.txt:2: a secret in code", ".gitignore: .env is not listed", "script_extend/invoice_sync.py:2: imports config", "function_extend/report.py:1: imports config"]:
             self.assertIn(line, output)
+
+
+class SecretsTests(unittest.TestCase):
+    """Atom's own tracked and new files carry no key, token or URL password; ignored files (.env) and example passwords are fine."""
+    def repo(self, files):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        for name, text in files.items(): Path(root, name).write_text(text, encoding="utf-8")
+        return root
+
+    def test_keys_tokens_and_real_url_passwords_are_named_with_their_line(self):
+        github, google, url = "ghp_" + "a1" * 18, "AIza" + "b" * 35, "redis://app:" + "Zx9-real@cache:6379"    # built at run time, so this file holds none
+        root = self.repo({"ok.md": "postgresql://postgres:postgres@localhost/db", "keys.py": f"x = 1\ntoken = '{github}'\ngoogle = '{google}'\nurl = '{url}'", ".gitignore": ".env\n", ".env": f"token={github}"})
+        status, output = secrets_check(root=root)
+        self.assertIs(status, False)
+        self.assertEqual(output.splitlines(), ["keys.py:2: a secret in Atom's files", "keys.py:3: a secret in Atom's files", "keys.py:4: a secret in Atom's files"])
+
+    def test_a_project_is_left_to_rules(self):
+        self.assertIsNone(secrets_check(root=self.repo({"config_extend.py": ""}))[0])
 
 
 class StandardTests(unittest.TestCase):
@@ -204,6 +232,3 @@ class StandardTests(unittest.TestCase):
         lines = summary_format(steps=[("startup", True, "")], result=sample_result("test_passes"), seconds=1, standard=standard)
         self.assertIn("standard Defaults 1/2", lines[0])
         self.assertIn("  default b: invoice", lines)
-
-if __name__ == "__main__":
-    unittest.main()

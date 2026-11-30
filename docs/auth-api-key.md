@@ -1,6 +1,6 @@
-# API keys (machine access)
+# API keys
 
-Machine-to-machine authentication for scripts, scheduled jobs and other companies' systems: a long-lived **API key** instead of a password login, owned by a **service account**. Terms used here, as in the industry:
+Machine-to-machine authentication for scripts, scheduled jobs and partner systems: a long-lived API key instead of a password login, owned by a service account. Part of [auth](auth.md).
 
 | Term | Meaning in Atom |
 | :--- | :--- |
@@ -19,7 +19,7 @@ Machine-to-machine authentication for scripts, scheduled jobs and other companie
 | Allow a route | `"api_key"` in its `config_api` `auth` list: `["api_key"]` for machines only, `["jwt", "api_key"]` for people and machines (a project sets it in `config_extend.py`). No Atom route allows keys by default |
 | Call | `Authorization: Bearer atk_...` on any allowed route |
 | List | `GET /my/object-read?table=api_key` (own keys; `/admin/object-read` for all): name, prefix, scopes, expiry; `key_hash` is `read_blocked` for every group, so never returned |
-| Revoke | `POST /my/object-delete {"table": "api_key", "ids": [3]}` (own keys); `POST /admin/object-delete` (any key). A hard delete of the key row only; the service account is untouched |
+| Revoke | `DELETE /my/object-delete?table=api_key&ids=3` (own keys); `DELETE /admin/object-delete` (any key). A hard delete of the key row only; the service account is untouched |
 
 How a request is checked (middleware, right after the JWT step):
 ```
@@ -30,16 +30,16 @@ Bearer atk_... → sha256 → api_key JOIN users (cached per worker for config_a
 → role, permission, rate-limit and the other checks run as for a JWT
 ```
 
-## Example: a partner system sends data
+## Example
 A warehouse system (WMS) pushes shipment events into the app.
-1. **Service account** (admin, once): `POST /admin/user-create {"role": 2, "username": "wms@company.com", "password": "..."}`.
-2. **Key**: log in once as that account, `POST /my/api-key-create {"name": "WMS push", "scopes": ["/shipment/event-create"]}`; give the key to the WMS team (it lives in their system's settings, never in code or chat).
-3. **Route**: the project writes the route the partner calls, like any route (`router_extend/shipment.py`, `function_extend/shipment.py`), and allows keys on it:
+1. Service account (admin, once): `POST /admin/user-create {"role": 2, "username": "wms@company.com", "password": "..."}`.
+2. Key: log in once as that account, `POST /my/api-key-create {"name": "WMS push", "scopes": ["/shipment/event-create"]}`; give the key to the WMS team (it lives in their system's settings, never in code or chat).
+3. Route: the project writes the route the partner calls, like any route (`router_extend/shipment.py`, `function_extend/shipment.py`), and allows keys on it:
    ```python
    # config_extend.py
    "/shipment/event-create": {"id": 210, "auth": ["api_key"], "rate_limit": {"mode": "inmemory", "limit": 600, "window_sec": 60}},
    ```
-4. **Call** (WMS side):
+4. Call (WMS side):
    ```bash
    curl -X POST https://app.company.com/shipment/event-create \
      -H "Authorization: Bearer atk_..." -H "Content-Type: application/json" \
@@ -49,7 +49,7 @@ A warehouse system (WMS) pushes shipment events into the app.
 
 Prefer a project route like this for an outside system over opening a generic route: it is a fixed contract (its own fields and checks, unchanged when the app changes) and reaches one table only. Scopes limit paths, not tables, so a key allowed on `/my/object-create` can create rows in every table that route accepts. Generic routes suit your own scripts (`/my/object-read` for a report).
 
-- **One owner:** a key acts as the user who created it (`created_by_id`), with that user's role, permissions and row ownership. Use one service account per system: the integration outlives any person, and its rows and `log_api` entries (`/my/api-usage`) show which system made them.
-- **Only one route of its own:** creating needs the server to make and hash the key, so it has `/my/api-key-create`; reading and revoking use the generic routes. `api_key` is only in `control.tier.my.read` and `delete` (no generic create) and in `control.row.update_disabled`, so the database refuses every `UPDATE`: a key is never edited, only revoked and created again.
-- **Revocation delay:** a resolved key is cached per worker, so a revoked key stops within `config_api_key_cache_sec` (60 s; `0` for at once). Deactivating or deleting the service account stops all its keys the same way; a deleted user's keys are removed with their other rows.
-- **Machine or person:** a route that must tell them apart reads `request.state.user["_token_type"] == "api_key"`. `/my/token-refresh` and the message socket never accept a key.
+- One owner: a key acts as the user who created it (`created_by_id`), with that user's role, permissions and row ownership. Use one service account per system: the integration outlives any person, and its rows and `log_api` entries (`/my/api-usage-read`) show which system made them.
+- One route of its own: creating needs the server to make and hash the key, so it has `/my/api-key-create`; reading and revoking use the generic routes. `api_key` is only in `control.tier.my.read` and `delete` (no generic create) and in `control.row.update_disabled`, so the database refuses every `UPDATE`: a key is never edited, only revoked and created again.
+- Revocation delay: a resolved key is cached per worker, so a revoked key stops within `config_api_key_cache_sec` (60 s; `0` for at once). Deactivating or deleting the service account stops all its keys the same way; a deleted user's keys are removed with their other rows.
+- Machine or person: a route that must tell them apart reads `request.state.user["_token_type"] == "api_key"`. `/my/token-refresh` and the message socket never accept a key.

@@ -5,9 +5,9 @@ import unittest
 from unittest.mock import MagicMock
 
 import config
-from function.clients import func_client_registry
-from function.clients import func_client_registry_build
-from function.clients import func_client_registry_open
+from function.client import func_client_registry
+from function.client import func_client_registry_build
+from function.client import func_client_registry_open
 
 
 def app_state(**extra):
@@ -53,5 +53,13 @@ class ClientRegistryTests(unittest.IsolatedAsyncioTestCase):
             await func_client_registry_open(registry={"client_a": (fail, None), "client_b": (fail, None)})
 
 
-if __name__ == "__main__":
-    unittest.main()
+class ClientTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_redis_and_ai_clients_have_explicit_timeouts(self):
+        from function.client import func_client_anthropic
+        from function.client import func_client_gemini
+        from function.client import func_client_openai
+        from function.client import func_client_redis
+        redis = func_client_redis(url="redis://127.0.0.1:1/0")    # nothing connects until a command
+        try: self.assertEqual({key: redis.connection_pool.connection_kwargs[key] for key in ("socket_connect_timeout", "socket_timeout")}, {"socket_connect_timeout": 5, "socket_timeout": 5})
+        finally: await redis.aclose()
+        self.assertEqual((func_client_openai(api_key="k").timeout, func_client_anthropic(api_key="k").timeout, func_client_gemini(api_key="k")._api_client._http_options.timeout), (600, 600, 600000))

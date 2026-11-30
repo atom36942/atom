@@ -4,11 +4,11 @@ import unittest
 
 import asyncpg
 
-from function.pgweb import func_pgweb_delete_row
-from function.pgweb import func_pgweb_insert_row
-from function.pgweb import func_pgweb_query
-from function.pgweb import func_pgweb_rows
-from function.pgweb import func_pgweb_update_cell
+from function.pgweb_rows import func_pgweb_row_delete
+from function.pgweb_rows import func_pgweb_row_insert
+from function.pgweb_query import func_pgweb_query
+from function.pgweb_rows import func_pgweb_rows
+from function.pgweb_rows import func_pgweb_cell_update
 from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import fetch
@@ -42,12 +42,12 @@ class PgwebEditTests(unittest.TestCase):
     def loaded(self, row_id):
         """The row as the Rows view received it (same JSON encoding the page sees)."""
         import orjson
-        from function.pgweb import func_pgweb_orjson_dumps
+        from function.pgweb_common import func_pgweb_orjson_dumps
         page = orjson.loads(func_pgweb_orjson_dumps(payload=self.run_on_pool(lambda pool: func_pgweb_rows(pool=pool, table="item", limit=50))))
         return dict(zip(page["cols"], next(row for row in page["rows"] if row[0] == row_id), strict=True))
 
     def edit(self, **kwargs):
-        return self.run_on_pool(lambda pool: func_pgweb_update_cell(pool=pool, table="item", **kwargs))
+        return self.run_on_pool(lambda pool: func_pgweb_cell_update(pool=pool, table="item", **kwargs))
 
     def test_rows_reports_its_query_time(self):
         page = self.run_on_pool(lambda pool: func_pgweb_rows(pool=pool, table="item", limit=5))
@@ -79,7 +79,7 @@ class PgwebEditTests(unittest.TestCase):
     def test_users_password_is_saved_as_an_argon2_hash(self):
         from argon2 import PasswordHasher
         hasher = PasswordHasher()
-        edit = lambda **kwargs: self.run_on_pool(lambda pool: func_pgweb_update_cell(pool=pool, table="users", column="password", pk_value=1, client_password_hasher=hasher, **kwargs))
+        edit = lambda **kwargs: self.run_on_pool(lambda pool: func_pgweb_cell_update(pool=pool, table="users", column="password", pk_value=1, client_password_hasher=hasher, **kwargs))
         current = lambda: fetch(self.url, "SELECT password FROM users WHERE id = 1")[0]["password"]
         edit(original=current(), value="123456")
         self.assertTrue(hasher.verify(current(), "123456"))
@@ -96,7 +96,7 @@ class PgwebEditTests(unittest.TestCase):
         self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM item"), before)
 
     def insert(self, table="item", **kwargs):
-        return self.run_on_pool(lambda pool: func_pgweb_insert_row(pool=pool, table=table, **kwargs))
+        return self.run_on_pool(lambda pool: func_pgweb_row_insert(pool=pool, table=table, **kwargs))
 
     def test_insert_converts_each_type_and_leaves_the_rest_to_the_database(self):
         out = self.insert(values={"title": "made", "n": "4", "tags": '{x,"y z"}', "data": '{"k": 2}', "rating": "1.5", "blob": "\\x0a"})
@@ -139,17 +139,26 @@ class PgwebEditTests(unittest.TestCase):
             ({"column": "doubled", "pk_value": 1, "value": "9"}, "generated and identity"),
             ({"column": "nope", "pk_value": 1, "value": "x"}, "unknown column"),
             ({"column": "title", "pk_value": 999, "value": "x"}, "row not found"),
-            ({"column": "title", "pk_value": 9007199254740993, "value": "x"}, "too large for the browser"),
         ]
         for kwargs, message in cases:
             with self.subTest(message=message), self.assertRaisesRegex(Exception, message): self.edit(original=None, **kwargs)
         for table, message in (("nokey", "single-column primary key"), ("item_view", "only tables can be changed here")):
             with self.subTest(table=table), self.assertRaisesRegex(Exception, message):
-                self.run_on_pool(lambda pool, table=table: func_pgweb_update_cell(pool=pool, table=table, column="title", pk_value=1, value="x"))
+                self.run_on_pool(lambda pool, table=table: func_pgweb_cell_update(pool=pool, table=table, column="title", pk_value=1, value="x"))
 
+
+    def test_integers_beyond_2_53_come_as_text_and_rows_keyed_by_them_change(self):
+        big = 9007199254740993    # 2**53 + 1: a JSON number would come back as ...992
+        fetch(self.url, "INSERT INTO item (id, title, n) VALUES (9007199254740993, 'big', 7)")
+        row = self.loaded(str(big))
+        self.assertEqual((row["id"], row["n"]), (str(big), 7))    # only the large value is text; small integers stay numbers
+        out = self.edit(column="title", pk_value=row["id"], original=row["title"], value="big renamed")
+        self.assertEqual(out["rows"][0][0], str(big))
+        self.assertEqual(self.delete(pk_value=row["id"], original=self.loaded(str(big))), {"deleted": 1})
+        self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM item WHERE id = 9007199254740993"), [{"n": 0}])
 
     def delete(self, **kwargs):
-        return self.run_on_pool(lambda pool: func_pgweb_delete_row(pool=pool, table="item", **kwargs))
+        return self.run_on_pool(lambda pool: func_pgweb_row_delete(pool=pool, table="item", **kwargs))
 
     def test_delete_removes_exactly_the_row_shown(self):
         fetch(self.url, "INSERT INTO item (id, title, n) VALUES (50, 'to delete', 5)")
@@ -165,6 +174,3 @@ class PgwebEditTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "row changed since it was loaded"): self.delete(pk_value=51, original=shown)
         with self.assertRaisesRegex(Exception, "the row as shown is required"): self.delete(pk_value=51, original=None)
         self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM item WHERE id = 51"), [{"n": 1}])
-
-if __name__ == "__main__":
-    unittest.main()

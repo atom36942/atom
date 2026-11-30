@@ -2,6 +2,7 @@
 import unittest
 from types import SimpleNamespace
 import asyncio
+from function import func_postgres_buffer_flush
 from function import func_postgres_buffer_flush_all
 from function import func_postgres_buffer_flush_interval
 from function import func_postgres_buffer_key
@@ -34,7 +35,7 @@ class BufferConnectionTests(unittest.IsolatedAsyncioTestCase):
         await self.create(mode="buffer", buffer_postgres=buffer)
         await self.create(mode="buffer", buffer_postgres=buffer, connection="telemetry", table="reading", obj_list=[{"device": "a1", "value": 1.5}])
         self.assertEqual(sorted(func_postgres_buffer_key_read(key=key)["connection"] for key in buffer), ["master", "telemetry"])
-        self.assertEqual(await self.create(mode="flush", buffer_postgres=buffer, client_postgres=self.other_pool, connection="telemetry"), "flushed")
+        self.assertEqual(await func_postgres_buffer_flush(client_postgres=self.other_pool, cache_postgres_schema=SCHEMA, buffer_postgres=buffer, connection="telemetry"), "flushed")
         self.other_conn.fetch.assert_awaited_once()
         self.assertIn('INSERT INTO "reading"', self.other_conn.fetch.await_args.args[0])
         self.master_conn.fetch.assert_not_awaited()
@@ -57,7 +58,7 @@ class BufferConnectionTests(unittest.IsolatedAsyncioTestCase):
         await self.create(mode="buffer", buffer_postgres=buffer, table="reading", obj_list=[{"device": "a1", "value": 1.5}])
         self.assertEqual(len(buffer), 2, "rows with and without the conflict rule are never inserted together")
         self.master_conn.fetch.reset_mock()
-        await self.create(mode="flush", buffer_postgres=buffer)
+        await func_postgres_buffer_flush(client_postgres=self.master_pool, cache_postgres_schema=SCHEMA, buffer_postgres=buffer)
         self.assertEqual(sorted("ON CONFLICT DO NOTHING" in call.args[0] for call in self.master_conn.fetch.await_args_list), [False, True])
 
     async def test_invalid_on_conflict_and_connection_are_refused(self):
@@ -72,7 +73,7 @@ class BufferConnectionTests(unittest.IsolatedAsyncioTestCase):
             if '"product"' in sql: raise RuntimeError("product insert failed")
             return []
         self.master_conn.fetch.side_effect = fetch
-        with self.assertRaisesRegex(RuntimeError, "product insert failed"): await self.create(mode="flush", buffer_postgres=buffer)
+        with self.assertRaisesRegex(RuntimeError, "product insert failed"): await func_postgres_buffer_flush(client_postgres=self.master_pool, cache_postgres_schema=SCHEMA, buffer_postgres=buffer)
         self.assertEqual([func_postgres_buffer_key_read(key=key)["table"] for key in buffer], ["product"])
 
 
@@ -134,7 +135,3 @@ class BufferFlushAllTests(unittest.IsolatedAsyncioTestCase):
         await self.buffer(state, "telemetry", table="reading", obj_list=[{"device": "a1", "value": 1.5}])
         report = func_monitor_background(app_state=state)
         self.assertEqual([(b["buffer"], b["connection"], b["table"], b["rows"]) for b in report["buffers"]], [("create", "telemetry", "reading", 1)])
-
-
-if __name__ == "__main__":
-    unittest.main()
