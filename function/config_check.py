@@ -9,6 +9,7 @@ from starlette.datastructures import State
 from .ai import AI_CLIENT
 from .app import func_app_route_list
 from .app import func_app_state_values
+from .client import PASSWORD_HASH_PROFILE
 from .postgres_schema import CONTROL_ACCESS
 from .postgres_schema import func_postgres_control_flat
 from .postgres_schema import func_postgres_control_path
@@ -130,6 +131,7 @@ def func_config_runtime_check(*, app_state: State) -> None:
     if "config_users_role_label" in values and (not isinstance(role_label, dict) or not all(isinstance(code, int) and not isinstance(code, bool) and isinstance(label, str) for code, label in role_label.items())): raise ValueError("config_users_role_label must be {role: \"label\"}, e.g. {1: \"Admin\", 2: \"User\"}")
     for key in ("config_is_root_user", "config_is_users_password_log", "config_is_users_delete_log", "config_is_totp_clear"):
         if key in values and not isinstance(values[key], bool): raise ValueError(f"{key} must be True or False")
+    if "config_password_hash_profile" in values and values["config_password_hash_profile"] not in PASSWORD_HASH_PROFILE: raise ValueError(f"config_password_hash_profile must be one of {', '.join(PASSWORD_HASH_PROFILE)}")
     users_columns = {col.get("name"): col for col in ((((values.get("config_postgres_schema_master") or {}).get("table") or {}).get("users") or {}).get("column") or []) if isinstance(col, dict)}
     for key in ("config_users_token_column", "config_users_private_read_column", "config_users_update_alone_column"):
         listed = values.get(key)

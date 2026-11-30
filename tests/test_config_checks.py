@@ -198,6 +198,14 @@ class DatabaseConfigCheckTests(unittest.TestCase):
         for template in ({**good, "message": "Your code"}, {k: v for k, v in good.items() if k != "sender_id"}, {**good, "extra": "x"}, {**good, "template_id": ""}, "Your code is {otp}"):
             with self.subTest(template=template), self.assertRaisesRegex(ValueError, "config_sns_otp_template must be"): check(template)
 
+    def test_password_hash_profile_must_be_a_known_profile(self):
+        limits = dict.fromkeys(("config_query_runner_rows_max", "config_export_rows_max", "config_sql_read_rows_default", "config_sql_read_rows_max", "config_sql_read_relation_rows_max", "config_postgres_buffer_flush_auto_sec", "config_uvicorn_workers", "config_request_body_max_kb", "config_request_form_max_kb", "config_api_cache_inmemory_max_kb"), 100)
+        check = lambda profile: func_config_runtime_check(app_state=SimpleNamespace(**limits, config_buffer_rows_max=1000, config_password_hash_profile=profile))
+        for profile in ("owasp", "strong"): check(profile)
+        for profile in ("weak", "OWASP", None, 19456):
+            with self.subTest(profile=profile), self.assertRaisesRegex(ValueError, "config_password_hash_profile must be one of owasp, strong"): check(profile)
+        self.assertEqual(config.config_password_hash_profile, "owasp")
+
     def test_buffer_rows_max_must_be_an_integer_of_at_least_1000(self):
         limits = dict.fromkeys(("config_query_runner_rows_max", "config_export_rows_max", "config_sql_read_rows_default", "config_sql_read_rows_max", "config_sql_read_relation_rows_max", "config_postgres_buffer_flush_auto_sec", "config_uvicorn_workers", "config_request_body_max_kb", "config_request_form_max_kb", "config_api_cache_inmemory_max_kb"), 100)
         runtime_state = lambda value: SimpleNamespace(**limits, config_buffer_rows_max=value)

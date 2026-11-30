@@ -1,7 +1,15 @@
 """func_memory_report sizes Atom's in-memory data without exposing values; func_memory_trace starts and stops allocation tracing."""
 import asyncio
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import tracemalloc
 import unittest
+from unittest.mock import patch
+
+import httpx
 
 from starlette.datastructures import State
 
@@ -10,6 +18,18 @@ from function.memory import func_memory_code_source
 from function.memory import func_memory_history_periodic_task
 from function.memory import func_memory_report
 from function.memory import func_memory_trace
+from function.client import func_client_http
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OPTIONAL_SDKS = ("aiobotocore", "botocore", "openai", "anthropic", "google.genai", "aiokafka", "celery", "aio_pika", "pymongo", "clickhouse_connect", "aioodbc", "pyodbc", "redis", "asyncssh", "azure", "sentry_sdk")    # imported only by the client or feature that is configured
+STARTUP_PROBE = """
+import gc, json, sys
+import main
+imported = [name for name in sys.argv[1:] if name in sys.modules]
+from fastapi.testclient import TestClient
+with TestClient(main.app):
+    print(json.dumps({"after_import": imported, "after_startup": [name for name in sys.argv[1:] if name in sys.modules], "frozen": gc.get_freeze_count(), "http_transport": main.app.state.client_http._transport.transport}))
+"""
 
 
 class MemoryTests(unittest.TestCase):
@@ -44,6 +64,7 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(report["trace"], {"is_tracing": False})
         self.assertIn("function", {o["type"] for o in report["objects"]["top"]})
         self.assertTrue(report["objects"]["gc"])
+        self.assertGreaterEqual(report["objects"]["tracked"], report["objects"]["frozen"])
         self.assertEqual(report["history"], [])    # no history task in this test
 
     def test_history_records_ram_every_interval_and_keeps_the_last_points(self):
@@ -102,3 +123,29 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(stopped, {"is_tracing": False, "stops_at": None})
         self.assertFalse(tracemalloc.is_tracing())
         with self.assertRaisesRegex(Exception, "invalid action"): func_memory_trace(app_state=state, action="later")
+
+    def test_startup_imports_no_unconfigured_sdk_and_freezes_its_objects(self):
+        with tempfile.TemporaryDirectory() as workdir:    # no .env: only the test secret is set
+            env = {key: value for key, value in os.environ.items() if not key.lower().startswith("config_")} | {"config_token_secret_key": "atom-memory-test-secret-key-at-least-32-bytes", "PYTHONPATH": ROOT}
+            done = subprocess.run([sys.executable, "-c", STARTUP_PROBE, *OPTIONAL_SDKS], capture_output=True, text=True, timeout=60, cwd=workdir, env=env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        result = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual(result["after_import"], [])
+        self.assertEqual(result["after_startup"], [])
+        self.assertGreater(result["frozen"], 10000)    # main.py's gc.freeze after startup
+        self.assertIsNone(result["http_transport"])    # client_http loads its CA bundle on its first request
+
+    def test_http_client_makes_its_transport_once_on_first_request(self):
+        made = []
+        def transport():
+            made.append(httpx.MockTransport(lambda request: httpx.Response(200, text=request.url.path)))
+            return made[-1]
+        async def run():
+            with patch.object(httpx, "AsyncHTTPTransport", transport):
+                client = func_client_http()
+                self.assertEqual(made, [])
+                answers = await asyncio.gather(client.get("https://example.test/a"), client.get("https://example.test/b"))
+                await client.aclose()
+            return [answer.text for answer in answers]
+        self.assertEqual(asyncio.run(run()), ["/a", "/b"])
+        self.assertEqual(len(made), 1)

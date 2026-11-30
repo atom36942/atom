@@ -13,7 +13,7 @@ What Atom protects by default, and what a deployment must still do. Each line li
 
 - HS256 JWTs signed with `config_token_secret_key`; in production startup refuses a key under 32 bytes. Claims are `id`, `type`, `iat` and `config_users_token_column` only ([auth.md](auth.md#tokens)).
 - Users, tokens, API keys and permissions live in `master` only ([database.md](database.md#master-holds-auth-other-databases-hold-data)).
-- Passwords: Argon2id (argon2-cffi defaults), never stored or logged in clear; `password` is blocked on every read, `column=*` included.
+- Passwords: Argon2id with `config_password_hash_profile` (`owasp` by default: 19 MiB, 2 passes; `strong`: 64 MiB, 3 passes, 4 lanes, for more cost to an attacker holding a copy of `users`), never stored or logged in clear; `password` is blocked on every read, `column=*` included.
 - Login timing: an unknown user is checked against a dummy hash of the same cost, and `/auth/login-password` compares in constant time, so response time reveals no account. A wrong role or missing role is reported only after the right password.
 - A password change (any path: route, script, SQL) sets `users.password_changed_at`; a refresh token issued before it gets 401.
 - Optional per user: TOTP 2FA with AES-GCM-encrypted secrets and one-use codes ([auth-totp.md](auth-totp.md)); OIDC ID tokens checked for signature (asymmetric only), `aud`, `iss`, tenant, `exp` and `nonce` ([auth-oidc.md](auth-oidc.md)); API keys stored as sha256 only ([auth-api-key.md](auth-api-key.md)).

@@ -24,6 +24,7 @@ config_mongodb_url = None
 
 # auth
 config_root_user_password = None
+config_password_hash_profile = "owasp"    # noqa: S105 - a profile name, not a password. argon2id cost of every password hash: "owasp" (19 MiB, 2 passes) or "strong" (64 MiB, 3 passes, 4 lanes)
 config_is_root_user = True
 config_is_users_password_log = True
 config_is_users_delete_log = True

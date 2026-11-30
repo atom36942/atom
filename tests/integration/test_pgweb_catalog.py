@@ -5,8 +5,10 @@ import unittest
 import asyncpg
 
 from function.pgweb_catalog import func_pgweb_catalog
+from function.pgweb_catalog import func_pgweb_health
 from function.pgweb_catalog import func_pgweb_info
 from function.pgweb_catalog import func_pgweb_schema
+from function.pgweb_catalog import func_pgweb_server
 from tests.integration.support import create_database
 from tests.integration.support import drop_database
 from tests.integration.support import fetch
@@ -47,6 +49,19 @@ class PgwebCatalogTests(unittest.TestCase):
         self.assertGreater(info["internal_triggers"], 0)    # the foreign key's own triggers
         self.assertGreater(info["extension_routines"], 0)    # pg_trgm's functions, not counted in functions
         self.assertEqual((info["connection_url"], info["schema_scope"]), ("postgresql://u:***@h/db", "public"))
+
+    def test_server_shows_the_login_and_every_database(self):
+        server = self.run_on_pool(lambda pool: func_pgweb_server(pool=pool))
+        permissions = server["permissions"]
+        self.assertTrue(all(isinstance(permissions[key], bool) for key in ("is_superuser", "can_create_role", "can_create_db", "can_monitor", "can_read_all_data", "is_admin")))
+        self.assertIsNone(permissions["cloud_admin_role"])    # no managed-Postgres admin role on a local server: None, never an error
+        self.assertLessEqual(permissions["databases_open"], permissions["databases_total"])
+        self.assertEqual(len(server["databases"]), permissions["databases_total"])
+        self.assertIn(permissions["user_name"], [role["name"] for role in server["roles"]])
+        self.assertGreater(server["overview"]["max_connections"], 0)
+        health = self.run_on_pool(lambda pool: func_pgweb_health(pool=pool))    # health is this database only: the server's lists are here
+        self.assertNotIn("databases", health)
+        self.assertGreater(health["size_bytes"], 0)
 
     def test_catalog_columns_come_from_the_query(self):
         tables = self.run_on_pool(lambda pool: func_pgweb_catalog(pool=pool, kind="tables"))

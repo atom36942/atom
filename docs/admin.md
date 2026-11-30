@@ -11,7 +11,7 @@ Pages live in `static/` (Atom's) and `static_extend/` (the project's): a top-lev
 | Home (`/`) | Every page, from `GET /static-pages` (`{name, url, folder, path}` each); `config_is_home_atom_listed = False` lists only the project's | none |
 | Atom (`/page/atom`) | A one-screen page about Atom, its chapters and story; no server calls | none |
 | API (`/page/api`) | Every route from `/openapi.json`, a request runner (HTTP and WebSocket), cURL import and export, tree, raw and table views of a response | optional: any `/auth/login-*` run in the page logs it in |
-| PgWeb (`/page/pgweb`) | A Postgres browser for a developer machine: tables, views, rows (cursor paging, filters, edit, add, delete by primary key), SQL runner with history, streamed downloads (CSV, SQL COPY, SQL INSERTs, JSON Lines, optional gzip), database info and health | its own connection URL, [guards below](#pgweb) |
+| PgWeb (`/page/pgweb`) | A Postgres browser for a developer machine: tables, views, rows (cursor paging, filters, edit, add, delete by primary key), SQL runner with history, streamed downloads (CSV, SQL COPY, SQL INSERTs, JSON Lines, optional gzip), Database info and Database health (the database in the URL), Database server (the server it is on: key metrics, the login's permissions, settings, every database, queries, roles) | its own connection URL, [guards below](#pgweb) |
 | Monitor (`/page/monitor`) | The app and its database, one tab per topic, from `GET /admin/monitor` | role 1 |
 | Message (`/page/message`) | Direct messages between users ([messaging.md](messaging.md)) | token |
 

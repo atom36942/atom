@@ -464,7 +464,7 @@ class HttpRouteTests(AppTestCase):
         try:
             self.assertEqual(pgweb(400, action="query", sql="SELECT 1").json()["message"], "not_connected")
             connected = pgweb(action="connect", dsn=self.url).json()["message"]
-            self.assertNotIn(urlsplit(self.url).password or "\0", connected["connection_url"])    # the password never comes back
+            self.assertIsNone(urlsplit(connected["connection_url"]).password)    # the password never comes back (it may equal the user name, as in CI)
             self.assertEqual(pgweb(action="query", sql="SELECT 2 AS two", is_read_only=True).json()["message"]["rows"], [[2]])
             self.assertIn("invalid action", pgweb(400, action="nope").json()["message"])
             dump = pgweb(action="stream", sql="SELECT id, username FROM users WHERE id = 1", file_format="insert", table_name="users_copy")

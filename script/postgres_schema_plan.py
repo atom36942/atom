@@ -71,7 +71,7 @@ async def plan_apply(*, postgres_url, config, database, root_user_password, lock
     pool = await func_client_postgres(dsn=postgres_url, min_size=1, max_size=2)    # one connection holds the lock, one runs the steps
     try:
         async with func_postgres_advisory_lock(client_postgres=pool, lock_id=ADVISORY_LOCK_SCHEMA_INIT):
-            return await func_postgres_schema_init(app_state=app_state_build(settings=settings), client_postgres=pool, config_postgres_schema=config, database=database, root_user_password=root_user_password, client_password_hasher=func_client_password_hasher(), lock_timeout_sec=lock_timeout_sec)
+            return await func_postgres_schema_init(app_state=app_state_build(settings=settings), client_postgres=pool, config_postgres_schema=config, database=database, root_user_password=root_user_password, client_password_hasher=func_client_password_hasher(profile=(settings or {}).get("config_password_hash_profile") or "owasp"), lock_timeout_sec=lock_timeout_sec)
     finally: await pool.close()
 
 

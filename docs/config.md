@@ -70,6 +70,7 @@ By `config.py` section. Keys whose name says it all (credentials, URLs, regions,
 | Key | Default | Meaning |
 |---|---|---|
 | `config_root_user_password` | `None` | Password of `admin` (id 1, role 1), set at each start; required for login |
+| `config_password_hash_profile` | `"owasp"` | Argon2id cost of every password hash: `owasp` (19 MiB, 2 passes, 1 lane: OWASP's recommended minimum) or `strong` (64 MiB, 3 passes, 4 lanes: RFC 9106's low-memory profile). Each hash keeps its own cost, so changing it never breaks a login; a password gets the new cost when it is next set ([security.md](security.md)) |
 | `config_is_root_user` | `True` | Create or reset `admin` at start, guard id 1 from delete, sync its admin permissions (master) |
 | `config_is_users_password_log` | `True` | Trigger records every password change in `log_users_password` |
 | `config_is_users_delete_log` | `True` | Trigger records soft deletes, restores and hard deletes in `log_users_delete`; the users-delete worker reads it, so `False` means deleted users' data is never cleaned |
