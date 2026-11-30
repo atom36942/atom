@@ -117,8 +117,8 @@ def func_openapi_spec_generate(*, app_routes: list, app_state: State) -> dict:
         if not hasattr(route, "path") or not hasattr(route, "endpoint"): continue
         path = route.path
         spec["paths"].setdefault(path, {})
-        api_cfg = config_api.get(path, {})
         for method in list(getattr(route, "methods", [])) or (["WS"] if "WebSocket" in type(route).__name__ else []):
+            api_cfg = config_api.get(f"{'GET' if method == 'HEAD' else method} {path}") or {}    # each method's own entry, "METHOD /path" (HEAD gets GET's)
             auth = list(api_cfg.get("auth") or [])
             op = {"tags": [path.split("/")[1] or "system" if len(path.split("/")) > 1 else "system"], "parameters": [], "responses": {"200": {"description": "Successful Response"}},
                   "x-auth-required": bool(auth), "x-auth": auth, "x-webhook-verify": (api_cfg.get("webhook_verify") or {}).get("scheme"), "x-ip-allow": bool(api_cfg.get("ip_allow")),

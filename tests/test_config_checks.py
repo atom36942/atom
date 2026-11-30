@@ -40,7 +40,7 @@ class IndexSortOrderTests(unittest.TestCase):
 
 
 class ConfigExtendKeepsAtomTests(unittest.TestCase):
-    BASE = SimpleNamespace(config_api={"/health": {"id": 1}, "/info": {"id": 2}}, config_postgres_schema_master={"table": {"users": [], "log_api": []}, "sql": {}, "control": {"global": {"extension": ["postgis", "pg_trgm"], "is_truncate_disabled": True}}},
+    BASE = SimpleNamespace(config_api={"GET /health": {"id": 1}, "GET /info": {"id": 2}}, config_postgres_schema_master={"table": {"users": [], "log_api": []}, "sql": {}, "control": {"global": {"extension": ["postgis", "pg_trgm"], "is_truncate_disabled": True}}},
                            config_users_role_label={1: "Admin"})
 
     def check(self, **extend):
@@ -49,7 +49,7 @@ class ConfigExtendKeepsAtomTests(unittest.TestCase):
     def test_extending_any_way_passes(self):
         postgres = {**self.BASE.config_postgres_schema_master, "table": {**self.BASE.config_postgres_schema_master["table"]}}    # Atom's top level and tables, as config_extend.py writes it
         postgres["table"].update({"task": [], "users": [{"name": "id"}]})    # a new table, and Atom's users columns changed
-        self.check(config_api={**self.BASE.config_api, "/health": {"id": 1, "is_active": False}, "/task": {"id": 200}}, config_postgres_schema_master=postgres)
+        self.check(config_api={**self.BASE.config_api, "GET /health": {"id": 1, "is_active": False}, "GET /task": {"id": 200}}, config_postgres_schema_master=postgres)
         self.check(config_api=dict(self.BASE.config_api))    # a copy works as well as **base
         self.check(config_options={})    # other dicts are not checked
         self.check()
@@ -81,8 +81,8 @@ class ConfigExtendKeepsAtomTests(unittest.TestCase):
             self.check(config_users_role_label={2: "User"})
 
     def test_dropping_atom_routes_or_tables_stops_startup(self):
-        with self.assertRaisesRegex(Exception, r"config_api drops 2 of Atom's routes \(/health, /info\); fix: \{\*\*base_config_api, \.\.\.\}"):
-            self.check(config_api={"/task": {"id": 200}})
+        with self.assertRaisesRegex(Exception, r"config_api drops 2 of Atom's routes \(GET /health, GET /info\); fix: \{\*\*base_config_api, \.\.\.\}"):
+            self.check(config_api={"GET /task": {"id": 200}})
         with self.assertRaisesRegex(Exception, r"config_postgres_schema_master drops 1 of Atom's entries \(table.log_api\); fix: \{\*\*base_config_postgres_schema_master, \"table\": \{\*\*base_config_postgres_schema_master\[\"table\"\], \.\.\.\}\}"):
             self.check(config_postgres_schema_master={**self.BASE.config_postgres_schema_master, "table": {"users": [], "task": []}})
 
@@ -222,7 +222,7 @@ class ApiIdCheckTests(unittest.TestCase):
         def project(): pass
         project.__module__ = "router_extend.feature"
         app.get("/x")(project)
-        app.state.config_api = {"/x": {"id": api_id, "auth": []}}
+        app.state.config_api = {"GET /x": {"id": api_id, "auth": []}}
         app.state.config_uvicorn_workers = 1
         return app
 
@@ -236,7 +236,7 @@ class AdminPermissionCheckTests(unittest.TestCase):
     def app(self, cfg):
         app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
         app.get("/admin/x")(lambda: None)
-        app.state.config_api = {"/admin/x": {"id": 205, "auth": ["jwt"], **cfg}}
+        app.state.config_api = {"GET /admin/x": {"id": 205, "auth": ["jwt"], **cfg}}
         app.state.config_postgres_schema_master = users_schema("id", "role", "permissions")
         app.state.config_users_token_column = ["id", "role", "permissions"]
         app.state.config_uvicorn_workers = 1
@@ -254,7 +254,7 @@ class GroupGateCheckTests(unittest.TestCase):
     def app(self, path, cfg):
         app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
         app.get(path)(lambda: None)
-        app.state.config_api = {path: {"id": 205, **cfg}}
+        app.state.config_api = {f"GET {path}": {"id": 205, **cfg}}
         app.state.config_postgres_schema_master = users_schema("id", "role", "permissions")
         app.state.config_users_token_column = ["id", "role", "permissions"]
         app.state.config_uvicorn_workers = 1
@@ -269,7 +269,7 @@ class PermissionConfigCheckTests(unittest.TestCase):
     def app(self, cfg, labels=None, token_encode=("id", "role", "permissions")):
         app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
         app.get("/x")(lambda: None)
-        app.state.config_api = {"/x": {"id": 205, "auth": ["jwt"], **cfg}}
+        app.state.config_api = {"GET /x": {"id": 205, "auth": ["jwt"], **cfg}}
         app.state.config_postgres_schema_master = users_schema(*token_encode)
         app.state.config_users_token_column = list(token_encode)
         app.state.config_uvicorn_workers = 1
@@ -295,7 +295,7 @@ class WebsocketConfigCheckTests(unittest.TestCase):
         app.get("/x")(lambda: None)
         async def socket(websocket): pass
         app.websocket("/ws")(socket)
-        app.state.config_api = {"/x": http_cfg or {"id": 1, "auth": []}, "/ws": socket_cfg}
+        app.state.config_api = {"GET /x": http_cfg or {"id": 1, "auth": []}, "WS /ws": socket_cfg}
         app.state.config_uvicorn_workers = 1
         app.state.config_webhook_verify_scheme = config.config_webhook_verify_scheme
         return app
@@ -309,7 +309,7 @@ class WebsocketConfigCheckTests(unittest.TestCase):
 
     def test_is_log_api_must_be_a_boolean(self):
         func_config_api_check(app=self.app({"id": 2}, http_cfg={"id": 1, "auth": [], "is_log_api": False}))
-        with self.assertRaisesRegex(Exception, "invalid /x is_log_api: expected bool"):
+        with self.assertRaisesRegex(Exception, "invalid GET /x is_log_api: expected bool"):
             func_config_api_check(app=self.app({"id": 2}, http_cfg={"id": 1, "auth": [], "is_log_api": "no"}))
 
     def test_http_entry_needs_a_valid_auth_list(self):
@@ -338,7 +338,7 @@ class WorkerConfigCheckTests(unittest.TestCase):
     def app(self, workers, cfg):
         app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
         app.get("/x")(lambda: None)
-        app.state.config_api = {"/x": {"id": 1, "auth": ["jwt"] if any(key.startswith("user_check_") for key in cfg) else [], **cfg}}
+        app.state.config_api = {"GET /x": {"id": 1, "auth": ["jwt"] if any(key.startswith("user_check_") for key in cfg) else [], **cfg}}
         app.state.config_uvicorn_workers = workers
         app.state.config_redis_url_dict = {"api_response": "redis://localhost", "ratelimiter": "redis://localhost", "user_state": "redis://localhost"}
         return app

@@ -164,7 +164,7 @@ One small row per request to a `config_api` route, written through the buffer. R
 | Column | Holds |
 |---|---|
 | `created_at`, `created_by_id`, `request_id`, `error` | Time, user (or null), the `x-request-id` sent back, the real message of an error |
-| `api_id` | The route's `config_api` id (`/info` maps id → path) |
+| `api_id` | The route's `config_api` id (`/info` maps id → key, `"GET /info"`) |
 | `method`, `status_code`, `response_time_ms` | method 1 GET, 2 POST, 3 PUT, 4 PATCH, 5 DELETE |
 | `response_type` | 1 direct, 2 cache set, 3 cache hit, 4 background, 5 error |
 | `ip_address` | `inet`, empty without one |

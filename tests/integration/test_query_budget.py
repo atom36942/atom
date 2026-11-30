@@ -11,6 +11,7 @@ import unittest
 
 import function.client
 
+from tests.integration.support import api_set
 from tests.integration.support import app_login
 from tests.integration.support import app_start
 from tests.integration.support import app_stop
@@ -57,8 +58,7 @@ class QueryBudgetTests(unittest.TestCase):
             drop_database(cls.db_name)
             raise
         cls.client = cls.handle["client"]
-        config_api = cls.handle["app"].state.config_api
-        config_api["/public/object-read"] = {**config_api["/public/object-read"], "is_disable_cache": True}    # ?is_disable_cache only on a route that opts in
+        api_set(cls.handle["app"], {"GET /public/object-read": {**cls.handle["app"].state.config_api["GET /public/object-read"], "is_disable_cache": True}})    # ?is_disable_cache only on a route that opts in
         app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "budget", "password": "budget-pass"})
         tokens = cls.client.post("/auth/login-username-password", json={"username": "budget", "password": "budget-pass"}).json()["message"]
         cls.tokens = {True: tokens["access_token"], "refresh": tokens["refresh_token"]}

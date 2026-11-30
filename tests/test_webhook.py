@@ -121,6 +121,11 @@ class WebhookVerifyTests(unittest.TestCase):
         headers = {"X-Hub-Signature-256": "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17"}
         self.assertEqual(self.verify("github", "It's a Secret to Everybody", headers, body=b"Hello, World!"), {"id": None, "timestamp": None})
 
+    def test_meta_whatsapp_signature(self):
+        body, secret = b'{"object":"whatsapp_business_account","entry":[]}', "meta-app-secret"
+        self.assertEqual(self.verify("meta", secret, {"X-Hub-Signature-256": "sha256=" + self.hmac_of(secret.encode(), body, "hex")}, body=body), {"id": None, "timestamp": None})
+        with self.assertRaisesRegex(Exception, "does not match"): self.verify("meta", secret, {"X-Hub-Signature-256": "sha256=" + self.hmac_of(b"other", body, "hex")}, body=body)
+
     def test_stripe_shopify_razorpay(self):
         body, secret = b'{"id":"evt_1"}', "s3cret"
         stripe = {"Stripe-Signature": f"t=1700000000,v1={self.hmac_of(secret.encode(), b'1700000000.' + body, 'hex')},v0=ignored"}

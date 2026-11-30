@@ -177,7 +177,7 @@ async def func_api_my_api_key_create(*, request: Request):
     app_state = request.app.state
     ob = await app_state.func_request_param_read(request=request, mode="body", param_specs=[{"name": "name", "type": "str", "required": True}, {"name": "scopes", "type": "list:str"}, {"name": "expire_days", "type": "int", "minimum": 1, "maximum": 3650}], strict=True, strict_types=True, reject_unknown=True)
     unknown = [s for s in ob["scopes"] or [] if "api_key" not in ((app_state.config_api.get(s) or {}).get("auth") or [])]
-    if unknown: raise app_state.func_api_error(message=f"scopes must be config_api paths whose auth has api_key: {', '.join(unknown)}", status_code=400)
+    if unknown: raise app_state.func_api_error(message=f"scopes must be config_api keys (\"METHOD /path\") whose auth has api_key: {', '.join(unknown)}", status_code=400)
     res = await app_state.func_api_key_create(client_postgres=app_state.client_postgres_dict.get("master"), user_id=request.state.user["id"], name=ob["name"].strip()[:100], scopes=ob["scopes"], expire_days=ob["expire_days"], config_api_key_max=app_state.config_api_key_max)
     return {"status": 1, "message": res}
 

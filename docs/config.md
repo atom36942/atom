@@ -196,7 +196,7 @@ Credentials: `config_resend_url`, `config_resend_key`, `config_fast2sms_url`, `c
 - `config_mongodb_my_create_allowed` (`{"test": ["post"]}`): collections `/my/mongodb-object-create` may write, `{database: [collection]}`.
 
 ## config_api
-One entry per route path (a path with `{name}` covers every path it matches; an exact path is looked up first). A request to no route gets no entry, no checks and no log row. Startup refuses a route without an entry, an entry without a route, a repeated `id`, a project id under 200, an unknown key, an `/admin/*` route with neither `user_check_permission` nor `user_check_role`, and a role, permission or user check with an empty `auth` ([backend.md](backend.md)).
+One entry per route and method, keyed `"METHOD /path"`: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, or `WS` for a websocket (`"GET /info"`, `"WS /my/message-socket"`); a path that answers several methods has one entry each, and HEAD gets the GET entry. A path with `{name}` covers every path it matches; an exact path is looked up first. A request to no route gets no entry, no checks and no log row. Startup refuses a plain `"/path"` key (naming its new key; `venv/bin/python -m script.config_api_method` rewrites a project's), a route method without an entry, an entry without a route, a repeated `id`, a project id under 200, an unknown key, an `/admin/*` route with neither `user_check_permission` nor `user_check_role`, and a role, permission or user check with an empty `auth` ([backend.md](backend.md)).
 
 | Key | Value | Meaning |
 |---|---|---|
@@ -206,7 +206,7 @@ One entry per route path (a path with `{name}` covers every path it matches; an 
 | `user_check_role` | `{"mode", "roles": [..]}` | Only these roles (403) |
 | `user_check_permission` | `{"mode"}` | Only users whose `users.permissions` holds this `id` (403) ([auth-permission.md](auth-permission.md)) |
 | `user_check_deactivated`, `user_check_deleted` | `{"mode"}` | Refuse a deactivated or deleted user (403); every route with a credential gets them from the global settings unless it sets its own (`None` included) |
-| `rate_limit` | `{"mode": "redis"\|"inmemory", "limit", "window_sec"}` | 429 past `limit` per window, per user or IP |
+| `rate_limit` | `{"mode": "redis"\|"inmemory", "limit", "window_sec"}` | 429 past `limit` per window, per entry and user or IP |
 | `cache` | `{"mode": "redis"\|"inmemory", "ttl_sec", "is_per_user"}` | Cache 200 responses |
 | `is_connection_param` | bool | `?connection=<name>` picks the database (unknown 404); without it `?connection=` is 400. The route reads `request.state.connection` ([database.md](database.md)) |
 | `is_background` | bool | Lets a caller send `?is_background=true` (202 at once, run in a task); else the flag is 400 |
@@ -347,7 +347,7 @@ config_options = {**base_config_options, "city": "files_extend/city.txt"}
 ```
 
 ## Labels (int_mapping)
-Labels of integer codes live on the column (`int_mapping`). Atom labels the codes it writes: `users.role` (`config_users_role_label`), `users.permissions` (each `user_check_permission` route's id → its path, never written by hand), `blob.type`, `script_run.status`, `queue_job.status`, `log_api.method`, `log_api.response_type`, `log_users_delete.type`, `log_users_delete.worker_status`. A project labels its roles in `config_users_role_label` and its columns with `int_mapping`. Labels are display only: they grant nothing and limit nothing (`allowed_values` does).
+Labels of integer codes live on the column (`int_mapping`). Atom labels the codes it writes: `users.role` (`config_users_role_label`), `users.permissions` (each `user_check_permission` route's id → its key, `"DELETE /admin/object-delete"`, never written by hand), `blob.type`, `script_run.status`, `queue_job.status`, `log_api.method`, `log_api.response_type`, `log_users_delete.type`, `log_users_delete.worker_status`. A project labels its roles in `config_users_role_label` and its columns with `int_mapping`. Labels are display only: they grant nothing and limit nothing (`allowed_values` does).
 
 ## /info
 | Key under `message` | Meaning |

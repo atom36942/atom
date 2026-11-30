@@ -37,7 +37,7 @@ class OidcTests(AppTestCase):
         fetch(cls.url, "INSERT INTO users (id, role, google_login_id) OVERRIDING SYSTEM VALUE VALUES (500, 5, 'g-old')")
         cls.app_boot(env={"config_oidc_provider": json.dumps(PROVIDERS), "config_signup_allowed_roles": "[5]", "config_totp_encryption_key": "totp-test-encryption-key-of-32-chars-or-more"})
         cls.app.state.client_http = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=JWKS)))
-        for path in ("/auth/login-oidc", "/auth/login-email-password"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
+        for path in ("POST /auth/login-oidc", "POST /auth/login-email-password"): cls.app.state.config_api[path]["rate_limit"] = {"mode": "inmemory", "limit": 1000, "window_sec": 60}
 
     def login(self, provider, token, status=200, role=5):
         response = self.client.post("/auth/login-oidc", json={"provider": provider, "id_token": token, "role": role})

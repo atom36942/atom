@@ -34,7 +34,7 @@ async def func_user_create(*, client_postgres: asyncpg.Pool | None, client_passw
 
 def func_user_root_permissions(*, config_api: dict) -> list:
     """The permission ids the root user (id 1) holds: every /admin/* route's id (each has user_check_permission), sorted."""
-    return sorted(cfg["id"] for path, cfg in (config_api or {}).items() if path.startswith("/admin/") and isinstance(cfg, dict) and cfg.get("user_check_permission") and isinstance(cfg.get("id"), int))
+    return sorted(cfg["id"] for key, cfg in (config_api or {}).items() if key.partition(" ")[2].startswith("/admin/") and isinstance(cfg, dict) and cfg.get("user_check_permission") and isinstance(cfg.get("id"), int))
 
 async def func_user_root_permissions_sync(*, client_postgres: asyncpg.Pool, config_api: dict) -> bool:
     """At every start: set the root user's permissions to exactly func_user_root_permissions, so a new /admin route reaches root without a manual grant; True when the row changed (root's next login carries the new ids)."""
@@ -128,10 +128,10 @@ async def func_user_password_set(*, client_postgres: asyncpg.Pool | None, client
     return "password set"
 
 async def func_user_api_usage_read(*, client_postgres: Any, user_id: int, days: int, config_api: dict) -> list:
-    """The user's calls per route over the last days, from log_api (client_postgres: its database), most used first (at most 1000 routes): [{"api_id", "api" (the route's path), "count"}]."""
+    """The user's calls per route over the last days, from log_api (client_postgres: its database), most used first (at most 1000 routes): [{"api_id", "api" (the route's config_api key, "GET /my/profile"), "count"}]."""
     func_client_check(client=client_postgres, name="log_api postgres")
     records = await client_postgres.fetch("SELECT api_id, count(*) FROM log_api WHERE created_at >= NOW() - ($1 * INTERVAL '1 day') AND created_by_id=$2 GROUP BY api_id ORDER BY count DESC LIMIT 1000;", days, user_id)
-    names = func_postgres_api_name_dict(config_api=config_api)    # api_id -> the route's path
+    names = func_postgres_api_name_dict(config_api=config_api)    # api_id -> the route's config_api key
     return [{"api_id": r["api_id"], "api": names.get(r["api_id"]), "count": r["count"]} for r in records]
 
 def func_user_last_active_is_due(*, last_active_at: datetime | None, interval_sec: int = 300) -> bool:

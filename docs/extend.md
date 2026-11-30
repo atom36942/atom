@@ -25,8 +25,8 @@ from config import config_postgres_schema_master as base_config_postgres_schema_
 # atom
 config_users_role_label = {**base_config_users_role_label, 2: "User", 3: "Manager"}
 config_api = {**base_config_api,
-"/task/task-read": {"id": 200, "auth": ["jwt"], "user_check_role": {"mode": "token", "roles": [2, 3]}},
-"/my/object-read": {"id": 26, "auth": ["jwt"], "is_connection_param": True, "is_active": False},    # an Atom route's whole policy, turned off
+"GET /task/task-read": {"id": 200, "auth": ["jwt"], "user_check_role": {"mode": "token", "roles": [2, 3]}},
+"GET /my/object-read": {"id": 26, "auth": ["jwt"], "is_connection_param": True, "is_active": False},    # an Atom route's whole policy, turned off
 }
 config_postgres_schema_master = {**base_config_postgres_schema_master,
 "table": {**base_config_postgres_schema_master["table"],

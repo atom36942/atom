@@ -59,7 +59,7 @@ class HttpRouteTests(AppTestCase):
         cls.db_name, cls.url = cls.database_create()
         # "/" serves config_root_html_path, which is relative to the working directory; the test app runs from a temp dir
         cls.app_boot(env={"config_root_html_path": str(REPO_ROOT / "static" / "home.html")})
-        cls.app.state.config_api["/admin/postgres-query-runner-write"]["is_active"] = True    # shipped off; a project turns it on in config_extend.py
+        cls.app.state.config_api["POST /admin/postgres-query-runner-write"]["is_active"] = True    # shipped off; a project turns it on in config_extend.py
         cls.admin = app_login(cls.client, path="/auth/login-username-password", body={"username": "admin", "password": "root-test-password"})
         cls.alice = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "alice", "password": "alice-pass"})
         cls.bob = app_login(cls.client, path="/auth/signup-username-password", body={"role": 5, "username": "bob", "password": "bob-pass"})
@@ -114,7 +114,7 @@ class HttpRouteTests(AppTestCase):
 
 
     def test_admin_routes_root_holds_every_id_others_need_a_grant(self):
-        admin_ids = sorted(cfg["id"] for path, cfg in self.app.state.config_api.items() if path.startswith("/admin/"))
+        admin_ids = sorted(cfg["id"] for key, cfg in self.app.state.config_api.items() if key.partition(" ")[2].startswith("/admin/"))
         self.assertEqual(fetch(self.url, "SELECT permissions FROM users WHERE id = 1"), [{"permissions": admin_ids}])    # set at startup
         # a role is nothing: another role 1 user without grants is refused
         self.message(self.client.post("/admin/user-create", json={"role": 1, "username": "admin2", "password": "admin2-pass"}, headers=self.auth(self.admin)))
@@ -440,7 +440,7 @@ class HttpRouteTests(AppTestCase):
                 self.assertEqual((response.status_code, response.json()["message"]), (500, expected))
 
     def test_message_socket_saves_a_message_and_pushes_it_to_both_users(self):
-        self.app.state.config_api["/my/message-socket"]["is_active"] = True    # shipped off; a project turns it on in config_extend.py
+        self.app.state.config_api["WS /my/message-socket"]["is_active"] = True    # shipped off; a project turns it on in config_extend.py
         try:
             with self.client.websocket_connect("/my/message-socket") as alice, self.client.websocket_connect("/my/message-socket") as bob:
                 for socket, token, user_id in ((alice, self.alice, self.alice_id), (bob, self.bob, self.bob_id)):
@@ -453,7 +453,7 @@ class HttpRouteTests(AppTestCase):
             self.assertEqual((sent["type"], sent["message"]["description"]), ("message", "hello bob"))
             self.assertEqual(received, sent)
             self.assertEqual(fetch(self.url, "SELECT created_by_id, received_by_id FROM message WHERE id = $1", sent["message"]["id"]), [{"created_by_id": self.alice_id, "received_by_id": self.bob_id}])
-        finally: self.app.state.config_api["/my/message-socket"]["is_active"] = False
+        finally: self.app.state.config_api["WS /my/message-socket"]["is_active"] = False
 
     def test_pgweb_connects_runs_streams_a_dump_and_disconnects_through_its_route(self):
         self.app.state.config_is_pgweb_enabled = True    # off by default; the test client's Host (testserver) counts as this machine
@@ -571,7 +571,7 @@ class HttpRouteTests(AppTestCase):
         users = self.message(self.client.get("/admin/monitor", headers=self.auth(self.admin)))    # view=users by default
         self.assertGreaterEqual(users["totals"]["users"], 1)
         self.assertIn(1, {row["role"] for row in users["roles"]})
-        self.assertIn("/admin/monitor", {row["path"] for row in users["permissions"]})    # every route with user_check_permission, with the users holding it
+        self.assertIn("GET /admin/monitor", {row["api"] for row in users["permissions"]})    # every route with user_check_permission, with the users holding it
         log_api = view("log_api")
         self.assertTrue(log_api["is_enabled"])
         self.assertEqual(len(log_api["timeline"]), 7)    # its own window: one bucket per day for the last 7 days, quiet days as zero
@@ -609,7 +609,7 @@ class HttpRouteTests(AppTestCase):
     def test_log_database_outage_is_counted_buffered_and_recovered(self):
         before = self.runtime_status()["error_count"]
         requests_sent = self.client.app.state.cache_postgres_table_rule["master"]["log_api"]["buffer_limit"] + 5    # enough to fill the buffer, so a request writes too
-        info_logged = lambda: fetch(self.url, "SELECT count(*) AS n FROM log_api WHERE api_id = $1", self.client.app.state.config_api["/info"]["id"])[0]["n"]
+        info_logged = lambda: fetch(self.url, "SELECT count(*) AS n FROM log_api WHERE api_id = $1", self.client.app.state.config_api["GET /info"]["id"])[0]["n"]
         state = self.client.app.state
         self.client.portal.call(functools.partial(state.func_postgres_buffer_flush_all, app_state=state))    # earlier requests' rows written now (after any flush in flight: it holds the flush lock), so the baseline is complete
         logged_before = info_logged()

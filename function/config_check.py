@@ -7,6 +7,8 @@ from fastapi import FastAPI
 from starlette.routing import WebSocketRoute
 from starlette.datastructures import State
 from .ai import AI_CLIENT
+from .api import API_METHODS
+from .api import func_api_route_split
 from .app import func_app_route_list
 from .app import func_app_state_values
 from .client import PASSWORD_HASH_PROFILE
@@ -175,7 +177,7 @@ def func_config_api_route_check(*, path: str, cfg: Any, is_websocket: bool, toke
     auth = cfg["auth"]
     if not isinstance(auth, (list, tuple)) or len(set(auth)) != len(auth) or any(a not in ("jwt", "api_key") for a in auth): raise Exception(f'{path} invalid auth: {auth!r}, expected a list of "jwt" and/or "api_key" ([] for public)')
     if not auth and any(cfg.get(key) for key in ("user_check_role", "user_check_permission", "user_check_deactivated", "user_check_deleted")): raise Exception(f"{path}: a role, permission, deactivated or deleted check needs a credential (a non-empty auth)")
-    if path.startswith("/admin/") and not (cfg.get("user_check_permission") or cfg.get("user_check_role")): raise Exception(f"{path}: admin routes need user_check_permission or user_check_role (Atom's use the permission; an admin route never opens to every logged-in user)")
+    if func_api_route_split(key=path)[1].startswith("/admin/") and not (cfg.get("user_check_permission") or cfg.get("user_check_role")): raise Exception(f"{path}: admin routes need user_check_permission or user_check_role (Atom's use the permission; an admin route never opens to every logged-in user)")
     for key in ("user_check_role", "user_check_deactivated", "user_check_deleted"):    # {"mode": m} (and "roles" for the role check): the only format
         if not (value := cfg.get(key)): continue
         expected = {"mode", "roles"} if key == "user_check_role" else {"mode"}
@@ -223,21 +225,18 @@ def func_config_api_route_check(*, path: str, cfg: Any, is_websocket: bool, toke
     return needs
 
 def func_config_api_check(*, app: FastAPI) -> None:
-    """Validate config_api against the app's routes: one method per path, every route listed once with a unique id (a project's from 200), each entry valid (func_config_api_route_check), and the Redis clients and worker count its modes need."""
+    """Validate config_api against the app's routes: keys "METHOD /path" (a plain "/path" names the key to use), every route and method listed once with a unique id (a project's from 200), each entry valid (func_config_api_route_check), and the Redis clients and worker count its modes need."""
     config_api = getattr(app.state, "config_api", {})
     schemes = getattr(app.state, "config_webhook_verify_scheme", None) or {}
     if not isinstance(schemes, dict): raise Exception("config_webhook_verify_scheme must be a dict of scheme name to scheme")
     for name, scheme in schemes.items(): func_webhook_verify_scheme_check(name=name, scheme=scheme)
     if not isinstance(config_api, dict): raise Exception("config_api must be dict")
     routes = [route for route in func_app_route_list(app=app) if hasattr(route, "path")]
-    route_paths = {route.path for route in routes}
-    # one path, one method: a path names one API (its config_api entry, its log_api api_id), so each action gets its own path (/user/read, /user/delete), never GET and DELETE on one
+    # one config_api entry per route and method, keyed "METHOD /path": a websocket's method is WS, a mount's (static files) GET; HEAD never has its own (it gets GET's)
     methods_by_path = {}
-    for route in routes:
-        for method in (getattr(route, "methods", None) or set()) - {"HEAD"}: methods_by_path.setdefault(route.path, set()).add(method)
-    for path, methods in sorted(methods_by_path.items()):
-        if len(methods) > 1: raise Exception(f"{path} has more than one method ({', '.join(sorted(methods))}): one path, one method, so name each action its own path (e.g. /user/read, /user/delete)")
-    websocket_paths = {route.path for route in routes if isinstance(route, WebSocketRoute)}
+    for route in routes: methods_by_path.setdefault(route.path, set()).update({"WS"} if isinstance(route, WebSocketRoute) else set(route.methods) - {"HEAD"} if getattr(route, "methods", None) else {"GET"})
+    route_keys = {f"{method} {path}" for path, methods in methods_by_path.items() for method in methods}
+    if plain := [key for key in config_api if isinstance(key, str) and key.startswith("/")]: raise Exception(", ".join(f'"{key}" must be ' + " and ".join(f'"{method} {key}"' for method in sorted(methods_by_path.get(key) or {"METHOD"})) for key in plain) + ' since Atom 35.0.0 (config_api keys are "METHOD /path"); run venv/bin/python -m script.config_api_method')
     project_paths = {route.path for route in routes if getattr(getattr(route, "endpoint", None), "__module__", "").startswith("router_extend")}    # ids under 200 belong to Atom, so a new Atom route never takes a project's id
     token_columns = func_postgres_users_access(config_users_token_column=getattr(app.state, "config_users_token_column", None))["token"]
     for key in ("config_api_global_user_check_deleted", "config_api_global_user_check_deactivated"):
@@ -245,26 +244,27 @@ def func_config_api_check(*, app: FastAPI) -> None:
         if value is not None and value not in USER_CHECK_MODES: raise Exception(f"invalid {key}: {value!r}, allowed: {', '.join(USER_CHECK_MODES)} or None")
         if value == "token" and (column := key.removeprefix("config_api_global_user_check_") + "_at") not in token_columns: raise Exception(f"{key} is token: add \"{column}\" to config_users_token_column")
     api_ids, redis_needed, inmemory_list = set(), set(), []
-    for path, cfg in config_api.items():
-        if not isinstance(path, str) or not path.startswith("/"): raise Exception(f"invalid config_api path: {path}")
-        if path not in route_paths: raise Exception(f"unused configuration in config_api: {path} (route not found)")
-        if not isinstance(cfg, dict): raise Exception(f"{path} config must be dict")
-        if "id" not in cfg: raise Exception(f"{path} missing required key: id")
-        api_id = func_config_int_check(value=cfg["id"], key=f"{path} id")
+    for key, cfg in config_api.items():
+        method, path = func_api_route_split(key=key) if isinstance(key, str) else (None, key)
+        if method is None: raise Exception(f'invalid config_api key: {key!r}, expected "METHOD /path" with METHOD one of {", ".join(API_METHODS)}')
+        if key not in route_keys: raise Exception(f"unused configuration in config_api: {key} (route not found{f'; {path} answers ' + ', '.join(sorted(methods_by_path[path])) if path in methods_by_path else ''})")
+        if not isinstance(cfg, dict): raise Exception(f"{key} config must be dict")
+        if "id" not in cfg: raise Exception(f"{key} missing required key: id")
+        api_id = func_config_int_check(value=cfg["id"], key=f"{key} id")
         if api_id in api_ids: raise Exception(f"duplicate api id: {api_id}")
-        if path in project_paths and api_id < 200: raise Exception(f"{path} id {api_id}: project routes use ids from 200 (below 200 is Atom's)")
+        if path in project_paths and api_id < 200: raise Exception(f"{key} id {api_id}: project routes use ids from 200 (below 200 is Atom's)")
         api_ids.add(api_id)
-        needs = func_config_api_route_check(path=path, cfg=cfg, is_websocket=path in websocket_paths, token_columns=token_columns, webhook_schemes=schemes)
+        needs = func_config_api_route_check(path=key, cfg=cfg, is_websocket=method == "WS", token_columns=token_columns, webhook_schemes=schemes)
         redis_needed |= needs["redis"]
         inmemory_list += needs["inmemory"]
-    if missing := sorted(route_paths - set(config_api)): raise Exception(f"CRITICAL: Route '{missing[0]}' is missing from config_api. All routes must be explicitly configured.")
+    if missing := sorted(route_keys - set(config_api)): raise Exception(f"CRITICAL: Route '{missing[0]}' is missing from config_api. All routes must be explicitly configured, one entry per method.")
     redis_url_dict = getattr(app.state, "config_redis_url_dict", None) or {}
     for name in sorted(redis_needed):    # api_response (cache), ratelimiter, user_state
         url = redis_url_dict.get(name)
         if not url: raise Exception(f"config_api uses redis {name} but config_redis_url_{name} is missing")
         if not isinstance(url, str) or not url.strip().lower().startswith(("redis://", "rediss://", "unix://")): raise Exception(f"config_redis_url_{name} must be a valid Redis URL")
     workers = int(getattr(app.state, "config_uvicorn_workers", 1) or 1)
-    if workers > 1 and "/my/message-socket" in config_api and config_api["/my/message-socket"].get("is_active", True): raise Exception(f"config_uvicorn_workers={workers}: /my/message-socket delivers only to sockets in the same worker; keep it inactive or run 1 worker")
+    if workers > 1 and (socket := config_api.get("WS /my/message-socket")) is not None and socket.get("is_active", True): raise Exception(f"config_uvicorn_workers={workers}: /my/message-socket delivers only to sockets in the same worker; keep it inactive or run 1 worker")
     if workers > 1 and inmemory_list: raise Exception(f"config_uvicorn_workers={workers} needs state shared across workers; inmemory is per worker. Switch these to redis (user checks may also use realtime or token): {', '.join(inmemory_list)}")
 
 async def func_config_postgres_connections_check(*, app_state: State, client_postgres_dict: dict) -> None:

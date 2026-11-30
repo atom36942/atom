@@ -37,10 +37,10 @@ async def func_lifespan(app: FastAPI):
         cache_token = OrderedDict()
         cache_static_version = {}
         app.state.config_api = app.state.func_middleware_api_user_check_fill(config_api=app.state.config_api, config_api_global_user_check_deleted=app.state.config_api_global_user_check_deleted, config_api_global_user_check_deactivated=app.state.config_api_global_user_check_deactivated)    # every token route checks deleted and deactivated users unless it sets its own
-        cache_config_api_template = app.state.func_middleware_api_template_read(config_api=app.state.config_api)    # routes with path parameters, matched when the exact path is not in config_api
         cache_atom_version = app.state.func_app_atom_version_read()
         print(f"Atom {cache_atom_version or 'version unknown'}", flush=True)
         app.state.func_config_check(app=app)
+        cache_config_api_path, cache_config_api_template = app.state.func_middleware_api_lookup_read(config_api=app.state.config_api)    # path -> method -> (key, entry); routes with path parameters, matched when the exact path has no entry for the method
         # with several workers, main resets tmp once before they start; a worker resetting it would delete files others are using
         app.state.func_app_structure_init(is_tmp_reset=app.state.config_is_tmp_reset and app.state.config_uvicorn_workers == 1)
         # clients: Atom's (func_client_registry) and the project's (func_extend_client in function_extend/), opened at once; one failing closes the others and stops startup
@@ -116,7 +116,7 @@ def middleware(asgi_app):
         app_state = scope["app"].state
         receive = app_state.func_middleware_body_limit(scope=scope, receive=receive, config_request_body_max_kb=app_state.config_request_body_max_kb, config_request_form_max_kb=app_state.config_request_form_max_kb)
         path = app_state.func_middleware_route_path(scope=scope)    # without root_path: the lookup must match the route that runs, or a missed entry would skip auth
-        api_cfg = app_state.func_middleware_api_config(config_api=app_state.config_api, path=path, cache_config_api_template=app_state.cache_config_api_template)
+        api_route, api_cfg = app_state.func_middleware_api_config(path=path, method=scope["method"], cache_config_api_path=app_state.cache_config_api_path, cache_config_api_template=app_state.cache_config_api_template)    # api_route: the config_api key, "GET /info"
         # api log: config_api routes only, by id (is_log_api: False skips one, e.g. /pgweb); config_is_log_api_detail adds the query string, headers and text bodies
         is_log_api = bool(api_cfg) and api_cfg.get("is_log_api", True)
         receive, detail = app_state.func_middleware_log_detail_start(scope=scope, receive=receive, config_log_api_detail_max_kb=app_state.config_log_api_detail_max_kb, config_is_log_api_detail_mask=app_state.config_is_log_api_detail_mask) if is_log_api and app_state.config_is_log_api_detail else (receive, None)
@@ -156,13 +156,13 @@ def middleware(asgi_app):
             user = app_state.func_token_decode(headers=request.headers, config_token_secret_key=app_state.config_token_secret_key, cache_token=app_state.cache_token, config_token_cache_max=app_state.config_token_cache_max)
             if not user: user = await app_state.func_api_key_decode(headers=request.headers, client_postgres=postgres_master, cache_token=app_state.cache_token, config_token_cache_max=app_state.config_token_cache_max, config_api_key_cache_sec=app_state.config_api_key_cache_sec, token_column=app_state.cache_users_access["token"])
             # checks
-            request.state.user = user = app_state.func_middleware_auth_check(user_dict=user, url_path=path, auth=auth)
+            request.state.user = user = app_state.func_middleware_auth_check(user_dict=user, api_route=api_route, auth=auth)
             user_row_read = app_state.func_middleware_user_row_reader(client_postgres=postgres_master, user_dict=user)    # one users query per request, whichever checks need it
             await app_state.func_middleware_role_check(user_dict=user, user_check_role=user_check_role, client_postgres=postgres_master, client_redis=redis_user_state, cache_users_role=app_state.cache_users_role, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
             await app_state.func_middleware_permission_check(user_dict=user, user_check_permission=user_check_permission, api_id=api_cfg.get("id"), user_row_read=user_row_read)
             await app_state.func_middleware_user_status_check(user_dict=user, user_check=user_check_deleted, column="deleted_at", client_postgres=postgres_master, client_redis=redis_user_state, cache_users=app_state.cache_users_deleted, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
             await app_state.func_middleware_user_status_check(user_dict=user, user_check=user_check_deactivated, column="deactivated_at", client_postgres=postgres_master, client_redis=redis_user_state, cache_users=app_state.cache_users_deactivated, config_redis_cache_ttl_sec=app_state.config_redis_cache_ttl_sec, user_row_read=user_row_read)
-            await app_state.func_middleware_ratelimiter_check(client_redis=app_state.client_redis_dict.get("ratelimiter"), rate_limit=rate_limit, url_path=path, identifier=user.get("id") if user else app_state.func_middleware_client_ip(request=request), cache_ratelimiter=app_state.cache_ratelimiter)
+            await app_state.func_middleware_ratelimiter_check(client_redis=app_state.client_redis_dict.get("ratelimiter"), rate_limit=rate_limit, api_id=api_cfg.get("id"), identifier=user.get("id") if user else app_state.func_middleware_client_ip(request=request), cache_ratelimiter=app_state.cache_ratelimiter)
             # postgres select
             query_params = dict(request.query_params)
             request.state.client_postgres, request.state.cache_postgres_schema = app_state.func_middleware_postgres_select(client_postgres_dict=app_state.client_postgres_dict, cache_postgres_schema_dict=app_state.cache_postgres_schema_dict, is_connection_param=is_connection_param, connection=query_params.get("connection"))
@@ -170,7 +170,7 @@ def middleware(asgi_app):
             # cache
             user_id = user.get("id") if user else 0
             is_disable_cache, is_background = (app_state.func_middleware_query_flag(api_cfg=api_cfg, query_params=query_params, name=name) for name in ("is_disable_cache", "is_background"))    # only on routes that opt in
-            response = await app_state.func_middleware_api_cache(mode="get", path=path, query_params=query_params, cache=cache, is_disable_cache=is_disable_cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, is_gzip_accepted="gzip" in request.headers.get("accept-encoding", ""))
+            response = await app_state.func_middleware_api_cache(mode="get", api_id=api_cfg.get("id"), path=path, query_params=query_params, cache=cache, is_disable_cache=is_disable_cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, is_gzip_accepted="gzip" in request.headers.get("accept-encoding", ""))
             # execution
             if response:
                 response_type = "cache_hit"
@@ -184,7 +184,7 @@ def middleware(asgi_app):
                 capture = [] if cache and not is_disable_cache else None
                 await asgi_app(scope, receive, send_wrapped)
                 if capture is not None and sent["status"] == 200:
-                    await app_state.func_middleware_api_cache(mode="set", path=path, query_params=query_params, response=Response(content=b"".join(capture), status_code=200, media_type=sent.get("media_type")), cache=cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, cache_api_response_bytes=app_state.cache_api_response_bytes, config_api_cache_inmemory_max_kb=app_state.config_api_cache_inmemory_max_kb)
+                    await app_state.func_middleware_api_cache(mode="set", api_id=api_cfg.get("id"), path=path, query_params=query_params, response=Response(content=b"".join(capture), status_code=200, media_type=sent.get("media_type")), cache=cache, client_redis=app_state.client_redis_dict.get("api_response"), user_id=user_id, cache_api_response=app_state.cache_api_response, cache_api_response_bytes=app_state.cache_api_response_bytes, config_api_cache_inmemory_max_kb=app_state.config_api_cache_inmemory_max_kb)
                     response_type = "cache_set"
         # error
         except Exception as e:

@@ -50,6 +50,7 @@ NAME_USE = re.compile(r"\bstate\.(func_\w+)")
 ROUTE_PAGE_FOLDER = "static_extend"
 ROUTE_SKIP = {"", "static"}    # "/" and the /static file mount: not API routes
 ROUTE_START = re.compile(r"""(["'`])/(?=[A-Za-z$])""")
+ROUTE_METHOD = re.compile(r"""\s*,\s*\{[^{}]*?\bmethod\s*:\s*["'`]([A-Z]+)["'`]""")    # a fetch's literal options right after its path: { method: "POST", ... }
 PAGE_TMP = "tmp"    # each run writes its page scripts to its own tmp/check-* folder, so two checks never share files
 SCRIPT_TAG = re.compile(r"<script(?P<attrs>[^>]*)>(?P<code>.*?)</script>", re.DOTALL | re.IGNORECASE)
 SCRIPT_TYPES = ("", "text/javascript", "module")    # other types (application/json, importmap, templates) are not JavaScript
@@ -134,7 +135,7 @@ def names_check(*, root="."):
 
 
 def route_paths(*, text):
-    """[(line, path)] for every quoted string in text that starts with /<letter>: the path up to its quote, whitespace, ? or #, with each ${...} of a template as {}."""
+    """[(line, path, method)] for every quoted string in text that starts with /<letter>: the path up to its quote, whitespace, ? or #, with each ${...} of a template as {}; method is the one an object literal right after the string names ("/x", { method: "POST" }), else None."""
     paths = []
     for match in ROUTE_START.finditer(text):
         quote, index, path = match.group(1), match.end() - 1, ""
@@ -144,12 +145,15 @@ def route_paths(*, text):
                 while index < len(text) and depth:
                     depth += {"{": 1, "}": -1}.get(text[index], 0)
                     index += 1
-                path += "{}"
+                if path is not None: path += "{}"
                 continue
-            if text[index] in "\"'`?#" or text[index].isspace(): break
-            path += text[index]
+            if text[index] == quote or (text[index] == "\n" and quote != "`"): break
+            if path is not None and (text[index] in "\"'`?#" or text[index].isspace()): path, found = None, path    # the path ends; the string runs on to its quote
+            elif path is not None: path += text[index]
             index += 1
-        paths.append((text.count("\n", 0, match.start()) + 1, path))
+        path = found if path is None else path
+        method = method_match.group(1) if (method_match := ROUTE_METHOD.match(text, index + 1)) else None
+        paths.append((text.count("\n", 0, match.start()) + 1, path, method))
     return paths
 
 
@@ -168,14 +172,21 @@ def routes_config_api(*, root="."):
 
 
 def routes_check(*, root=".", config_api=None):
-    """(status, output) of the routes the project's pages call: True ok, False with each unknown path and where it is, None outside a project."""
+    """(status, output) of the routes the project's pages call: True ok, False with each unknown path, or a method its route doesn't answer, and where it is; None outside a project."""
     if not Path(root, "config_extend.py").is_file(): return None, "not a project (no config_extend.py)"
-    routes = config_api if config_api is not None else routes_config_api(root=root)
-    patterns = [re.compile("^" + re.sub(r"\\\{[^/]*?\\\}", "[^/]+", re.escape(route)) + "$") for route in routes]
-    starts = {route.strip("/").split("/")[0] for route in routes} - ROUTE_SKIP
-    def is_route(path): return any(pattern.match(path) for pattern in patterns) or (path.endswith("{}") and not path.endswith("/{}") and is_route(path[:-2]))    # a trailing ${...} glued to the route adds its query
-    paths = sorted(path for path in Path(root, ROUTE_PAGE_FOLDER).rglob("*") if path.suffix in (".html", ".js") and path.is_file())
-    unknown = [f"{page.relative_to(root)}:{line}: {path} is not a route in config_api (renamed or removed? see CHANGELOG.md)" for page in paths for line, path in route_paths(text=page.read_text(encoding="utf-8", errors="replace")) if path.strip("/").split("/")[0] in starts and not is_route(path)]
+    methods = {}    # path -> the methods its config_api keys ("METHOD /path") name
+    for key in (config_api if config_api is not None else routes_config_api(root=root)):
+        method, _, path = key.partition(" ") if " " in key else ("", "", key)
+        methods.setdefault(path, set()).add(method)
+    patterns = [(re.compile("^" + re.sub(r"\\\{[^/]*?\\\}", "[^/]+", re.escape(route)) + "$"), route) for route in methods]
+    starts = {route.strip("/").split("/")[0] for route in methods} - ROUTE_SKIP
+    def route_methods(path): return {method for pattern, route in patterns if pattern.match(path) for method in methods[route]} or (route_methods(path[:-2]) if path.endswith("{}") and not path.endswith("/{}") else set())    # a trailing ${...} glued to the route adds its query
+    unknown = []
+    for page in sorted(path for path in Path(root, ROUTE_PAGE_FOLDER).rglob("*") if path.suffix in (".html", ".js") and path.is_file()):
+        for line, path, method in route_paths(text=page.read_text(encoding="utf-8", errors="replace")):
+            if path.strip("/").split("/")[0] not in starts: continue
+            if not (found := route_methods(path)): unknown.append(f"{page.relative_to(root)}:{line}: {path} is not a route in config_api (renamed or removed? see CHANGELOG.md)")
+            elif method and method not in found and "" not in found: unknown.append(f"{page.relative_to(root)}:{line}: {method} {path} is not a route in config_api: it answers {', '.join(sorted(found))}")    # "": a plain "/path" key (startup refuses it)
     return not unknown, "\n".join(unknown)
 
 

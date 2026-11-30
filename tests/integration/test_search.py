@@ -29,7 +29,7 @@ class SearchTests(AppTestCase):
     def setUpClass(cls):
         cls.db_name, cls.url = cls.database_create()
         cls.app_boot(config_extend=SEARCH_ON_TEST)
-        for path in ("/admin/object-read", "/admin/object-read-export"): cls.app.state.config_api[path]["rate_limit"] = None
+        for path in ("GET /admin/object-read", "GET /admin/object-read-export"): cls.app.state.config_api[path]["rate_limit"] = None
         cls.admin = cls.bearer_login()
         cls.ids = [fetch(cls.url, "INSERT INTO test (title, description) VALUES ($1, $2) RETURNING id", title, description)[0]["id"] for title, description in ROWS]
 

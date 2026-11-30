@@ -126,6 +126,12 @@ def app_stop(handle):
         handle["workdir"].cleanup()
 
 
+def api_set(app, entries):
+    """Set config_api entries on a started app, as config_extend.py would, and rebuild the middleware's lookup (built once at startup)."""
+    app.state.config_api.update(entries)
+    app.state.cache_config_api_path, app.state.cache_config_api_template = app.state.func_middleware_api_lookup_read(config_api=app.state.config_api)
+
+
 def app_login(client, *, path, body):
     response = client.post(path, json=body)
     assert response.status_code == 200, response.text

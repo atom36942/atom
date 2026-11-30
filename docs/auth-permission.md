@@ -29,7 +29,7 @@ Which to choose:
 A user may call an admin route when its id is in their `permissions`, whatever their role; a role 1 user without the ids is refused like anyone else.
 
 - Root (user id 1) holds every `/admin/*` route id, set at every start by `func_user_root_permissions_sync` (one `UPDATE`, only when they differ, also with schema init off): a new admin route reaches root without a grant, and an id that left goes at the next start. Root's next login carries the new ids. A project's other permission routes are never root's (a restart removes one granted by hand).
-- Others get an id by `PUT /admin/user-update {"id": <user>, "permissions": [66, 72]}`. Each permission id is labelled with its route's path, built from `config_api` (`/info` `int_mapping.master.users.permissions`: `66: "/admin/object-update"`), so an admin page lists them.
+- Others get an id by `PUT /admin/user-update {"id": <user>, "permissions": [66, 72]}`. Each permission id is labelled with its route's `config_api` key (`/info` `int_mapping.master.users.permissions`: `66: "PUT /admin/object-update"`), so an admin page lists them.
 - Modes: read routes check the token (`token`: a grant applies at the next login); write routes check the users row on every call (`realtime`: a revoked id stops the next request).
 - What a grant gives: the whole route, as root has it. `/admin/object-update` (66) edits any row of any table in `control.tier.admin.update` (Atom's master: `["*"]`, every table except `users`); `/admin/user-update` (70) changes any user, including their `role` and `permissions`, so someone holding 70 can make themselves admin. Grant those two only to people you would trust as admin. Every change is stamped (`updated_by_id`, `created_by_id`) and every call is in `log_api`.
 
@@ -52,9 +52,9 @@ A project route works the same way, for example only some role 2 users may close
 
 ```python
 # config_extend.py
-"/task/close": {"id": 205, "auth": ["jwt"], "user_check_role": {"mode": "token", "roles": [2]}, "user_check_permission": {"mode": "token"}},
+"POST /task/close": {"id": 205, "auth": ["jwt"], "user_check_role": {"mode": "token", "roles": [2]}, "user_check_permission": {"mode": "token"}},
 ```
 
 - Granting: only `/admin/user-update` writes `permissions`; `/my/user-update` refuses it (`"write_blocked": ["my"]`) and the object routes refuse `table=users`.
-- Labels: id 205 is labelled `/task/close` in `/info` by itself; `/admin/user-update` refuses ids of routes without `user_check_permission`.
+- Labels: id 205 is labelled `POST /task/close` in `/info` by itself; `/admin/user-update` refuses ids of routes without `user_check_permission`.
 - Startup refuses: a mode other than `token` or `realtime`; any other key (an `action`); `token` mode without `permissions` in `config_users_token_column`.

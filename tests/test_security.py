@@ -34,7 +34,7 @@ from function import func_middleware_api_config
 from function import func_middleware_log_detail_is_text
 from function import func_middleware_log_detail_header
 from function import func_middleware_log_detail_body
-from function import func_middleware_api_template_read
+from function import func_middleware_api_lookup_read
 from function import func_request_param_read
 from tests.support import database
 
@@ -382,13 +382,24 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ApiConfigLookupTests(unittest.TestCase):
+    def reader(self, config_api):
+        by_path, templates = func_middleware_api_lookup_read(config_api=config_api)
+        return lambda method, path: func_middleware_api_config(path=path, method=method, cache_config_api_path=by_path, cache_config_api_template=templates)
+
     def test_path_parameter_routes_get_their_entry_and_other_paths_none(self):
-        config_api = {"/x/list": {"id": 201, "auth": []}, "/x/{id}": {"id": 202, "auth": ["jwt"], "user_check_role": {"mode": "token", "roles": [1, 2]}}}
-        templates = func_middleware_api_template_read(config_api=config_api)
-        read = lambda path: func_middleware_api_config(config_api=config_api, path=path, cache_config_api_template=templates)
-        self.assertEqual(read("/x/7")["id"], 202)    # the token and role checks apply to every id
-        self.assertEqual(read("/x/list")["id"], 201)    # an exact path wins over a template
-        self.assertEqual((read("/x/7/more"), read("/favicon.ico")), ({}, {}))    # not a route: no entry
+        read = self.reader({"GET /x/list": {"id": 201, "auth": []}, "GET /x/{id}": {"id": 202, "auth": ["jwt"], "user_check_role": {"mode": "token", "roles": [1, 2]}}})
+        self.assertEqual(read("GET", "/x/7"), ("GET /x/{id}", {"id": 202, "auth": ["jwt"], "user_check_role": {"mode": "token", "roles": [1, 2]}}))    # the token and role checks apply to every id; the key names the route
+        self.assertEqual(read("GET", "/x/list")[1]["id"], 201)    # an exact path wins over a template
+        self.assertEqual((read("GET", "/x/7/more"), read("GET", "/favicon.ico")), ((None, {}), (None, {})))    # not a route: no entry
+
+    def test_a_path_with_several_methods_gets_each_methods_entry_and_head_gets_get(self):
+        read = self.reader({"GET /hook/whatsapp": {"id": 230, "auth": []}, "POST /hook/whatsapp": {"id": 231, "auth": [], "webhook_verify": {"scheme": "meta", "secret": "config_webhook_secret_whatsapp"}},
+                            "GET /hook/{name}": {"id": 232, "auth": []}, "POST /hook/{name}": {"id": 233, "auth": ["jwt"]}, "PUT /hook/{name}": {"id": 234, "auth": ["jwt"]}, "WS /ws/socket": {"id": 235}})
+        ids = lambda method, path: read(method, path)[1].get("id")
+        self.assertEqual([ids("GET", "/hook/whatsapp"), ids("POST", "/hook/whatsapp"), ids("HEAD", "/hook/whatsapp")], [230, 231, 230])    # HEAD runs the GET route: it gets the GET checks
+        self.assertEqual([ids("GET", "/hook/slack"), ids("POST", "/hook/slack"), ids("HEAD", "/hook/slack")], [232, 233, 232])    # path parameters, per method
+        self.assertEqual(read("PUT", "/hook/whatsapp"), ("PUT /hook/{name}", {"id": 234, "auth": ["jwt"]}))    # the exact path lacks PUT: the router runs the template's PUT route, so its entry applies
+        self.assertEqual([ids("DELETE", "/hook/whatsapp"), ids("GET", "/ws/socket")], [None, None])    # a method no route answers (the router answers 405); a websocket is not an HTTP entry
 
     def test_root_path_is_stripped_before_the_lookup(self):
         from function import func_middleware_route_path
@@ -444,7 +455,7 @@ class MessageSocketAuthTests(unittest.IsolatedAsyncioTestCase):
         pool, conn = database()
         def socket_run(data, mode="token"):
             socket = SimpleNamespace(accept=AsyncMock(), close=AsyncMock(), send_text=AsyncMock(), url=SimpleNamespace(path="/my/message-socket"), receive_text=AsyncMock(return_value=json.dumps({"token": self.token(data=json.dumps(data))})))
-            state = SimpleNamespace(config_api={"/my/message-socket": {"id": 33, "is_active": True}}, client_postgres_dict={"master": pool}, config_token_secret_key="k" * 32, runtime_message_socket={}, client_redis_dict={},
+            state = SimpleNamespace(config_api={"WS /my/message-socket": {"id": 33, "is_active": True}}, client_postgres_dict={"master": pool}, config_token_secret_key="k" * 32, runtime_message_socket={}, client_redis_dict={},
                 config_api_global_user_check_deleted=mode, config_api_global_user_check_deactivated=mode, cache_users_deleted={}, cache_users_deactivated={}, config_redis_cache_ttl_sec=60)
             return socket, func_message_socket(app_state=state, websocket=socket)
         for data, reason in (({"id": 7, "deleted_at": "2026-01-01", "deactivated_at": None}, "account deleted"), ({"id": 7, "deleted_at": None, "deactivated_at": "2026-01-01"}, "account deactivated")):

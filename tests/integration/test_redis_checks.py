@@ -28,7 +28,7 @@ def pool_returning(row):
 class RedisCheckTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.redis = func_client_redis(url=REDIS_URL)
-        self.keys = [f"cache:user:{name}:{USER_ID}" for name in ("role", "active", "deleted_at")] + [f"ratelimiter:/test/rate:{USER_ID}"]
+        self.keys = [f"cache:user:{name}:{USER_ID}" for name in ("role", "active", "deleted_at")] + [f"ratelimiter:201:{USER_ID}"]
         await self.redis.delete(*self.keys)
 
     async def asyncTearDown(self):
@@ -61,7 +61,7 @@ class RedisCheckTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(caught.exception.status_code, 403)
 
     async def rate(self, limit=3, window=60):
-        await func_middleware_ratelimiter_check(client_redis=self.redis, rate_limit={"mode": "redis", "limit": limit, "window_sec": window}, url_path="/test/rate", identifier=str(USER_ID), cache_ratelimiter={})
+        await func_middleware_ratelimiter_check(client_redis=self.redis, rate_limit={"mode": "redis", "limit": limit, "window_sec": window}, api_id=201, identifier=str(USER_ID), cache_ratelimiter={})
 
     async def test_rate_limit_allows_limit_then_429_and_sets_window(self):
         for _ in range(3): await self.rate()

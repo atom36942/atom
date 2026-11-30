@@ -941,7 +941,7 @@ const table = (title, cols, list, { empty = "None", go = null, row = null, side 
   + `</tbody></table></div>`, side);
 const shareBar = (part, total) => `<div class="bar"><span style="width:${total ? Math.min(100, part / total * 100) : 0}%"></span></div>`;
 const statusPill = code => `<span class="pill ${code >= 500 ? "bad" : code >= 400 ? "warn" : "ok"}">${esc(code)}</span>`;
-const apiPath = (method, path) => `${method ? `<span class="muted">${esc(method)}</span> ` : ""}<span class="mono">${esc(path)}</span>`;    // an API by its path (its config_api id named), with the method when the row has one
+const apiPath = api => { const [method, path] = api.includes(" /") ? [api.slice(0, api.indexOf(" /")), api.slice(api.indexOf(" /") + 1)] : ["", api]; return `${method ? `<span class="muted">${esc(method)}</span> ` : ""}<span class="mono">${esc(path)}</span>` };    // an API by its config_api key ("GET /info", its id named): the method muted, then the path
 const LOG_OFF = "API logging is off (config_is_log_api)";
 // a user id shown with its username, filled after the table is drawn (one read for the page's ids)
 const userCell = id => id == null ? "—" : `<span data-user-name="${esc(id)}" title="ID ${esc(id)}">${esc(id)}</span>`;
@@ -992,7 +992,7 @@ const renderUsers = r => {
     tile({ label: "New", value: formatNumber(t.new), detail: "last 30 days", go: "users:new" }),
     tile({ label: "Last active", value: formatNumber(t.seen), detail: "within 24 hours", go: "users:seen" }),
   ])
-  + `<div class="two even">${table("Roles", roleCols, r.roles, { go: x => `role:${x.role}` })}${table("API permissions", [["ID", x => esc(x.id), "key"], ["API", x => x.path ? `<span class="mono">${esc(x.path)}</span>` : "—"], ["Users", x => formatNumber(x.users), "num"]], r.permissions, { go: x => x.users ? `permission:${x.id}` : "" })}</div>`
+  + `<div class="two even">${table("Roles", roleCols, r.roles, { go: x => `role:${x.role}` })}${table("API permissions", [["ID", x => esc(x.id), "key"], ["API", x => x.api ? apiPath(x.api) : "—"], ["Users", x => formatNumber(x.users), "num"]], r.permissions, { go: x => x.users ? `permission:${x.id}` : "" })}</div>`
   + `<div class="two even">${timelineChart(r, r.created, "Users created", "created", groupTabs(r.unit))}${timelineChart(r, r.seen, "Users last active", "last active")}</div>`;
 };
 // users per day, week or month (users created, users last active): one chart look, the last row under the tables; the Day / Week / Month tabs sit on Users created and drive both
@@ -1062,7 +1062,7 @@ const listOpen = go => {
 };
 
 /* ==== view: log_api: traffic and failed requests from the log_api table (wherever it lives) over the chosen hours; the timeline has its own window and grouping ==== */
-const API_COLS = [["API", x => apiPath(x.method, x.path)], ["Requests", x => formatNumber(x.requests), "num"]];
+const API_COLS = [["API", x => apiPath(x.api)], ["Requests", x => formatNumber(x.requests), "num"]];
 const GROUPS = [["day", "Day"], ["week", "Week"], ["month", "Month"]];    // a timeline's grouping: the last 7 days, 12 weeks or 24 months
 const CHART_GROUP = { users: "day", log_api: "day" };    // each tab's chart grouping: Day (the first) on every page load, never saved; Log API has no tabs (the log keeps 7 days), so always Day
 const groupTabs = current => `<span class="seg" role="group" aria-label="Group by">${GROUPS.map(([v, l]) => `<button type="button" data-group="${v}" aria-pressed="${v === current}">${l}</button>`).join("")}</span>`;
@@ -1073,7 +1073,7 @@ const renderLogApi = r => {
   const t = r.totals, e = r.errors, failed = t.errors_4xx + t.errors_5xx, peak = Math.max(1, ...r.timeline.map(b => b.requests)), statusTotal = r.statuses.reduce((sum, s) => sum + s.requests, 0);
   const label = b => bucketLabel(r.unit, b.bucket);
   const bars = r.timeline.map(b => `<div ${chartCol(bucketName(r.unit, b.bucket), `${formatNumber(b.requests)} requests, ${formatNumber(b.errors)} failed${b.avg_ms == null ? "" : `, avg ${formatMs(b.avg_ms)}`}`)}><span class="v">${shortNumber(b.requests)}</span><div class="err" style="height:${b.errors / peak * 100 * BAR}%"></div><div class="ok" style="height:${(b.requests - b.errors) / peak * 100 * BAR}%"></div></div>`).join("");
-  const errorCols = [["API", g => apiPath(g.method, g.path)], ["Status", g => statusPill(g.status_code)], ["Count", g => formatNumber(g.requests), "num"], ["Last seen", g => esc(formatTime(g.last_at))]];
+  const errorCols = [["API", g => apiPath(g.api)], ["Status", g => statusPill(g.status_code)], ["Count", g => formatNumber(g.requests), "num"], ["Last seen", g => esc(formatTime(g.last_at))]];
   return metrics([
     tile({ label: "Requests", value: formatNumber(t.requests), detail: `${(t.requests / 24).toFixed(1)} per hour` }),
     tile({ label: "Error rate", value: formatPct(failed, t.requests), detail: `${formatNumber(t.errors_5xx)} server · ${formatNumber(t.errors_4xx)} client`, status: t.errors_5xx ? "bad" : "", word: "5xx" }),
@@ -1089,7 +1089,7 @@ const renderLogApi = r => {
   + `<div class="two">${table("Busiest APIs", [...API_COLS, ["Failed", x => formatNumber(x.errors), "num"], ["Avg", x => formatMs(x.avg_ms), "num"], ["p95", x => formatMs(x.p95_ms), "num"]], r.paths)}`
   + `${table("Slowest APIs", [...API_COLS, ["Avg", x => formatMs(x.avg_ms), "num"], ["p95", x => formatMs(x.p95_ms), "num"], ["Max", x => formatMs(x.max_ms), "num"]], r.slowest)}</div>`
   + table("Failing APIs", errorCols, e.groups)
-  + table("Latest failed requests", [["Time", x => esc(formatTime(x.created_at))], ["API", x => apiPath(x.method, x.path)], ["Status", x => statusPill(x.status_code)], ["User", x => userCell(x.user_id)], ["Time taken", x => formatMs(x.response_time_ms), "num"], ["Error", x => esc(x.error || "—"), "wrap-text muted"]], e.latest);
+  + table("Latest failed requests", [["Time", x => esc(formatTime(x.created_at))], ["API", x => apiPath(x.api)], ["Status", x => statusPill(x.status_code)], ["User", x => userCell(x.user_id)], ["Time taken", x => formatMs(x.response_time_ms), "num"], ["Error", x => esc(x.error || "—"), "wrap-text muted"]], e.latest);
 };
 
 /* ==== view: database ==== */
