@@ -81,6 +81,8 @@ Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/
 - **config_api:** the list form of `user_check_role` / `_deactivated` / `_deleted` is removed (startup says so).
 - **Removed:** `script/postgres_ingestion.py`; `docs/faq.md` and `docs/audit.md` (their facts moved to the docs that own each topic); Motor (`client_mongodb` is now pymongo's `AsyncMongoClient`, pinned as `pymongo`; a project importing `motor` adds it under `# extend`).
 - **Pages:** api.html's modals are `<dialog>` elements and its ids say what they hold (`catalogSearch`, `runBtn`, `responseBox`, `wsEndpoint`, `headersSection`, ...); its CSV is `api_catalog.csv`. pgweb.html's status bar is gone.
+- **Kafka consumers** join the group `atom_<task>` (one group per task, so a restart rebalances only that task). A new group starts from the oldest kept message: before upgrading a Kafka consumer, let its old group drain, or messages still kept may run again.
+- **PgWeb health** shows only the connected database; the new **Server** view (`action: "server"`) holds the rest: overview and settings, the login's permissions (superuser, managed-cloud admin role, monitor), every database's counters and connections, long queries in any database, and the login roles.
 
 **Security:**
 - Logins take the same time for unknown users and users without a password (dummy argon2 hash); the password is checked before the role, and each matching role is tried. Tokens carry `iat`.
@@ -99,6 +101,9 @@ Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/
 - CPU per request in-process: `/health` 40.2 → 32.0 µs, `/info` 51.5 → 37.1, cached read 59.3 → 42.4, private read 311 → 279, my read 338 → 296, my create 230 → 199.
 - `in` lists and OFFSET are bound (`= ANY($n)`), so asyncpg reuses 3 statements instead of one per list length and page (mixed paging: 1,510 → about 1,200 µs). Exports read in batches of 5,000 (1M rows: 13.9 → 11.1 s, byte-identical). Startup 0.70 → 0.64 s, idle memory 164 → 154 MB; `import main` 0.49 → 0.41 s.
 - `sync.py` reads every upstream file with one `git cat-file --batch` instead of one git process per file.
+- Each worker freezes what startup built (`gc.freeze()`, about 100,000 objects): full garbage collections no longer scan it, so their pause drops from 23–29 ms to under 0.5 ms (CPU per request unchanged). Monitor's memory view counts the frozen objects and lists the object types made since startup.
+- Passwords hash with the new `config_password_hash_profile`: `owasp` (default; argon2id 19 MiB, 2 passes, 1 lane) or `strong` (64 MiB, 3 passes, 4 lanes, the earlier default). A login or new password takes 19 MiB instead of 64 MiB and about a third less time (26 ms against 39 ms per verify here). Existing hashes keep their own cost and still verify; a password gets the profile when it is next set. Root's hash is rewritten once at the first start (root then logs in again); an unknown profile stops startup.
+- `client_http` makes its transport (CA bundle, proxy settings) on its first request: about 2 MB less per worker that never calls out. The OpenAPI spec walks each route's source once instead of twice (startup about 6 ms less). Importing `main` and starting loads no optional SDK (a test keeps it so).
 
 **Fixes:**
 - Postgres queue workers survive database errors (backoff up to 30 s) and reopen a dropped LISTEN; Redis lock renewals and job finish failures are logged; a standby Redis consumer stops at the first SIGTERM; mark-as-read runs as a tracked background task.

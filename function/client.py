@@ -13,13 +13,28 @@ from .api import func_api_error
 from .redis import func_redis_key_prefix
 
 # function
-def func_client_password_hasher():
-    """Initialize Argon2 password hasher."""
-    return PasswordHasher()
+PASSWORD_HASH_PROFILE = {
+    "owasp": {"memory_cost": 19456, "time_cost": 2, "parallelism": 1},     # OWASP's recommended argon2id minimum: 19 MiB per hash
+    "strong": {"memory_cost": 65536, "time_cost": 3, "parallelism": 4},    # argon2-cffi's default (RFC 9106 low-memory): 64 MiB per hash
+}
+
+def func_client_password_hasher(*, profile: str = "owasp"):
+    """Argon2id password hasher with the settings of one PASSWORD_HASH_PROFILE (config_password_hash_profile). Each hash records its own settings, so a hash made under another profile still verifies."""
+    if profile not in PASSWORD_HASH_PROFILE: raise ValueError(f"config_password_hash_profile must be one of {', '.join(PASSWORD_HASH_PROFILE)}, got {profile!r}")
+    return PasswordHasher(**PASSWORD_HASH_PROFILE[profile])
+
+class _HttpTransportLazy(httpx.AsyncBaseTransport):
+    """httpx's default transport, made on the client's first request: its CA bundle and proxy settings (3-4 MB and 10 ms per worker) are loaded only by a worker that calls out."""
+    def __init__(self): self.transport = None
+    async def handle_async_request(self, request):
+        if self.transport is None: self.transport = httpx.AsyncHTTPTransport()    # no await before it is set: two first requests share one
+        return await self.transport.handle_async_request(request)
+    async def aclose(self):
+        if self.transport is not None: await self.transport.aclose()
 
 def func_client_http():
-    """Initialize HTTP async client."""
-    return httpx.AsyncClient()
+    """Initialize HTTP async client (httpx's defaults; its transport is made on the first request)."""
+    return httpx.AsyncClient(transport=_HttpTransportLazy())
 
 def func_client_pool_size(*, app_state: State, db: str, name: str) -> dict:
     """{"min_size", "max_size"} of one database's pool: config_<db>_pool_min_size_<name> / config_<db>_pool_max_size_<name> when set, else the shared config_<db>_pool_min_size / config_<db>_pool_max_size. db: postgres or mssql."""
@@ -213,7 +228,7 @@ def func_client_registry(*, app_state: State) -> dict:
         rabbitmq["connection"] = connection
         return channel
     return {
-        "client_password_hasher": (func_client_password_hasher, None),
+        "client_password_hasher": (lambda: func_client_password_hasher(profile=app_state.config_password_hash_profile), None),
         "client_http": (func_client_http, lambda client: client.aclose()),
         # pool sizes per database: config_<db>_pool_min_size_<name> / config_<db>_pool_max_size_<name> when set, else the shared config_<db>_pool_min_size / config_<db>_pool_max_size
         "client_postgres_dict": (lambda: func_client_dict_open(url_dict=app_state.config_postgres_url_dict, client_open=lambda name, url: func_client_postgres(dsn=url, **func_client_pool_size(app_state=app_state, db="postgres", name=name), is_read_only=app_state.config_is_read_only, query_timeout_sec=app_state.config_postgres_query_timeout_sec), client_close=lambda client: client.close()), lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: client.close())),

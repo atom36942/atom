@@ -72,7 +72,7 @@ async def func_memory_report(*, app_state: State, top_types: int = 20, yield_eve
     config_size, config_partial = await func_memory_deep_size(obj=[state[name] for name in config_names], yield_every=yield_every)
     items.append({"name": "config_* (all settings)", "kind": "config", "type": "settings", "entries": len(config_names), "bytes": config_size, "is_partial": config_partial})
     counts, sizes = Counter(), Counter()
-    for i, obj in enumerate(gc.get_objects()):    # containers only: str and int are not tracked by the garbage collector
+    for i, obj in enumerate(gc.get_objects()):    # containers only: str and int are not tracked by the garbage collector; objects frozen at startup (gc.freeze in main.py) are only counted, in "frozen"
         if i % yield_every == 0: await asyncio.sleep(0)
         name = type(obj).__name__
         counts[name] += 1
@@ -83,7 +83,7 @@ async def func_memory_report(*, app_state: State, top_types: int = 20, yield_eve
         "system": {"total_bytes": system.total, "available_bytes": system.available, "used_percent": system.percent},
         "app_state": sorted(items, key=lambda item: item["bytes"], reverse=True),
         "history": list(getattr(app_state, "runtime_memory_history", [])),
-        "objects": {"tracked": sum(counts.values()), "top": [{"type": name, "count": count, "bytes": sizes[name]} for name, count in counts.most_common(top_types)], "gc": [{"generation": i, **stat} for i, stat in enumerate(gc.get_stats())]},
+        "objects": {"tracked": sum(counts.values()) + gc.get_freeze_count(), "frozen": gc.get_freeze_count(), "top": [{"type": name, "count": count, "bytes": sizes[name]} for name, count in counts.most_common(top_types)], "gc": [{"generation": i, **stat} for i, stat in enumerate(gc.get_stats())]},
         "trace": func_memory_trace_report(app_state=app_state, root=func_memory_code_root()),
     }
 

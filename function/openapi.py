@@ -74,9 +74,10 @@ def _openapi_param_schema(spec: dict, regex: tuple | None) -> dict:
 def _openapi_route_params(*, op: dict, tree: Any, scope: dict, path: str) -> None:
     """Add a route's params to op from its source: each literal func_request_param_read(mode=..., param_specs=...) call (query and header params, or a JSON or form body), and an object body for func_request_object_list_read.
     A route that calls func_postgres_column_regex_check takes users fields: their regex and message are shown on the params of the same name. This is why route helpers never read params: the spec comes from the literal call in the route."""
-    is_regex = any(isinstance(node, ast.Call) and "func_postgres_column_regex_check" in (getattr(node.func, "id", None), getattr(node.func, "attr", None)) for node in ast.walk(tree))
+    nodes = list(ast.walk(tree))    # walked once, read twice
+    is_regex = any(isinstance(node, ast.Call) and "func_postgres_column_regex_check" in (getattr(node.func, "id", None), getattr(node.func, "attr", None)) for node in nodes)
     users_regex = ((getattr(scope["app_state"], "cache_column_regex", None) or {}).get("master") or {}).get("users") or {} if is_regex else {}
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Return):
             try: op["responses"]["200"]["content"] = {"application/json": {"schema": _openapi_ast_schema(node.value, scope)}}
             except Exception as e: print(f"⚠️ openapi {path}: response schema skipped: {e}")

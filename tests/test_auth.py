@@ -17,6 +17,8 @@ from function import func_user_last_active_update
 from function import func_background_run
 from function import func_auth_config_check
 from function import func_auth_login_password
+from function import func_auth_password_verify
+from function import func_client_password_hasher
 from function import func_auth_signup_password
 from function import func_auth_user_find_or_create
 from function import func_otp_verify
@@ -56,6 +58,17 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(done.wait(), 1)
         for _ in range(5): await asyncio.sleep(0)
         self.assertEqual((app_state.runtime_background_tasks, app_state.runtime_error_count["background_task"]), (set(), 1))
+
+    def test_password_hash_profiles_set_the_cost_and_old_hashes_still_verify(self):
+        owasp, strong = func_client_password_hasher(), func_client_password_hasher(profile="strong")
+        self.assertEqual((owasp.memory_cost, owasp.time_cost, owasp.parallelism), (19456, 2, 1))
+        self.assertEqual((strong.memory_cost, strong.time_cost, strong.parallelism), (65536, 3, 4))
+        old_hash = strong.hash("secret")    # made under the earlier default
+        self.assertTrue(func_auth_password_verify(client_password_hasher=owasp, password_hash=old_hash, password="secret"))
+        self.assertFalse(func_auth_password_verify(client_password_hasher=owasp, password_hash=old_hash, password="wrong"))
+        self.assertTrue(owasp.check_needs_rehash(old_hash))    # root's hash is rewritten once at startup
+        self.assertIn("m=19456,t=2,p=1", owasp.hash("secret"))
+        with self.assertRaisesRegex(ValueError, "config_password_hash_profile must be one of owasp, strong"): func_client_password_hasher(profile="weak")
 
     def setUp(self):
         self.pool, self.conn = database()

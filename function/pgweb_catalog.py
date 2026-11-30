@@ -332,25 +332,16 @@ async def func_pgweb_detail(*, pool: asyncpg.Pool, table: str, part: str, timeou
     return {"rows": [dict(row) for row in await pool.fetch(query, *args, timeout=timeout_sec)]}
 
 async def func_pgweb_health(*, pool: asyncpg.Pool, long_query_sec: int = 5, idle_transaction_sec: int = 60, top: int = 50, timeout_sec: int = 20) -> dict:
-    """The health of the connected database, then the server it is on, as far as its login may see (PostgreSQL decides: another user's sessions show no state or query without pg_read_all_stats or pg_monitor,
-    a database it may not open shows no size). This database: the upgrade check Monitor gives for its master (func_monitor_database_upgrade) over its own counters (connections and write load are the
-    server's, which it shares), its queries running over long_query_sec, sessions idle in a transaction over idle_transaction_sec, and blocked queries. The server: every database's counters
-    and connections by database and state (checkpoints only date the counters).
+    """The health of the connected database, as far as its login may see (another user's sessions show no query without pg_read_all_stats or pg_monitor): the upgrade check Monitor gives
+    for its master (func_monitor_database_upgrade) over its own counters (connections and write load are the server's, which it shares), its queries running over long_query_sec, sessions idle
+    in a transaction over idle_transaction_sec, and blocked queries (checkpoints only date the counters). The rest of the server is func_pgweb_server.
     One read-only transaction with a statement timeout, so it never changes or holds up the server."""
     async with pool.acquire() as conn, conn.transaction(readonly=True):
         await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_sec * 1000)}")
         server = dict(await conn.fetchrow("""
             SELECT current_database() AS database, current_setting('server_version_num')::int AS version_num, host(inet_server_addr()) AS host,
                    (SELECT count(*) FROM pg_stat_activity) AS connections, current_setting('max_connections')::int AS max_connections""", timeout=timeout_sec))
-        databases = await conn.fetch("""
-            SELECT d.datname AS name, CASE WHEN has_database_privilege(d.datname, 'CONNECT') THEN pg_database_size(d.datname) END AS size_bytes, s.numbackends AS connections,
-                   s.xact_commit + s.xact_rollback AS transactions, round(100.0 * s.xact_rollback / nullif(s.xact_commit + s.xact_rollback, 0), 2)::float AS rollback_percent,
-                   round(100.0 * s.blks_hit / nullif(s.blks_hit + s.blks_read, 0), 2)::float AS cache_hit_percent, s.deadlocks, s.temp_bytes, age(d.datfrozenxid) AS xid_age
-            FROM pg_database d JOIN pg_stat_database s ON s.datid = d.oid WHERE NOT d.datistemplate
-            ORDER BY CASE WHEN has_database_privilege(d.datname, 'CONNECT') THEN pg_database_size(d.datname) END DESC NULLS LAST, d.datname""", timeout=timeout_sec)
-        connections = await conn.fetch("""
-            SELECT coalesce(datname, '(server)') AS database, coalesce(state, CASE WHEN backend_type IS NULL OR backend_type = 'client backend' THEN 'hidden' ELSE 'background' END) AS state, count(*) AS connections, max(extract(epoch FROM now() - state_change))::bigint AS longest_sec
-            FROM pg_stat_activity GROUP BY 1, 2 ORDER BY 3 DESC, 1""", timeout=timeout_sec)
+        size_bytes = await conn.fetchval("SELECT pg_database_size(current_database())", timeout=timeout_sec)
         long_queries = await conn.fetch("""
             SELECT datname AS database, usename AS user_name, pid, extract(epoch FROM now() - query_start)::bigint AS running_sec, wait_event_type || ':' || wait_event AS waiting_on, left(query, 500) AS query
             FROM pg_stat_activity WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid() AND query_start < now() - make_interval(secs => $1) ORDER BY query_start LIMIT $2""", long_query_sec, top, timeout=timeout_sec)
@@ -373,12 +364,57 @@ async def func_pgweb_health(*, pool: asyncpg.Pool, long_query_sec: int = 5, idle
                    pg_size_bytes(current_setting('shared_buffers')) AS shared_buffers_bytes, pg_size_bytes(current_setting('work_mem')) AS work_mem_bytes, current_setting('server_version_num')::int AS version_num
             FROM pg_stat_database WHERE datname = current_database()""", checkpoints["stats_reset"], timeout=timeout_sec))    # counters never reset run since the cluster's stats began, which the checkpoint counters' reset dates (a restart keeps them)
         wal = await func_monitor_wal_read(conn=conn, version_num=server["version_num"], timeout_sec=timeout_sec)
-    info = {"name": server["database"], "host": server["host"], "size_bytes": next((row["size_bytes"] for row in databases if row["name"] == server["database"]), None), "connections": server["connections"], "max_connections": server["max_connections"]}
+    info = {"name": server["database"], "host": server["host"], "size_bytes": size_bytes, "connections": server["connections"], "max_connections": server["max_connections"]}
     upgrade = func_monitor_database_upgrade(info=info, stats=stats, wal=wal)
     for signal in upgrade["signals"]:
         if signal["name"] == "Data size": signal["detail"] = ""    # growth needs the tables' history
         if signal["name"] in ("Connections", "Write load"): signal["detail"] = "whole server"    # shared by every database on it
     upgrade["request"] = (f"PostgreSQL server {server['host'] or 'on a local socket'} needs an upgrade (from Atom PgWeb database health, database {server['database']}, {upgrade['window']}):\n" + "\n".join(f"- {action}" for action in upgrade["actions"])) if upgrade["actions"] else ""
-    return {"server": server, "databases": [dict(row) for row in databases], "connections": [dict(row) for row in connections], "long_queries": [dict(row) for row in long_queries],
+    return {"server": server, "size_bytes": size_bytes, "long_queries": [dict(row) for row in long_queries],
             "idle_transactions": [dict(row) for row in idle_transactions], "blocked": [dict(row) for row in blocked], "upgrade": upgrade,
             "limits": {"long_query_sec": long_query_sec, "idle_transaction_sec": idle_transaction_sec}}
+
+async def func_pgweb_server(*, pool: asyncpg.Pool, long_query_sec: int = 5, top: int = 50, timeout_sec: int = 20) -> dict:
+    """The server the connection is on, as far as its login may see: its overview and settings, the login's permissions, every database's counters and connections,
+    queries running over long_query_sec in any database, and the roles (every login role for an admin-level login, else its own).
+    A database it may not open shows no size; another user's sessions show no query without pg_read_all_stats or pg_monitor. One read-only transaction with a statement timeout."""
+    async with pool.acquire() as conn, conn.transaction(readonly=True):
+        await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_sec * 1000)}")
+        overview = dict(await conn.fetchrow("""
+            SELECT host(inet_server_addr()) AS host, inet_server_port() AS port, current_setting('server_version') AS version, pg_is_in_recovery() AS is_replica,
+                   extract(epoch FROM now() - pg_postmaster_start_time())::bigint AS uptime_sec, current_setting('TimeZone') AS time_zone,
+                   (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend') AS connections, current_setting('max_connections')::int AS max_connections,
+                   (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND state = 'active') AS active,
+                   (SELECT round(100.0 * sum(blks_hit) / nullif(sum(blks_hit) + sum(blks_read), 0), 2)::float FROM pg_stat_database) AS cache_hit_percent,
+                   (SELECT sum(deadlocks)::bigint FROM pg_stat_database) AS deadlocks,
+                   (SELECT sum(pg_database_size(datname))::bigint FROM pg_database WHERE NOT datistemplate AND has_database_privilege(datname, 'CONNECT')) AS size_bytes,
+                   current_setting('shared_buffers') AS shared_buffers, current_setting('effective_cache_size') AS effective_cache_size, current_setting('work_mem') AS work_mem,
+                   current_setting('maintenance_work_mem') AS maintenance_work_mem, current_setting('max_wal_size') AS max_wal_size""", timeout=timeout_sec))
+        permissions = dict(await conn.fetchrow("""
+            SELECT current_user AS user_name, r.rolsuper AS is_superuser, r.rolcreaterole AS can_create_role, r.rolcreatedb AS can_create_db,
+                   (SELECT string_agg(rolname, ', ') FROM pg_roles WHERE rolname IN ('azure_pg_admin', 'rds_superuser', 'cloudsqlsuperuser')
+                    AND pg_has_role(current_user, oid, 'member')) AS cloud_admin_role,    -- the admin role of managed Postgres (Azure, AWS RDS, Google Cloud SQL), which grant no superuser
+                   coalesce((SELECT pg_has_role(current_user, oid, 'member') FROM pg_roles WHERE rolname = 'pg_monitor'), false) AS can_monitor,
+                   coalesce((SELECT pg_has_role(current_user, oid, 'member') FROM pg_roles WHERE rolname = 'pg_read_all_data'), false) AS can_read_all_data,
+                   (SELECT count(*) FILTER (WHERE has_database_privilege(datname, 'CONNECT')) FROM pg_database WHERE NOT datistemplate) AS databases_open,
+                   (SELECT count(*) FROM pg_database WHERE NOT datistemplate) AS databases_total
+            FROM pg_roles r WHERE r.rolname = current_user""", timeout=timeout_sec))
+        is_admin = bool(permissions["is_superuser"] or permissions["cloud_admin_role"] or permissions["can_create_role"])
+        databases = await conn.fetch("""
+            SELECT d.datname AS name, CASE WHEN has_database_privilege(d.datname, 'CONNECT') THEN pg_database_size(d.datname) END AS size_bytes, s.numbackends AS connections,
+                   s.xact_commit + s.xact_rollback AS transactions, round(100.0 * s.xact_rollback / nullif(s.xact_commit + s.xact_rollback, 0), 2)::float AS rollback_percent,
+                   round(100.0 * s.blks_hit / nullif(s.blks_hit + s.blks_read, 0), 2)::float AS cache_hit_percent, s.deadlocks, s.temp_bytes, age(d.datfrozenxid) AS xid_age
+            FROM pg_database d JOIN pg_stat_database s ON s.datid = d.oid WHERE NOT d.datistemplate
+            ORDER BY CASE WHEN has_database_privilege(d.datname, 'CONNECT') THEN pg_database_size(d.datname) END DESC NULLS LAST, d.datname""", timeout=timeout_sec)
+        connections = await conn.fetch("""
+            SELECT coalesce(datname, '(server)') AS database, coalesce(state, CASE WHEN backend_type IS NULL OR backend_type = 'client backend' THEN 'hidden' ELSE 'background' END) AS state, count(*) AS connections
+            FROM pg_stat_activity GROUP BY 1, 2 ORDER BY 3 DESC, 1""", timeout=timeout_sec)
+        long_queries = await conn.fetch("""
+            SELECT datname AS database, usename AS user_name, pid, extract(epoch FROM now() - query_start)::bigint AS running_sec, left(query, 500) AS query
+            FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() AND query_start < now() - make_interval(secs => $1) ORDER BY query_start LIMIT $2""", long_query_sec, top, timeout=timeout_sec)
+        roles = await conn.fetch("""
+            SELECT r.rolname AS name, r.rolsuper AS is_superuser, r.rolcreaterole AS can_create_role, r.rolcreatedb AS can_create_db, nullif(r.rolconnlimit, -1) AS connection_limit,
+                   (SELECT string_agg(g.rolname, ', ' ORDER BY g.rolname) FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = r.oid) AS member_of
+            FROM pg_roles r WHERE r.rolcanlogin AND (r.rolname = current_user OR $1) AND r.rolname !~ '^(pg_|azure_|rds|cloudsql)' ORDER BY r.rolsuper DESC, r.rolcreaterole DESC, r.rolname""", is_admin, timeout=timeout_sec)
+    return {"overview": overview, "permissions": {**permissions, "is_admin": is_admin}, "databases": [dict(row) for row in databases], "connections": [dict(row) for row in connections],
+            "long_queries": [dict(row) for row in long_queries], "roles": [dict(row) for row in roles], "limits": {"long_query_sec": long_query_sec}}

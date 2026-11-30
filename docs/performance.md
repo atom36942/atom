@@ -51,6 +51,8 @@ Every table read by owner needs `"index": ["btree(created_by_id,id)"]` (or the o
 | One users query for the role, deactivated and deleted checks | `func_middleware_user_row_reader` | 3 queries → 1 |
 | `last_active_at` written at most every 5 minutes, without moving `updated_at` | `func_user_last_active_update` | 259 KB → 1 KB of WAL per 1,000 page opens |
 | SDKs imported only when configured; async clients only (Celery's send runs in a thread) | `func_client_*` | 251 → 152 MB per worker at startup |
+| `client_http`'s transport (CA bundle, proxy settings) made on its first request | `func_client_http` | About 2 MB less per worker that never calls out |
+| What startup built is frozen (`gc.freeze()`), so full garbage collections skip it | `main.py` lifespan | Full-collection pause 23–29 ms → under 0.5 ms |
 | No asyncpg reset query on release; typed SQL (query runners, PgWeb, exports) is reset in the background before its connection goes back | `func_client_postgres`, `func_postgres_acquire_clean` | One round trip less per request (Azure: 102 → 61 ms) |
 | Connections handed out first come, first served | `func_client_postgres` | p95 46 → 18 ms at 50 users |
 | A transaction only when several statements must succeed together | `func_postgres_transaction_if` | 1 round trip instead of 3–5 per write |
@@ -66,7 +68,9 @@ Every table read by owner needs `"index": ["btree(created_by_id,id)"]` (or the o
 | PgWeb: one round trip per action, `COPY` for CSV, results serialised once | PgWeb | 10,000 rows 7.9 → 6.3 ms |
 | Users-delete worker purges hourly, claims every 5 s | `script/worker_users_delete.py` | One purge an hour instead of 17,000 a day |
 
-Measured and left out: `hiredis` (slower with redis-py's async client), orjson for request bodies (rounds integers above 64 bits), a list comprehension in `func_export_csv_row` (slower).
+Measured and left out: `hiredis` (slower with redis-py's async client), orjson for request bodies (rounds integers above 64 bits), a list comprehension in `func_export_csv_row` (slower), `gc.set_threshold` tuning (young collections cost about 1.5 µs per request), jemalloc in the Docker image (not measurable here; glibc already returns argon2's 64 MiB block at once).
+
+**Memory of an idle worker.** Each argon2 hash or verify (startup checks root's password; every login) takes its profile's block while it runs, freed after: 19 MiB with `config_password_hash_profile` `owasp` (the default), 64 MiB with `strong` (and with any hash made under it). Linux (glibc) maps every block over 32 MiB on its own and returns it when freed; macOS keeps it in its malloc cache, so on a Mac a `strong` worker shows about 150 MB where about 85 MB is in use (`MallocLargeCache=0` shows the real figure). The rest is mostly code: FastAPI, uvicorn and asyncpg about 64 MB, Atom's modules and routes about 11 MB. Several logins at once each take their block while they run.
 
 ## Paging numbers
 

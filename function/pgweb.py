@@ -15,6 +15,7 @@ from .pgweb_catalog import func_pgweb_detail
 from .pgweb_catalog import func_pgweb_health
 from .pgweb_catalog import func_pgweb_info
 from .pgweb_catalog import func_pgweb_schema
+from .pgweb_catalog import func_pgweb_server
 from .pgweb_common import func_pgweb_dsn_safe
 from .pgweb_common import func_pgweb_orjson_dumps
 from .pgweb_query import PGWEB_STREAM_FORMATS
@@ -109,7 +110,7 @@ async def func_pgweb(*, app_state: State, action: str, **params) -> dict:
         try: return {"canceled": bool(await conn.fetchval("SELECT pg_cancel_backend($1)", backend_pid))}
         finally: await conn.close()
     handlers = {"schema": func_pgweb_schema, "info": func_pgweb_info, "catalog": func_pgweb_catalog, "rows": func_pgweb_rows, "row": func_pgweb_row, "query": func_pgweb_query, "detail": func_pgweb_detail,
-                "health": func_pgweb_health, "update_cell": func_pgweb_cell_update, "insert_row": func_pgweb_row_insert, "delete_row": func_pgweb_row_delete}
+                "health": func_pgweb_health, "server": func_pgweb_server, "update_cell": func_pgweb_cell_update, "insert_row": func_pgweb_row_insert, "delete_row": func_pgweb_row_delete}
     handler = handlers.get(action)
     if not handler: raise Exception(f"invalid action: {action}")
     if action in ("schema", "rows", "row"): params["cache_table"] = client_postgres_pgweb.setdefault("cache_table", {})

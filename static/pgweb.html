@@ -392,7 +392,7 @@ button.danger:hover:not(:disabled){background:var(--err);border-color:var(--err)
 
 /* ==== detail panes ==== */
 .detail-wrap,#dbcat-wrap{flex:1;min-height:0;overflow:auto;margin:0 8px 8px 0;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* each tab's table is a card, like the rows grid */
-.view:has(> .detail-wrap),#v-info,#v-health{background:var(--canvas)}
+.view:has(> .detail-wrap),#v-info,#v-health,#v-server{background:var(--canvas)}
 .detail-grid{width:auto;min-width:0;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:12px;
   border-right:1px solid var(--th-line)}
 .detail-grid th,.detail-grid td{padding:0 9px;text-align:left;
@@ -532,13 +532,14 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .dbi{max-width:1100px;display:flex;flex-direction:column;gap:10px}
 .dbi > section{padding:14px 16px;background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow)}    /* one card per section, as in the rows view */
 .dbi-msg{color:var(--dim);font-size:13px}
-.dbi-title{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
-.dbi-cards{container-type:inline-size;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;align-items:start}    /* two columns: Basic info, Constraints and Extensions on the left, Objects on the right; one column when narrow */
+.dbi-title{margin:0 0 10px;font-size:13px;font-weight:700;color:var(--fg)}    /* a card's title reads as its heading: full colour, above the 12px rows */
+.dbi-cards{container-type:inline-size;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;align-items:stretch}    /* two columns (Database info: Basic info and Constraints left, Objects and Extensions right); one column when narrow */
 .dbi-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dbi-col>.dbi-card:last-child{flex:1}    /* the last card fills its column, so both columns end on one line */
 .dbi-card{background:var(--bg);border:1px solid var(--card-line);border-radius:6px;box-shadow:var(--card-shadow);overflow:hidden}
 .dbi-card .dbi-title,.dbi > section:has(> .hl-wrap) > .dbi-title{margin:0;padding:10px 14px;background:var(--th-bg);border-bottom:1px solid var(--card-line)}    /* every card's title in a grey band */
 .dbi-rows{width:100%;border-collapse:collapse;font-size:12px}
-.dbi-rows th{padding:8px 14px;text-align:left;font-weight:600;color:var(--fg);white-space:nowrap;border-bottom:1px solid var(--row-line)}
+.dbi-rows th{padding:8px 14px;text-align:left;font-weight:500;color:var(--fg);white-space:nowrap;border-bottom:1px solid var(--row-line)}
 .dbi-rows td{width:100%;max-width:0;padding:8px 14px;text-align:right;color:var(--fg);white-space:nowrap;border-bottom:1px solid var(--row-line)}    /* the value takes the rest of the row and never wraps */
 .dbi-rows td>span{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 .dbi-rows td:has(>.iconbtn)>span{max-width:calc(100% - 30px)}
@@ -558,7 +559,9 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
 .dbi-kv dd{display:flex;align-items:center;gap:6px;margin:0;min-width:0;color:var(--fg);font-family:Menlo,Monaco,Consolas,"Courier New",monospace;word-break:break-all}
 .dbi-kv dd .iconbtn{width:24px;height:24px;flex:none}
 #dbinfo-catalog{height:100%;display:flex;flex-direction:column;min-height:0}
-#v-health{overflow:auto;padding:8px 8px 8px 0}
+#v-health,#v-server{overflow:auto;padding:8px 8px 8px 0}
+.dbi.hl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}    /* Health: its four cards two by two, one column when narrow */
+.dbi.hl-grid > section{min-width:0}
 /* Health's KPI cards: label and state on top, the number, a one-line note (… past that, all of it on hover); the left edge in the state's colour */
 .hl-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px}
 .hl-tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid var(--card-line);border-left-width:3px;border-radius:6px;background:var(--bg);box-shadow:var(--card-shadow)}
@@ -724,6 +727,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
         <div id="morewrap" hidden><button id="moretab" type="button">More</button></div>
         <div class="tab" data-v="info" hidden>Database info</div>
         <div class="tab" data-v="health" hidden>Database health</div>
+        <div class="tab" data-v="server" hidden>Database server</div>
       </div>
       <button id="optmore" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="optmenu">More</button>
       <button id="connbtn" hidden>Connect</button>
@@ -785,6 +789,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
         </div>
       </div>
       <div class="view" id="v-health"><div id="health-summary"></div></div>
+      <div class="view" id="v-server"><div id="server-summary"></div></div>
       <div class="view" id="v-rows">
         <div id="gridcard">
           <div id="tools" class="card-head">
@@ -878,6 +883,7 @@ dialog.fm .ft{box-sizing:border-box;min-height:54px;align-items:center;flex-wrap
   <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="readonly" hidden>Allow writes</button>
   <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="dbinfo" hidden>Database info</button>
   <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="health" hidden>Database health</button>
+  <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="server" hidden>Database server</button>
   <button type="button" role="menuitem" tabindex="-1" class="conn-only" id="reload" hidden>Refresh</button>
 </div>
 
@@ -933,6 +939,7 @@ const iconButton=(name,title,cls='iconbtn')=>{ const b=el('button',cls); b.type=
 const icon = name => ({
   info:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>',
   pulse:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>',
+  server:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
   lock:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg>',
   unlock:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v2"/></svg>',
   refresh:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 8a7 7 0 0 1 11.5-1L20 12M4 12l2.4 5a7 7 0 0 0 11.5-1"/></svg>',
@@ -958,7 +965,7 @@ const sqlEscape=value=>String(value??'').replace(/[&<>]/g,ch=>({'&':'&amp;','<':
 const vp=$('vp'), inner=$('inner'), headEl=$('head'), canvas=$('canvas'), rowsEl=$('rows');
 const RP={index:-1,row:null,table:''};    // the row shown in the row panel (index -1: closed)
 const menuItem=(b,name,label)=>{ b.innerHTML=icon(name); b.append(label); };    // a More menu item: its icon, then its label
-menuItem($('dbinfo'),'info','Database info'); menuItem($('health'),'pulse','Database health'); menuItem($('reload'),'refresh','Refresh');
+menuItem($('dbinfo'),'info','Database info'); menuItem($('health'),'pulse','Database health'); menuItem($('server'),'server','Database server'); menuItem($('reload'),'refresh','Refresh');
 $('rowrefresh').innerHTML=icon('refresh');
 $('rowcsv').innerHTML=icon('download');
 $('rowadd').innerHTML=icon('plus');
@@ -1131,7 +1138,7 @@ function setConnected(on){
   $('cancelquery').hidden=true; $('pagenav').hidden=true;
   if(!on) setExports(false);
   if(!on){
-    S.tree={}; S.dbInfo=null; S.dbCatalog={}; S.dbCatalogKind=''; S.connSeq=(S.connSeq||0)+1; S.rows=[]; $('health-summary').textContent='';
+    S.tree={}; S.dbInfo=null; S.dbCatalog={}; S.dbCatalogKind=''; S.connSeq=(S.connSeq||0)+1; S.rows=[]; $('health-summary').textContent=''; $('server-summary').textContent='';
     S.local=null; S.table=''; S.kind=''; S.cols=[]; S.total=0; S.after=null; S.cursors=[null]; S.pageIndex=0; S.latestFirst=false; S.activeQueryId=null; lastFirst=-1;
     $('tree').textContent=''; $('q').value=''; $('qclr').hidden=true;
     $('tools').style.display='none';
@@ -1150,7 +1157,7 @@ async function doConnect(dsn){
   dsn = cleanDsn(dsn);
   const m = await api({action:'connect', dsn});
   S.db = m.database; S.connectionUrl = m.connection_url || ''; S.tree = m.tree; S.dbInfo=null; S.dbCatalog={}; S.dbCatalogKind=''; S.connSeq=(S.connSeq||0)+1;    // a reply from the old connection is dropped
-  $('health-summary').textContent='';    // another server's health must not show
+  $('health-summary').textContent=''; $('server-summary').textContent='';    // another server's health must not show
   setConnected(true);
   setSideTab('table', false);    // a new database opens on Tables, with its first table; a reload keeps the tab (boot)
   drawTree(); await openDefault();
@@ -1709,7 +1716,7 @@ async function openObject(table, kind, initialTab = 'rows', first = null){    /*
   S.rows=[]; lastFirst=-1;
   $('ftxt').textContent=''; $('gh-table').textContent=table; $('gh-table').title=table;
   mountGrid($('gridcard'));
-  for(const t of document.querySelectorAll('.tab')) t.hidden = t.dataset.v==='info' || t.dataset.v==='health';
+  for(const t of document.querySelectorAll('.tab')) t.hidden = ['info','health','server'].includes(t.dataset.v);
   $('morewrap').hidden=false;
 
   const seq=++rowsSeq;
@@ -3050,8 +3057,8 @@ function show(v){
     savePageState({view:'query'});
   }else if(v === 'info'){
     savePageState({view:'info'});
-  }else if(v === 'health'){
-    savePageState({view:'health'});
+  }else if(v === 'health' || v === 'server'){
+    savePageState({view:v});
   }else if(S.table){
     savePageState({view:v, table:S.table, kind:S.kind});
   }
@@ -3103,7 +3110,8 @@ $('reload').onclick = async () => {
     const m = await api({action:'schema'});
     S.tree = m.tree; S.dbInfo=null; S.dbCatalog={}; S.dbCatalogKind=''; drawTree();
     const currentTab = document.querySelector('.tab.on')?.dataset.v || 'rows';
-    if(currentTab==='health') await openHealth();          // Database health and info load again in place
+    if(currentTab==='health') await openHealth();          // Database health, server and info load again in place
+    else if(currentTab==='server') await openServer();
     else if(currentTab==='info') await openDbInfo();
     else if(S.table && (S.tree.public||{})[S.kind]?.some(o=>o.name===S.table)) await openObject(S.table, S.kind, currentTab);
     else if(S.table) openRunner();      // the table went away
@@ -3125,7 +3133,7 @@ function drawDatabaseInfo(m){
   // no KPI row: each number lives in one card only (size under Basic info, counts under Objects)
   // then the rest in titled cards: label left, value right
   const cards=el('div','dbi-cards'), left=el('div','dbi-col'), right=el('div','dbi-col'); cards.append(left,right);
-  const card=title=>{ const c=el('section','dbi-card'), t=el('table','dbi-rows'); c.append(el('h3','dbi-title',title),t); left.appendChild(c); return t; };
+  const card=(title,col=left)=>{ const c=el('section','dbi-card'), t=el('table','dbi-rows'); c.append(el('h3','dbi-title',title),t); col.appendChild(c); return t; };
   const row=(t,label,value,copyable)=>{
     const tr=el('tr'), td=el('td'), text=el('span',null,value??'—'); if(value!=null) text.title=String(value); td.appendChild(text);    // one line: a long value ends in …, all of it on hover
     if(copyable&&value) td.appendChild(iconButton('copy',`Copy ${label.toLowerCase()}`)).onclick=e=>{ e.stopPropagation(); copyText(value,`${label} copied`); };
@@ -3147,7 +3155,7 @@ function drawDatabaseInfo(m){
   oc.append(el('h3','dbi-title',`Objects in ${m.schema_scope||'public'}`),ot); right.appendChild(oc);
   const co=card('Constraints');
   countRow(co,'constraints','Constraints'); countRow(co,'primary_keys','Primary keys'); countRow(co,'foreign_keys','Foreign keys'); countRow(co,'unique_constraints','Unique constraints');
-  const ex=card('Extensions');
+  const ex=card('Extensions',right);
   countRow(ex,'extension_count','Extensions','extensions'); countRow(ex,'extension_relations','Extension-owned relations'); countRow(ex,'extension_routines','Extension-owned routines');
   wrap.appendChild(cards);
   root.appendChild(wrap);
@@ -3254,7 +3262,7 @@ function alertBox(title, msg){
 }
 
 /* ==== server health ==== */
-// server health: the whole server this connection is on, as far as its login may see (POST /pgweb {action:'health'}, read-only); loaded fresh on each open and Refresh
+// database health: the database in the URL, as far as its login may see (POST /pgweb {action:'health'}, read-only); loaded fresh on each open and Refresh
 // one rule for PostgreSQL sizes on every page: a database in GB (tables and indexes come from the server in MB)
 const hlGB=n=>n==null?'—':(Number(n)/1024**3).toFixed(2)+' GB';
 const hlSecs=n=>{ if(n==null) return '—'; n=Number(n); if(n<60) return n+' s'; if(n<3600) return Math.floor(n/60)+' min'; if(n<86400) return Math.floor(n/3600)+' hr '+Math.floor(n%3600/60)+' min'; return Math.floor(n/86400)+' days '+Math.floor(n%86400/3600)+' hr'; };
@@ -3274,13 +3282,12 @@ function hlTable(cols, rows, empty){    // an empty table still shows its column
 }
 function drawHealth(m){
   const root=$('health-summary'); root.textContent='';
-  const wrap=el('div','dbi'), s=m.server, section=title=>{ const x=el('section'); x.appendChild(el('h3','dbi-title',title)); wrap.appendChild(x); return x; };
+  const wrap=el('div','dbi hl-grid'), section=title=>{ const x=el('section'); x.appendChild(el('h3','dbi-title',title)); wrap.appendChild(x); return x; };
   const u=m.upgrade, lim=m.limits||{};
   // this database first (the one in the URL): its signals, Memory first as the main card with OK / Watch / Upgrade, then its own queries
   const up=section('Key metrics'), tiles=el('div','hl-tiles'), word={ok:'OK',watch:'Watch',upgrade:'Upgrade',unknown:'Info'};
-  const own=m.databases.find(r=>r.name===s.database);
   for(const g of u.signals){
-    if(g.name==='Data size'&&own?.size_bytes!=null) g.value=hlGB(own.size_bytes);    // a database in GB, as in Database info
+    if(g.name==='Data size'&&m.size_bytes!=null) g.value=hlGB(m.size_bytes);    // a database in GB, as in Database info
     if(g.name==='Memory'&&g.value!=='—') g.detail='from RAM, aim 99%';    // short enough for one line
     const w=/^(.+?) of (max_wal_size)$/.exec(g.value||''); if(w){ g.value=w[1]; g.detail=`of ${w[2]}`+(g.detail?' · '+g.detail:''); }    // the number alone on the big line
   }
@@ -3296,22 +3303,6 @@ function drawHealth(m){
   section(`Idle in transaction over ${hlSecs(lim.idle_transaction_sec??60)}`).appendChild(hlTable([['User',r=>r.user_name],['PID',r=>r.pid,'num'],['Idle for',r=>hlSecs(r.idle_sec),'num','warn'],['Last query',r=>r.last_query]],m.idle_transactions,'None right now.'));
   section('Blocked queries').appendChild(hlTable([['Blocked PID',r=>r.blocked_pid,'num'],['Waiting',r=>hlSecs(r.waiting_sec),'num','bad'],['Blocked by PID',r=>r.blocker_pid,'num'],['Blocker user',r=>r.blocker_user],['Blocker state',r=>r.blocker_state],['Blocked query',r=>r.blocked_query]],m.blocked,'None right now.'));
 
-  // then one card about the server it is on: every database on it (this one too); the rest of the server is for the CLI
-  const byDb={};
-  for(const c of m.connections){
-    if(c.database==='(server)') continue;
-    const d=byDb[c.database]||={total:0,parts:{},idleTx:false};
-    d.total+=Number(c.connections); const k=c.state.startsWith('idle in transaction')?'idle in transaction':c.state; d.parts[k]=(d.parts[k]||0)+Number(c.connections); if(k==='idle in transaction') d.idleTx=true;
-  }
-  const conText=r=>{ const d=byDb[r.name]; if(!d) return '0'; const order=['active','idle','idle in transaction','hidden','background']; return d.total+' · '+Object.keys(d.parts).sort((a,b)=>order.indexOf(a)-order.indexOf(b)).map(k=>`${d.parts[k]} ${k}`).join(', '); };
-  section('Databases on this server').appendChild(hlTable([
-    ['Database',r=>r.name], ['Size',r=>r.size_bytes==null?'no access':hlGB(r.size_bytes),'num',r=>r.size_bytes==null?'dim':''],
-    ['Connections',conText,null,r=>byDb[r.name]?.idleTx?'warn':''], ['Transactions',r=>Number(r.transactions).toLocaleString(),'num'],
-    ['Rollback %',r=>r.rollback_percent,'num',r=>r.rollback_percent>=5?'bad':r.rollback_percent>=1?'warn':''],
-    ['Cache hit %',r=>r.cache_hit_percent,'num',r=>r.cache_hit_percent!=null&&r.cache_hit_percent<95?'bad':r.cache_hit_percent!=null&&r.cache_hit_percent<99?'warn':''],
-    ['Deadlocks',r=>r.deadlocks,'num',r=>r.deadlocks?'warn':''], ['Temp spill',r=>bytesText(r.temp_bytes),'num',r=>r.temp_bytes>=10*1024**3?'warn':''],
-    ['XID age',r=>Number(r.xid_age).toLocaleString(),'num',r=>r.xid_age>=1e9?'bad':r.xid_age>=5e8?'warn':'']
-  ],m.databases,'No databases visible.'));    // always this database's row, and the others this login can see
   root.appendChild(wrap);
 }
 async function openHealth(){
@@ -3322,13 +3313,83 @@ async function openHealth(){
   $('morewrap').hidden=true; $('moremenu').hidden=true;
   show('health');
   const box=$('health-summary');
-  if(!box.firstChild){ box.appendChild(el('p','dbi-msg','Loading server health…')); }
+  if(!box.firstChild){ box.appendChild(el('p','dbi-msg','Loading database health…')); }
   else box.style.opacity='.5';
   try{ drawHealth(await api({action:'health'})); }
   catch(e){ box.textContent=''; box.appendChild(el('p','dbi-msg','Error: '+e.message)); }
   finally{ box.style.opacity=''; $('health').disabled=false; }
 }
 $('health').onclick = openHealth;
+
+/* ==== database server ==== */
+// the server this connection is on, as far as its login may see (POST /pgweb {action:'server'}, read-only): key metrics, the login's permissions, settings, databases, queries, roles
+const accessLevel=p=>p.is_superuser?'Superuser':(p.cloud_admin_role||p.can_create_role)?'Admin':p.can_read_all_data?'Read all':p.can_monitor?'Monitor':'Project user';
+function drawServer(m){
+  const root=$('server-summary'); root.textContent='';
+  const o=m.overview, p=m.permissions, lim=m.limits||{}, wrap=el('div','dbi'), section=title=>{ const x=el('section'); x.appendChild(el('h3','dbi-title',title)); wrap.appendChild(x); return x; };
+  // key metrics: a state only where there is one to judge (connections, cache hit), the rest plain
+  const tiles=el('div','hl-tiles'), word={ok:'OK',watch:'Watch',upgrade:'High'};
+  const used=o.max_connections?Math.round(100*o.connections/o.max_connections):0, hit=o.cache_hit_percent;
+  const tile=(label,value,detail,status)=>{ const t=el('div','hl-tile hl-'+(status||'unknown')), top=el('div','top'), n=el('span','n',value??'—'); n.title=n.textContent;
+    top.appendChild(el('span','l',label)); if(status) top.appendChild(el('span','hl-st hl-'+status,status==='upgrade'&&label==='Cache hit'?'Low':word[status])); t.append(top,n);
+    if(detail){ const d=el('span','d',detail); d.title=detail; t.appendChild(d); } tiles.appendChild(t); };
+  tile('Connections',`${o.connections} of ${o.max_connections}`,`${used}% used · ${o.active} active`,used>=90?'upgrade':used>=70?'watch':'ok');
+  tile('Cache hit',hit==null?'—':hit+'%','from RAM, aim 99%',hit==null?null:hit>=99?'ok':hit>=95?'watch':'upgrade');
+  tile('Databases',`${p.databases_open} of ${p.databases_total}`,'this login can open');
+  tile('Total size',hlGB(o.size_bytes),'of the databases it can open');
+  tile('Uptime',hlSecs(o.uptime_sec),'since the last restart');
+  tile('Role',o.is_replica?'Replica':'Primary',o.is_replica?'read only':'accepts writes');
+  tile('Version',String(o.version??'').split(' ')[0]||'—',`port ${o.port??'—'}`);
+  tile('Deadlocks',Number(o.deadlocks||0).toLocaleString(),'all databases, since reset',o.deadlocks?'watch':'ok');
+  section('Key metrics').appendChild(tiles);
+  // the login and the server's settings side by side, as on Database info
+  const cards=el('div','dbi-cards'), left=el('div','dbi-col'), right=el('div','dbi-col'); cards.append(left,right);
+  const card=(title,col)=>{ const c=el('section','dbi-card'), t=el('table','dbi-rows'); c.append(el('h3','dbi-title',title),t); col.appendChild(c); return t; };
+  const row=(t,label,value)=>{ const tr=el('tr'), td=el('td'), text=el('span',null,value??'—'); text.title=text.textContent; td.appendChild(text); tr.append(el('th',null,label),td); t.appendChild(tr); };
+  const pm=card('Permissions',left);
+  row(pm,'User',p.user_name); row(pm,'Access level',accessLevel(p)); row(pm,'Cloud admin',p.cloud_admin_role||'No'); row(pm,'Superuser',yesNo(p.is_superuser));
+  row(pm,'Create users',yesNo(p.can_create_role)); row(pm,'Create DB',yesNo(p.can_create_db)); row(pm,'Monitor all',yesNo(p.can_monitor)); row(pm,'Read all data',yesNo(p.can_read_all_data));
+  const st=card('Server settings',right);
+  row(st,'Host',o.host||'local socket'); row(st,'Time zone',o.time_zone); row(st,'Max connections',String(o.max_connections)); row(st,'Shared buffers',o.shared_buffers);
+  row(st,'Effective cache size',o.effective_cache_size); row(st,'Work mem',o.work_mem); row(st,'Maintenance work mem',o.maintenance_work_mem); row(st,'Max WAL size',o.max_wal_size);
+  wrap.appendChild(cards);
+  // every database on the server, with its connections by state
+  const byDb={};
+  for(const c of m.connections){
+    if(c.database==='(server)') continue;
+    const d=byDb[c.database]||={total:0,parts:{},idleTx:false};
+    d.total+=Number(c.connections); const k=c.state.startsWith('idle in transaction')?'idle in transaction':c.state; d.parts[k]=(d.parts[k]||0)+Number(c.connections); if(k==='idle in transaction') d.idleTx=true;
+  }
+  const conText=r=>{ const d=byDb[r.name]; if(!d) return '0'; const order=['active','idle','idle in transaction','hidden','background']; return d.total+' · '+Object.keys(d.parts).sort((a,b)=>order.indexOf(a)-order.indexOf(b)).map(k=>`${d.parts[k]} ${k}`).join(', '); };
+  section(`Databases (${m.databases.length})`).appendChild(hlTable([
+    ['Database',r=>r.name], ['Size',r=>r.size_bytes==null?'no access':hlGB(r.size_bytes),'num',r=>r.size_bytes==null?'dim':''],
+    ['Connections',conText,null,r=>byDb[r.name]?.idleTx?'warn':''], ['Transactions',r=>Number(r.transactions).toLocaleString(),'num'],
+    ['Rollback %',r=>r.rollback_percent,'num',r=>r.rollback_percent>=5?'bad':r.rollback_percent>=1?'warn':''],
+    ['Cache hit %',r=>r.cache_hit_percent,'num',r=>r.cache_hit_percent!=null&&r.cache_hit_percent<95?'bad':r.cache_hit_percent!=null&&r.cache_hit_percent<99?'warn':''],
+    ['Deadlocks',r=>r.deadlocks,'num',r=>r.deadlocks?'warn':''], ['Temp spill',r=>bytesText(r.temp_bytes),'num',r=>r.temp_bytes>=10*1024**3?'warn':''],
+    ['XID age',r=>Number(r.xid_age).toLocaleString(),'num',r=>r.xid_age>=1e9?'bad':r.xid_age>=5e8?'warn':'']
+  ],m.databases,'No databases visible.'));
+  section(`Queries running over ${lim.long_query_sec??5} s, any database`).appendChild(hlTable([['Database',r=>r.database],['User',r=>r.user_name],['PID',r=>r.pid,'num'],['Running',r=>hlSecs(r.running_sec),'num','warn'],['Query',r=>r.query]],m.long_queries,'None right now.'));
+  // the roles: every login role for an admin-level login, else its own
+  section(p.is_admin?`Login roles (${m.roles.length})`:'Your role').appendChild(hlTable([['Role',r=>r.name],['Superuser',r=>yesNo(r.is_superuser)],['Create users',r=>yesNo(r.can_create_role)],['Create DB',r=>yesNo(r.can_create_db)],
+    ['Connection limit',r=>r.connection_limit??'None','num'],['Member of',r=>r.member_of]],m.roles,'No roles visible.'));
+  root.appendChild(wrap);
+}
+async function openServer(){
+  $('server').disabled=true;
+  for(const x of document.querySelectorAll('.obj.on')) x.classList.remove('on');
+  S.table=''; S.kind=''; rowPanelClose();
+  for(const t of document.querySelectorAll('.tab')) t.hidden = t.dataset.v!=='server';
+  $('morewrap').hidden=true; $('moremenu').hidden=true;
+  show('server');
+  const box=$('server-summary');
+  if(!box.firstChild){ box.appendChild(el('p','dbi-msg','Loading database server…')); }
+  else box.style.opacity='.5';
+  try{ drawServer(await api({action:'server'})); }
+  catch(e){ box.textContent=''; box.appendChild(el('p','dbi-msg','Error: '+e.message)); }
+  finally{ box.style.opacity=''; $('server').disabled=false; }
+}
+$('server').onclick = openServer;
 
 /* ==== homepage listeners ==== */
 $('home-connect-btn').onclick = () => connectFromHome($('home-dsn')?.value, false);
@@ -3366,6 +3427,10 @@ async function restorePage(saved, first){
     await openHealth();
     return;
   }
+  if(saved.view === 'server'){
+    await openServer();
+    return;
+  }
   if(saved.table){
     const kind = saved.kind || 'table';
     const exists = (S.tree.public || {})[kind]?.some(o => o.name === saved.table) ||
@@ -3381,7 +3446,7 @@ async function restorePage(saved, first){
 (async function boot(){
   const saved = getSavedPageState();
   // the saved table's rows are asked for together with the table list, not after it
-  const first = saved?.table && !['home', 'query', 'info', 'health'].includes(saved.view) ? api({action:'rows', table:saved.table, limit:DEFAULT_PAGE_SIZE, is_meta:1}) : null;
+  const first = saved?.table && !['home', 'query', 'info', 'health', 'server'].includes(saved.view) ? api({action:'rows', table:saved.table, limit:DEFAULT_PAGE_SIZE, is_meta:1}) : null;
   first?.catch(()=>{});                              // a table that is gone: restorePage opens the runner instead
   try{
     const m = await api({action:'schema'});          // one call: tree + database name

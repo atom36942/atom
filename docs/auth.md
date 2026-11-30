@@ -111,7 +111,7 @@ Refused: role 1 (root's password is `config_root_user_password`), deleted or dea
 ## Root user
 
 With `config_is_root_user` on (default), Atom keeps user `id` 1, `username` `admin`, `role` 1, in `master`:
-- At each start it is created or restored (undeleted, reactivated), and its password set from `config_root_user_password`; the hash is written only when the stored one does not verify, so restarts keep root's refresh tokens valid.
+- At each start it is created or restored (undeleted, reactivated), and its password set from `config_root_user_password`; the hash is written only when the stored one does not verify or was made under another `config_password_hash_profile`, so restarts keep root's refresh tokens valid.
 - Its `permissions` are set to every `/admin/*` route id at each start (`func_user_root_permissions_sync`), so it reaches every admin route ([auth-permission.md](auth-permission.md#admin-routes-one-id-each)).
 - The trigger `trigger_protect_root_users` refuses any `DELETE` of `id` 1, by API or SQL.
 
