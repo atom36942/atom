@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [34.0.1] - 2026-11-30
+
+**Fixes:**
+- Dependencies: `aiobotocore` 3.9.2 → 3.10.0, `pymongo` 4.19.0 → 4.20.1, `websockets` 16.1.1 → 17.4. No code change; `python3 sync.py` updates the venv.
+
 ## [34.0.0] - 2026-11-30
 
 **Upgrade (projects must change):**
