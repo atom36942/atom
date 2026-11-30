@@ -24,7 +24,7 @@ pydantic==2.14.4
 pymongo==4.20.1
 python-dotenv==1.2.4
 python-multipart==0.0.34
-redis==8.1.0
+redis==8.2.0
 ruff==0.17.6
 coverage==7.17.4
 sentry-sdk==2.75.0
