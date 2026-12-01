@@ -5,10 +5,11 @@ from fastapi.responses import StreamingResponse
 from .auth import func_auth_login_otp
 from .auth import func_auth_login_password
 from .export import func_export_csv_response
+from .api import func_api_error
 from .object import func_object_access
 from .object import func_object_batch_check
 from .object import func_object_read_blocked
-from .object import func_object_soft_delete
+from .object import func_object_deleted_at_stamp
 from .object import func_object_table_users_check
 from .postgres_aggregate import func_postgres_table_column_distinct_read
 from .postgres_aggregate import func_postgres_table_column_groupby_read
@@ -25,14 +26,31 @@ from .producer import func_producer_send
 from .totp import func_totp_login_finish
 
 # function
+BROKER_REMOVED = {"broker": "send the broker as mode (mode=redis)"}
+DELETE_MODE_REMOVED = {"mode": "a delete always deletes; soft delete or restore with an update sending deleted_at (any value, or null)"}
+
+def func_route_param_removed_check(*, request: Request, names: dict) -> None:
+    """400 for a query param the route no longer takes (names: {param: what to send instead}), so an old call never runs with another meaning (a delete with mode=soft would hard delete)."""
+    if sent := [name for name in names if name in request.query_params]: raise func_api_error(message="; ".join(f"{name} was removed in Atom 36.0.0: {names[name]}" for name in sent), status_code=400)
+
+def func_route_delete_mode_check(*, request: Request) -> None:
+    """The delete routes (/my and /admin object-delete and user-delete) take no mode since Atom 36.0.0: an old mode=soft gets 400, never a hard delete."""
+    func_route_param_removed_check(request=request, names=DELETE_MODE_REMOVED)
+
 async def func_route_object_create(*, request: Request, table: str, mode: str, obj_list: list) -> Any:
-    """The write of /public, /my and /admin object-create, after each route's own gate and audit fields: func_postgres_create on the request's database, with the table's formats and buffer limit (mode now or buffer)."""
+    """The write of /public, /my and /admin object-create, after each route's own gate and audit fields: mode now or buffer, func_postgres_create on the request's database with the table's formats and buffer limit; a broker mode, one object_create job (written by its consumer)."""
     app_state, connection = request.app.state, request.state.connection
+    func_route_param_removed_check(request=request, names=BROKER_REMOVED)
+    if mode in app_state.config_queue_brokers: return await func_route_producer(request=request, broker=mode, task="object_create", payload={"table": table, "obj_list": obj_list, "connection": connection})
     return await func_postgres_create(client_postgres=request.state.client_postgres, client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=request.state.cache_postgres_schema, buffer_postgres=app_state.buffer_postgres_create, buffer_rows_max=app_state.config_buffer_rows_max, buffer_full_mode="reject", column_regex=func_postgres_column_regex_read(app_state=app_state, table=table, connection=connection), buffer_limit=func_postgres_buffer_limit_read(app_state=app_state, table=table, connection=connection), mode=mode, table=table, obj_list=obj_list, connection=connection)
 
-async def func_route_object_update(*, request: Request, table: str, obj_list: list, owner_id: int | None = None, ownership_column: str = "created_by_id") -> list:
-    """The write of /my and /admin object-update, after each route's own gate and audit fields: func_postgres_update on the request's database with the table's formats; owner_id (for /my, the user) limits it to rows whose ownership_column is theirs. The ids updated."""
+async def func_route_object_update(*, request: Request, table: str, mode: str, obj_list: list, owner_id: int | None = None, ownership_column: str = "created_by_id") -> Any:
+    """The write of /my and /admin object-update, after each route's own gate and audit fields: deleted_at stamped (soft delete or restore, func_object_deleted_at_stamp), then mode now, func_postgres_update on the request's database with the table's formats (the ids updated), or a broker mode, one object_update job.
+    owner_id (for /my, the user) limits it to rows whose ownership_column is theirs."""
     app_state = request.app.state
+    func_route_param_removed_check(request=request, names=BROKER_REMOVED)
+    obj_list = await func_object_deleted_at_stamp(client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, table=table, obj_list=obj_list, user_id=request.state.user["id"])
+    if mode in app_state.config_queue_brokers: return await func_route_producer(request=request, broker=mode, task="object_update", payload={"table": table, "obj_list": obj_list, "created_by_id": owner_id, "ownership_column": ownership_column, "connection": request.state.connection})
     return await func_postgres_update(client_postgres=request.state.client_postgres, client_postgres_conn=None, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=request.state.cache_postgres_schema, column_regex=func_postgres_column_regex_read(app_state=app_state, table=table, connection=request.state.connection), table=table, obj_list=obj_list, created_by_id=owner_id, ownership_column=ownership_column)
 
 async def func_route_user_read(*, request: Request, params: dict) -> dict:
@@ -70,18 +88,15 @@ async def func_route_object_read_export(*, request: Request, group: str, params:
     generator = await func_postgres_read_export(client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, config_export_rows_max=app_state.config_export_rows_max, table=table, filter=filters, order=params["order"], column=params["column"], read_blocked=blocked, limit=params.get("limit"))
     return func_export_csv_response(content=generator, filename=f"{table}.csv")
 
-async def func_route_object_delete(*, request: Request, group: str, mode: str, table: str, ids: list, ownership_column: str = None) -> str:
-    """/my and /admin object-delete: the gate, then mode hard (rows deleted), soft (deleted_at, deleted_by_id set) or restore (admin only; cleared); for my, only the user's rows by ownership_column."""
+async def func_route_object_delete(*, request: Request, group: str, table: str, ids: list, ownership_column: str = None) -> str:
+    """/my and /admin object-delete: the gate, then the rows deleted (a soft delete is an update sending deleted_at); for my, only the user's rows by ownership_column."""
     app_state, user_id = request.app.state, request.state.user["id"]
+    func_route_delete_mode_check(request=request)
     func_object_table_users_check(table=table)
     func_object_access(app_state=app_state, connection=request.state.connection, table=table, group=group, action="delete", ownership_column=ownership_column)
     func_object_batch_check(app_state=app_state, items=ids)
     if group == "my": func_postgres_table_column_check(app_state=app_state, cache_postgres_schema=request.state.cache_postgres_schema, table=table, column=ownership_column, purpose="ownership tracking")
-    owner = {"ownership_column": ownership_column, "owner_id": user_id} if group == "my" else {}
-    if mode in ("soft", "restore"):    # deleted_at and deleted_by_id: Atom fills both (now(), the user), never the request
-        changed = await func_object_soft_delete(client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, table=table, ids=ids, user_id=user_id, mode=mode, **owner)
-        return f"{changed} ids {'soft deleted' if mode == 'soft' else 'restored'}"
-    deleted_count = await func_postgres_delete(client_postgres=request.state.client_postgres, client_postgres_conn=None, cache_postgres_schema=request.state.cache_postgres_schema, table=table, ids=ids, created_by_id=owner.get("owner_id"), ownership_column=ownership_column or "created_by_id")
+    deleted_count = await func_postgres_delete(client_postgres=request.state.client_postgres, client_postgres_conn=None, cache_postgres_schema=request.state.cache_postgres_schema, table=table, ids=ids, created_by_id=user_id if group == "my" else None, ownership_column=ownership_column or "created_by_id")
     return f"{deleted_count} ids deleted"
 
 async def func_route_table_column_groupby(*, request: Request, group: str, params: dict) -> dict:
@@ -114,6 +129,6 @@ async def func_route_login_otp(*, request: Request, ob: dict, field: str) -> dic
     return await func_totp_login_finish(app_state=app_state, user=user)
 
 async def func_route_producer(*, request: Request, broker: str, task: str, payload: dict) -> Any:
-    """A route's job sent on broker (?broker=...) with the app's producers (func_producer_send): the queue_job id for postgres, the broker's answer for the others."""
+    """A route's job sent on broker (a broker mode) with the app's producers (func_producer_send): the queue_job id for postgres, the broker's answer for the others."""
     app_state = request.app.state
     return await func_producer_send(broker=broker, client_celery_producer=app_state.client_celery_producer, client_kafka_producer=app_state.client_kafka_producer, client_rabbitmq_producer=app_state.client_rabbitmq_producer, client_redis_producer=app_state.client_redis_dict.get("queue"), client_postgres=app_state.client_postgres_dict.get("master"), task=task, payload=payload)

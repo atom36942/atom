@@ -64,7 +64,7 @@ By `config.py` section. Keys whose name says it all (credentials, URLs, regions,
 | `config_background_task_max` | `100` | `?is_background=true` tasks at once per worker; past it 503 |
 
 ### database
-`config_postgres_url_dict`, `config_redis_url_dict`, `config_mssql_url_dict`, `config_clickhouse_url_dict` are filled from `config_<db>_url_<name>` lines, never set by hand. `config_mongodb_url` opens `client_mongodb`. Redis names `api_response` (response cache), `user_state` (role and status lookups), `ratelimiter` and `queue` are Atom's; any other name is a project connection in `client_redis_dict` ([redis.md](redis.md)).
+`config_postgres_url_dict`, `config_redis_url_dict`, `config_mssql_url_dict`, `config_clickhouse_url_dict` are filled from `config_<db>_url_<name>` lines, never set by hand. Redis names `api_response` (response cache), `user_state` (role and status lookups), `ratelimiter` and `queue` are Atom's; any other name is a project connection in `client_redis_dict` ([redis.md](redis.md)).
 
 ### auth
 | Key | Default | Meaning |
@@ -84,7 +84,7 @@ By `config.py` section. Keys whose name says it all (credentials, URLs, regions,
 | `config_signup_allowed_roles` | `[]` | Roles public signup (and new OTP/OIDC users) may take; `[]` turns signup off; role 1 always refused ([auth.md](auth.md)) |
 | `config_login_allowed_roles` | `["*"]` | Roles that may log in |
 | `config_users_role_label` | `{1: "Admin"}` | Role labels (`/info` `int_mapping.master.users.role`); startup refuses one without `1` |
-| `config_is_user_delete` | `False` | Allows `mode=hard` on the user delete routes (the database also needs `users` out of `control.row.delete_disabled`); `mode=soft` needs neither |
+| `config_is_user_delete` | `False` | Allows the user delete routes (the database also needs `users` out of `control.row.delete_disabled`); a soft delete (an update sending `deleted_at`) needs neither |
 | `config_api_global_user_check_deleted`, `_deactivated` | `"token"` | The deleted and deactivated check on every route with a credential, as a [mode](#modes); `None`: only routes that set their own. A route's own key wins. Login and `/my/token-refresh` always refuse such users |
 | `config_retention_day_user_soft_deleted` | `30` | Days before `script/worker_users_delete.py` purges a soft-deleted user's data (it purges at start, then hourly) |
 
@@ -163,7 +163,7 @@ By `config.py` section. Keys whose name says it all (credentials, URLs, regions,
 ### queue, webhook
 | Key | Default | Meaning |
 |---|---|---|
-| `config_queue_brokers` | `redis`, `rabbitmq`, `kafka`, `celery` | Brokers `?broker=` accepts on `/my/object-create` and `-update`; the Postgres queue is used from a project's own route |
+| `config_queue_brokers` | `redis`, `rabbitmq`, `kafka`, `celery` | Broker values of `mode` on the object create and update routes ([write-mode.md](write-mode.md)); the Postgres queue is used from a project's own route |
 | `config_queue_concurrency` | `10` | Jobs a consumer runs at once |
 | `config_queue_retry_max` | `3` | Retries before a job is kept as failed (Postgres: `status` 2; brokers: `<task>_failed`) |
 | `config_queue_retry_wait_sec` | `2` | First retry wait, doubled each time |
@@ -193,7 +193,6 @@ Credentials: `config_resend_url`, `config_resend_key`, `config_fast2sms_url`, `c
 
 ### table
 - `config_public_create_honeypot` (`"website"`): a hidden form field only bots fill; `/public/object-create` refuses a row where it has a value and drops it when empty. `None` turns it off.
-- `config_mongodb_my_create_allowed` (`{"test": ["post"]}`): collections `/my/mongodb-object-create` may write, `{database: [collection]}`.
 
 ## config_api
 One entry per route and method, keyed `"METHOD /path"`: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, or `WS` for a websocket (`"GET /info"`, `"WS /my/message-socket"`); a path that answers several methods has one entry each, and HEAD gets the GET entry. A path with `{name}` covers every path it matches; an exact path is looked up first. A request to no route gets no entry, no checks and no log row. Startup refuses a plain `"/path"` key (naming its new key; `venv/bin/python -m script.config_api_method` rewrites a project's), a route method without an entry, an entry without a route, a repeated `id`, a project id under 200, an unknown key, an `/admin/*` route with neither `user_check_permission` nor `user_check_role`, and a role, permission or user check with an empty `auth` ([backend.md](backend.md)).
@@ -282,7 +281,7 @@ Another database's schema is written whole, as above. Master's is written in `co
 
 Any other key stops startup. The API keys bind only Atom's table routes (through `func_object_access`) and, for `users`, the user routes.
 
-Audit columns need no key: `created_at` (`now()`), `created_by_id` (the token's user; the owner), `updated_at` (trigger, `control.global.is_updated_at_set`), `updated_by_id`, `deleted_at`, `deleted_by_id` (soft delete) are filled by Atom or the database; a request sending one gets 400 (`AUDIT_COLUMNS` in `function/object.py`).
+Audit columns need no key: `created_at` (`now()`), `created_by_id` (the token's user; the owner), `updated_at` (trigger, `control.global.is_updated_at_set`), `updated_by_id`, `deleted_at`, `deleted_by_id` (soft delete) are filled by Atom or the database; a request sending one gets 400 (`AUDIT_COLUMNS` in `function/object.py`), except `deleted_at` on an update, whose value Atom replaces ([delete.md](delete.md)).
 
 ### Users columns
 Users live in `master` only. Three flat settings in `# auth` plus the column keys say what the user routes do with a column:
@@ -335,7 +334,7 @@ One per database, four parts in this order; every part and key is optional (a ke
 
 A table not listed is closed to that tier and action, admin included: 403 naming the fix (`add "task" to control.tier.my.delete in config_postgres_schema_master`). An `/admin` table route needs both its id in `users.permissions` and the table in `tier.admin.<action>`. `["*"]`, alone, only in the `tier.admin` lists. Each route checks the `control` of the database it runs on (`?connection=`), with no fallback to master. A `relation=` read needs the tier's read on every joined table. `users` is in no write list: its rows change only through the user routes (`/admin/postgres-import` still imports it under `["*"]`, hashing passwords).
 
-Bound by `control` and the column keys: the `/public`, `/private`, `/my`, `/admin` `object-*` and `table-column-*` routes, `relation=` joins and `/admin/postgres-import`. Not bound: the query runners and query AI, PgWeb, the `/admin/postgres-*-read` info routes, user and `/auth` routes, message routes, ClickHouse, SQL Server and MongoDB routes, and project routes (unless they call `func_object_access`).
+Bound by `control` and the column keys: the `/public`, `/private`, `/my`, `/admin` `object-*` and `table-column-*` routes, `relation=` joins and `/admin/postgres-import`. Not bound: the query runners and query AI, PgWeb, the `/admin/postgres-*-read` info routes, user and `/auth` routes, message routes, ClickHouse and SQL Server routes, and project routes (unless they call `func_object_access`).
 
 Startup refuses: an unknown part or key; `*` outside `tier.admin` or with other names; a `table` or `row` key naming a table not in `table`; `users` in a write list; `row.update_disabled` on `users`, `otp`, `script_run` or `queue_job`; an update list on a table in `row.update_disabled` or a delete list on one in `row.delete_disabled`; a `tier.my` list on a table without `created_by_id` (or, for read, update and delete, a column with that `ownership`); `table.retention_day` on `users`, `config`, a table in `row.delete_disabled` or `row.delete_max`, a protected table, or one without `created_at`; and, once the tables are read, a tier list naming a table missing from that database. A project keeps Atom's tables in the `my`, `public` and `private` lists; the `admin` lists are its to narrow.
 

@@ -6,7 +6,7 @@ Background jobs. Postgres is the default broker (table `queue_job`, no other ser
 
 | Broker | Setting | Producer client | Notes |
 |---|---|---|---|
-| Postgres (default) | `config_postgres_url_master` | the master pool | Sent by a project's own code (`func_producer_send(broker="postgres", ...)`), run by its own consumer; webhooks use it. Not a `?broker=` value |
+| Postgres (default) | `config_postgres_url_master` | the master pool | Sent by a project's own code (`func_producer_send(broker="postgres", ...)`), run by its own consumer; webhooks use it. Not a `mode` value |
 | Redis | `config_redis_url_queue` | `client_redis_dict["queue"]` | Lists; one consumer per task |
 | RabbitMQ | `config_rabbitmq_url` | `client_rabbitmq_producer` | Acknowledged queues |
 | Kafka | `config_kafka_url` (`config_kafka_username`, `config_kafka_password`) | `client_kafka_producer` | Partitioned log |
@@ -14,7 +14,7 @@ Background jobs. Postgres is the default broker (table `queue_job`, no other ser
 
 ## Sending a job
 
-`POST /my/object-create?table=report&broker=redis` and `PUT /my/object-update?...&broker=...` send the write as a job (task `object_create` / `object_update`) and answer at once. `broker` must be in `config_queue_brokers` (`redis`, `rabbitmq`, `kafka`, `celery`); a single create or update on Postgres is written in the request, since queuing it there only adds writes. A request on another database (`?connection=`) puts that database's name in the payload, and the consumer writes there.
+A broker `mode` on an object create or update (`POST /my/object-create?table=report&mode=redis`, `PUT /admin/object-update?...&mode=kafka`, [write-mode.md](write-mode.md)) sends the write as a job (task `object_create` / `object_update`) and answers at once, after every check of the route. The broker must be in `config_queue_brokers` (`redis`, `rabbitmq`, `kafka`, `celery`); a single create or update on Postgres is written in the request, since queuing it there only adds writes. A request on another database (`?connection=`) puts that database's name in the payload, and the consumer writes there.
 
 In-process instead: `?is_background=true` on a route that opts in (`"is_background": True`; Atom's: `/my/object-create`, `/my/object-update`, `/admin/object-create`, `/admin/object-update`, `/admin/postgres-import`; elsewhere 400). The answer is `202 added in background`, the route runs in a tracked task (cancelled at shutdown), at most `config_background_task_max` per worker (503 past it). Errors are only printed and never retried: use a queue for work that must not be lost.
 
@@ -24,8 +24,8 @@ In-process instead: `?is_background=true` on a route that opts in (`"is_backgrou
 
 | Task | Sent by | Handled by |
 |---|---|---|
-| `object_create` | `POST /my/object-create?broker=...` | `func_consumer_object_create` |
-| `object_update` | `PUT /my/object-update?broker=...` | `func_consumer_object_update` |
+| `object_create` | `POST /<tier>/object-create?mode=<broker>` | `func_consumer_object_create` |
+| `object_update` | `PUT /<tier>/object-update?mode=<broker>` | `func_consumer_object_update` |
 
 A new task is one `func_consumer_<name>(*, payload, context)` plus its line in `func_consumer_tasks`; every broker script then runs it. A project's own consumer goes in `script_extend/` and calls `func_consumer_broker_run` with its own function.
 
@@ -52,7 +52,6 @@ At least once: a job counts as done only after its function returns. After the l
 | Celery | one job per worker process (`solo` pool), acknowledged late | done; retried by Celery with the same waits | queue `<task>_failed` |
 
 - A job may run twice (a consumer stopping between the work and the "done"): make every job safe to repeat; for creates, a unique column turns a repeat into a failed job instead of a duplicate row.
-- Queued creates are written at once, whatever `mode` the call had.
 - Postgres: any number of consumers per task. A new job wakes them through `pg_notify('atom_queue_job', <task>)` on commit, otherwise they look every second. A killed consumer's transaction rolls back and the job waits again. A server `idle_in_transaction_session_timeout` shorter than the longest job makes it run again. Resend a failed job: `UPDATE queue_job SET status = 1, attempt = 0, run_at = now() WHERE id = <id>`.
 - Redis: one consumer per task, holding a `<task>_consumer` key renewed every 20 s (60 s expiry). A second one waits as a standby and takes over when the first stops, or within 60 s after a crash; a consumer that finds its task taken after a stall stops taking jobs. Scale with `config_queue_concurrency`, or use RabbitMQ for several consumers. Redis queue lists are not prefixed with the app name: give each app its own `config_redis_url_queue`, and never let that Redis evict keys.
 - Kafka: one group per task (`atom_<task>`); its consumers split the partitions. A new group starts at the oldest message.

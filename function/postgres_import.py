@@ -4,6 +4,7 @@ import asyncpg
 from starlette.datastructures import State
 from .client import func_client_check
 from .object import func_object_access
+from .object import func_object_deleted_at_stamp
 from .postgres_crud import func_postgres_create
 from .postgres_crud import func_postgres_delete
 from .postgres_crud import func_postgres_update
@@ -27,6 +28,7 @@ async def func_postgres_import(*, app_state: State, mode: str, table: str, file:
                 if mode in ("update", "delete") and any("id" not in obj for obj in ol): raise Exception(f"CSV format error: Postgres {mode} requires 'id' column")
                 if mode in ("create", "update"): func_object_access(app_state=app_state, connection=connection, table=table, group="admin", action=mode, obj_list=ol)
                 if (audit := {"create": "created_by_id", "update": "updated_by_id"}.get(mode)) and user_id is not None and audit in cache_postgres_schema.get(table, {}): ol = [{**obj, audit: user_id} for obj in ol]
+                if mode == "update": ol = await func_object_deleted_at_stamp(client_postgres=None, client_postgres_conn=conn, cache_postgres_schema=cache_postgres_schema, table=table, obj_list=ol, user_id=user_id)    # a deleted_at column soft deletes (any value) or restores (empty)
                 if mode == "create":
                     await func_postgres_create(client_postgres=client_postgres, client_postgres_conn=conn, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=cache_postgres_schema, buffer_postgres=app_state.buffer_postgres_create, column_regex=func_postgres_column_regex_read(app_state=app_state, table=table, connection=connection), buffer_limit=func_postgres_buffer_limit_read(app_state=app_state, table=table, connection=connection), mode="now", table=table, obj_list=ol)
                 elif mode == "update":

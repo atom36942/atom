@@ -96,12 +96,6 @@ def func_client_redis(*, url: str, max_connections: int = 100, timeout_sec: floa
     client.atom_key_prefix = key_prefix
     return client
 
-def func_client_mongodb(*, url: str):
-    """pymongo's asyncio client (it connects on first use; close() is awaited)."""
-    if not url: return None
-    from pymongo import AsyncMongoClient
-    return AsyncMongoClient(url)
-
 async def func_client_mssql(*, dsn: str, min_size: int = 1, max_size: int = 10, recycle_sec: int = 1800):
     """Initialize MSSQL connection pool; idle connections older than recycle_sec are reopened. Autocommit: aioodbc returns a connection to the pool without a rollback, so a read or a failed write must not leave a transaction open for the next request."""
     if not dsn: return None
@@ -236,7 +230,6 @@ def func_client_registry(*, app_state: State) -> dict:
         "client_redis_dict": (lambda: {name: func_client_redis(url=url, key_prefix=redis_key_prefix) for name, url in (app_state.config_redis_url_dict or {}).items() if url}, lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: client.aclose())),
         "client_mssql_dict": (lambda: func_client_dict_open(url_dict=app_state.config_mssql_url_dict, client_open=lambda name, url: func_client_mssql(dsn=url, **func_client_pool_size(app_state=app_state, db="mssql", name=name), recycle_sec=app_state.config_mssql_pool_recycle_sec), client_close=lambda client: func_client_wait_close(client=client)), lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: func_client_wait_close(client=client))),
         "client_clickhouse_dict": (lambda: func_client_dict_open(url_dict=app_state.config_clickhouse_url_dict, client_open=lambda name, url: func_client_clickhouse(dsn=url), client_close=lambda client: client.close()), lambda clients: func_client_dict_close(clients=clients, client_close=lambda client: client.close())),
-        "client_mongodb": (lambda: func_client_mongodb(url=app_state.config_mongodb_url), lambda client: client.close()),
         "client_s3": (lambda: func_client_aws(service="s3", region_name=app_state.config_aws_s3_region_name, **aws), lambda client: func_client_aws_close(client=client)),
         "client_sns": (lambda: func_client_aws(service="sns", region_name=app_state.config_aws_sns_region_name, **aws), lambda client: func_client_aws_close(client=client)),
         "client_ses": (lambda: func_client_aws(service="ses", region_name=app_state.config_aws_ses_region_name, **aws), lambda client: func_client_aws_close(client=client)),

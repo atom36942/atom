@@ -58,13 +58,12 @@ async def func_api_my_api_usage_read(*, request: Request):
 @router.post("/my/object-create")
 async def func_api_my_object_create(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"], "default": "now"}, {"name": "broker", "type": "str", "allowed": app_state.config_queue_brokers}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"] + app_state.config_queue_brokers, "default": "now"}])
     obj_list = await app_state.func_request_object_list_read(request=request)
     app_state.func_object_batch_check(app_state=app_state, items=obj_list)
     app_state.func_object_access(app_state=app_state, connection=request.state.connection, table=oq["table"], group="my", action="create", obj_list=obj_list)
     app_state.func_postgres_table_column_check(app_state=app_state, cache_postgres_schema=request.state.cache_postgres_schema, table=oq["table"], column="created_by_id", purpose="ownership tracking")
     obj_list = app_state.func_request_audit_fields_add(request=request, obj_list=obj_list, field="created_by_id")
-    if oq["broker"]: return {"status": 1, "message": await app_state.func_route_producer(request=request, broker=oq["broker"], task="object_create", payload={"mode": oq["mode"], "table": oq["table"], "obj_list": obj_list, "connection": request.state.connection})}
     return {"status": 1, "message": await app_state.func_route_object_create(request=request, table=oq["table"], mode=oq["mode"], obj_list=obj_list)}
 
 @router.get("/my/object-read")
@@ -82,7 +81,7 @@ async def func_api_my_object_read_export(*, request: Request):
 @router.put("/my/object-update")
 async def func_api_my_object_update(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ownership_column", "type": "str", "allowed": app_state.cache_ownership_column_update, "default": "created_by_id"}, {"name": "broker", "type": "str", "allowed": app_state.config_queue_brokers}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ownership_column", "type": "str", "allowed": app_state.cache_ownership_column_update, "default": "created_by_id"}, {"name": "mode", "type": "str", "allowed": ["now"] + app_state.config_queue_brokers, "default": "now"}])
     app_state.func_object_table_users_check(table=oq["table"])
     obj_list = await app_state.func_request_object_list_read(request=request)
     app_state.func_object_batch_check(app_state=app_state, items=obj_list)
@@ -91,8 +90,7 @@ async def func_api_my_object_update(*, request: Request):
     obj_list = app_state.func_request_audit_fields_add(request=request, obj_list=obj_list, field="updated_by_id")
     created_by_id = request.state.user["id"]
     app_state.func_postgres_table_column_check(app_state=app_state, cache_postgres_schema=request.state.cache_postgres_schema, table=oq["table"], column=oq["ownership_column"], purpose="ownership tracking")
-    if oq["broker"]: return {"status": 1, "message": await app_state.func_route_producer(request=request, broker=oq["broker"], task="object_update", payload={"table": oq["table"], "obj_list": obj_list, "created_by_id": created_by_id, "ownership_column": oq["ownership_column"], "connection": request.state.connection})}
-    return {"status": 1, "message": await app_state.func_route_object_update(request=request, table=oq["table"], obj_list=obj_list, owner_id=created_by_id, ownership_column=oq["ownership_column"])}
+    return {"status": 1, "message": await app_state.func_route_object_update(request=request, table=oq["table"], mode=oq["mode"], obj_list=obj_list, owner_id=created_by_id, ownership_column=oq["ownership_column"])}
 
 @router.put("/my/user-update")
 async def func_api_my_user_update(*, request: Request):
@@ -102,22 +100,21 @@ async def func_api_my_user_update(*, request: Request):
     if "id" in ob and str(ob["id"]) != str(user_id): raise app_state.func_api_error(message="ownership issue: cannot update other users", status_code=403)
     write_blocked_my = app_state.func_object_write_blocked(app_state=app_state, table="users", group="my")
     values = await app_state.func_user_update_check(client_postgres=request.state.client_postgres, obj=ob, is_admin=False, is_otp_required=True, update_alone_column=app_state.cache_users_access["update_alone"], write_blocked_all=[c for c in write_blocked_my if c in app_state.func_object_write_blocked(app_state=app_state, table="users", group="admin")], write_blocked_my=write_blocked_my, config_otp_expire_sec=app_state.config_otp_expire_sec, config_otp_static=app_state.config_otp_static, config_otp_attempt_max=app_state.config_otp_attempt_max)
-    await app_state.func_postgres_update(client_postgres=request.state.client_postgres, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=request.state.cache_postgres_schema, column_regex=app_state.func_postgres_column_regex_read(app_state=app_state, table="users"), table="users", obj_list=[{**values, "id": user_id, "updated_by_id": user_id}], created_by_id=None, client_postgres_conn=None)
+    obj_list = await app_state.func_object_deleted_at_stamp(client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, table="users", obj_list=[{**values, "id": user_id, "updated_by_id": user_id}], user_id=user_id)    # deleted_at: the user soft deletes their own account; only an admin restores it
+    await app_state.func_postgres_update(client_postgres=request.state.client_postgres, client_password_hasher=app_state.client_password_hasher, cache_postgres_schema=request.state.cache_postgres_schema, column_regex=app_state.func_postgres_column_regex_read(app_state=app_state, table="users"), table="users", obj_list=obj_list, created_by_id=None, client_postgres_conn=None)
     return {"status": 1, "message": "user updated"}
 
 @router.delete("/my/user-delete")
 async def func_api_my_user_delete(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "mode", "type": "str", "allowed": ["hard", "soft"], "default": "hard"}])
-    if oq["mode"] == "soft":    # the user deletes their own account: deleted_at = now(), deleted_by_id = themselves; only an admin restores it
-        return {"status": 1, "message": await app_state.func_user_soft_delete(client_postgres=request.state.client_postgres, user_id=request.state.user["id"], actor_id=request.state.user["id"], mode="soft")}
+    app_state.func_route_delete_mode_check(request=request)
     return {"status": 1, "message": await app_state.func_user_delete(client_postgres=request.state.client_postgres, user_id=request.state.user["id"], config_is_user_delete=app_state.config_is_user_delete)}
 
 @router.delete("/my/object-delete")
 async def func_api_my_object_delete(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ids", "type": "list:int", "required": True}, {"name": "ownership_column", "type": "str", "allowed": app_state.cache_ownership_column_delete, "default": "created_by_id"}, {"name": "mode", "type": "str", "allowed": ["hard", "soft"], "default": "hard"}])
-    return {"status": 1, "message": await app_state.func_route_object_delete(request=request, group="my", mode=oq["mode"], table=oq["table"], ids=oq["ids"], ownership_column=oq["ownership_column"])}
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ids", "type": "list:int", "required": True}, {"name": "ownership_column", "type": "str", "allowed": app_state.cache_ownership_column_delete, "default": "created_by_id"}])
+    return {"status": 1, "message": await app_state.func_route_object_delete(request=request, group="my", table=oq["table"], ids=oq["ids"], ownership_column=oq["ownership_column"])}
 
 @router.delete("/my/object-delete-all")
 async def func_api_my_object_delete_all(*, request: Request):
@@ -132,7 +129,7 @@ async def func_api_my_object_delete_all(*, request: Request):
 @router.get("/my/message-inbox-read")
 async def func_api_my_message_inbox_read(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "mode", "type": "str", "required": True, "allowed": ["all", "unread", "read"]}, {"name": "order", "type": "str", "default": "id desc"}, {"name": "limit", "type": "int", "default": app_state.config_sql_read_rows_default}] + PAGE)
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "mode", "type": "str", "allowed": ["all", "unread", "read"], "default": "all"}, {"name": "order", "type": "str", "default": "id desc"}, {"name": "limit", "type": "int", "default": app_state.config_sql_read_rows_default}] + PAGE)
     blocked = app_state.func_object_access(app_state=app_state, connection=request.state.connection, table="message", group="my", action="read")
     return {"status": 1, "message": await app_state.func_message_inbox_read(client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, user_id=request.state.user["id"], mode=oq["mode"], order=oq["order"], limit=oq["limit"], after=oq.get("after"), page=oq.get("page"), read_blocked=blocked, config_sql_read_rows_max=app_state.config_sql_read_rows_max, config_page_offset_max=app_state.config_page_offset_max)}
 
@@ -149,14 +146,6 @@ async def func_api_my_message_thread_delete(*, request: Request):
     oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "user_id", "type": "int", "required": True}])
     app_state.func_object_access(app_state=app_state, connection=request.state.connection, table="message", group="my", action="delete_all")
     return {"status": 1, "message": {"deleted_count": await app_state.func_message_thread_delete(client_postgres=request.state.client_postgres, user_id=request.state.user["id"], other_user_id=oq["user_id"])}}
-
-@router.post("/my/mongodb-object-create")
-async def func_api_my_mongodb_object_create(*, request: Request):
-    app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "database", "type": "str", "required": True}, {"name": "table", "type": "str", "required": True}], strict=True, reject_unknown=True)
-    obj_list = await app_state.func_request_object_list_read(request=request)
-    app_state.func_object_batch_check(app_state=app_state, items=obj_list)
-    return {"status": 1, "message": await app_state.func_mongodb_create(client_mongodb=app_state.client_mongodb, config_mongodb_my_create_allowed=app_state.config_mongodb_my_create_allowed, database=oq["database"], table=oq["table"], obj_list=obj_list, user_id=request.state.user["id"])}
 
 @router.post("/my/blob-delete-url")
 async def func_api_my_blob_delete_url(*, request: Request):

@@ -20,7 +20,6 @@ config_postgres_url_dict = {}
 config_redis_url_dict = {}
 config_mssql_url_dict = {}
 config_clickhouse_url_dict = {}
-config_mongodb_url = None
 
 # auth
 config_root_user_password = None
@@ -199,7 +198,6 @@ config_sentry_traces_sample_rate = 0.05
 
 # table
 config_public_create_honeypot = "website"
-config_mongodb_my_create_allowed = {"test": ["post"]}
 
 # dict
 config_options = {
@@ -541,7 +539,6 @@ config_api = {
 "GET /my/message-thread-read": {"id": 32, "auth": ["jwt"], "is_connection_param": True},
 "WS /my/message-socket": {"id": 33, "is_active": False},
 "DELETE /my/message-thread-delete": {"id": 108, "auth": ["jwt"], "is_connection_param": True},
-"POST /my/mongodb-object-create": {"id": 34, "auth": ["jwt"]},
 "POST /my/blob-preview-url-read": {"id": 35, "auth": ["jwt"]},
 "DELETE /my/blob-delete-all": {"id": 36, "auth": ["jwt"]},
 "POST /my/blob-delete-url": {"id": 37, "auth": ["jwt"]},
@@ -587,11 +584,10 @@ config_api = {
 "GET /admin/table-column-groupby": {"id": 73, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True, "is_disable_cache": True},
 "GET /admin/table-column-distinct": {"id": 74, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 10, "is_per_user": False}, "is_connection_param": True, "is_disable_cache": True},
 "POST /admin/postgres-import": {"id": 75, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "is_connection_param": True, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}, "is_background": True},
-"POST /admin/mongodb-import": {"id": 76, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 "POST /admin/blob-container-sas-create": {"id": 77, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 "POST /admin/blob-preview-url-read": {"id": 78, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}},
 "GET /admin/blob-container-read": {"id": 79, "auth": ["jwt"], "user_check_permission": {"mode": "token"}},
-"POST /admin/blob-container-update": {"id": 80, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
+"POST /admin/blob-container-write": {"id": 80, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 "POST /admin/blob-delete-url": {"id": 81, "auth": ["jwt"], "user_check_permission": {"mode": "realtime"}, "user_check_deactivated": {"mode": "realtime"}, "rate_limit": {"mode": "inmemory", "limit": 60, "window_sec": 60}},
 "GET /admin/postgres-info-read": {"id": 82, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "cache": {"mode": "inmemory", "ttl_sec": 300, "is_per_user": False}, "is_connection_param": True},
 "GET /admin/postgres-schema-read": {"id": 83, "auth": ["jwt"], "user_check_permission": {"mode": "token"}, "is_connection_param": True},

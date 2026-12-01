@@ -21,7 +21,6 @@ openai==3.57.0
 orjson==3.13.0
 psutil==7.2.2
 pydantic==2.14.4
-pymongo==4.20.1
 python-dotenv==1.2.4
 python-multipart==0.0.34
 redis==8.1.0

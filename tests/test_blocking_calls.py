@@ -10,7 +10,7 @@ from function.email import func_email_send
 from function.otp import func_otp_send_email
 from function.otp import func_otp_send_mobile
 from function.producer import func_producer_send
-from function.blob import func_blob_container_update
+from function.blob import func_blob_container_write
 
 
 def slow(result=None):
@@ -66,7 +66,7 @@ class BlockingCallTests(unittest.IsolatedAsyncioTestCase):
             "azure sms otp": func_otp_send_mobile(app_state=state, service="azure", mobile="+911234567890", otp=123456),
             "ses email": func_email_send(app_state=state, service="ses", sender="a@b.c", to=["d@e.f"], subject="s", text="t"),
             "azure email": func_email_send(app_state=state, service="azure", sender="a@b.c", to=["d@e.f"], subject="s", text="t"),
-            "s3 empty bucket": func_blob_container_update(client_s3=s3, client_azure_blob=None, config_aws_s3_region_name="ap-south-1", service="s3", container="c", mode="empty"),
+            "s3 empty bucket": func_blob_container_write(client_s3=s3, client_azure_blob=None, config_aws_s3_region_name="ap-south-1", service="s3", container="c", mode="empty"),
             "celery enqueue": func_producer_send(broker="celery", client_celery_producer=celery, client_kafka_producer=None, client_rabbitmq_producer=None, client_redis_producer=None, task="jobs", payload={}),
         }
         for name, coroutine in calls.items():
@@ -83,9 +83,9 @@ class BlockingCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_s3_empty_deletes_every_page(self):
         delete = AsyncMock(return_value={})
         s3 = SimpleNamespace(get_paginator=lambda name: Pages([{"Contents": [{"Key": "a"}]}, {"Contents": [{"Key": "b"}, {"Key": "c"}]}, {}]), delete_objects=delete)
-        res = await func_blob_container_update(client_s3=s3, client_azure_blob=None, config_aws_s3_region_name="x", service="s3", container="c", mode="empty")
+        res = await func_blob_container_write(client_s3=s3, client_azure_blob=None, config_aws_s3_region_name="x", service="s3", container="c", mode="empty")
         self.assertEqual(res["deleted_count"], 3)
         self.assertEqual(delete.await_count, 2)
         delete.return_value = {"Errors": [{"Key": "a"}]}
         with self.assertRaisesRegex(Exception, "S3 delete failed"):
-            await func_blob_container_update(client_s3=SimpleNamespace(get_paginator=lambda name: Pages([{"Contents": [{"Key": "a"}]}]), delete_objects=delete), client_azure_blob=None, config_aws_s3_region_name="x", service="s3", container="c", mode="empty")
+            await func_blob_container_write(client_s3=SimpleNamespace(get_paginator=lambda name: Pages([{"Contents": [{"Key": "a"}]}]), delete_objects=delete), client_azure_blob=None, config_aws_s3_region_name="x", service="s3", container="c", mode="empty")

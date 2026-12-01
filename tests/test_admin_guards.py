@@ -5,7 +5,7 @@ import config
 from function.postgres_query_runner import func_postgres_write_sql_check
 
 API = {key.partition(" ")[2]: cfg for key, cfg in config.config_api.items()}    # Atom's entries by path (each of its paths answers one method)
-ADMIN_WRITES = {"blob-container-update", "blob-delete-url", "blob-container-sas-create", "clickhouse-query-runner-write", "mssql-query-runner-write", "postgres-query-runner-write", "mongodb-import", "object-create", "object-delete", "object-update", "postgres-import", "postgres-slow-queries-reset", "user-create", "user-delete", "user-update", "webhook-create"}
+ADMIN_WRITES = {"blob-container-write", "blob-delete-url", "blob-container-sas-create", "clickhouse-query-runner-write", "mssql-query-runner-write", "postgres-query-runner-write", "object-create", "object-delete", "object-update", "postgres-import", "postgres-slow-queries-reset", "user-create", "user-delete", "user-update", "webhook-create"}
 
 
 class AdminGuardTests(unittest.TestCase):

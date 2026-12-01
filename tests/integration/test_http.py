@@ -54,7 +54,7 @@ class HttpIntegrationTests(AppTestCase):
             self.assertEqual((chunked.status_code, chunked.json()["message"]), (413, "request body too large, limit 1 KB"), "no Content-Length: counted as it arrives")
             self.assertEqual(self.client.post("/my/object-create", params={"table": "test"}, json=big, headers=self.auth()).status_code, 413)
             self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM test WHERE length(title) = 2000")[0]["n"], 0)
-            upload = lambda size: self.client.post("/admin/postgres-import", data={"mode": "create", "table": "test", "padding": "y" * size}, files={"file": ("rows.csv", b"title\n")}, headers=self.auth(self.admin_token))    # a header-only CSV: no rows left behind
+            upload = lambda size: self.client.post("/admin/postgres-import", params={"mode": "create"}, data={"table": "test", "padding": "y" * size}, files={"file": ("rows.csv", b"title\n")}, headers=self.auth(self.admin_token))    # a header-only CSV: no rows left behind
             self.assertEqual(upload(1500).status_code, 200, "an upload uses the larger form limit")
             self.assertEqual(upload(3000).status_code, 413)
             self.assertEqual(self.client.post("/public/object-create", params={"table": "test"}, json={"title": "small"}).status_code, 200)

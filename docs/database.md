@@ -52,7 +52,7 @@ On such a database: reads work when `control` lists the table for that tier; a w
 | `<name>` without a `config_postgres_url_<name>` | 404 |
 | `connection` on a route without the flag | 400 `connection not allowed on this route` |
 
-One rule: every route that takes a `table` (reads and writes, all four tiers) is flagged and checks that database's `control`; the Postgres tools (schema, info, slow queries, query runners, query AI, import, Monitor's Database tab) take it too and are checked by permission id. `config_api` is the source of truth; a project flags its own routes the same way. User routes and `/my/mongodb-object-create` take no `connection`. SQL Server and ClickHouse routes pick their server with a body field also named `connection`.
+One rule: every route that takes a `table` (reads and writes, all four tiers) is flagged and checks that database's `control`; the Postgres tools (schema, info, slow queries, query runners, query AI, import, Monitor's Database tab) take it too and are checked by permission id. `config_api` is the source of truth; a project flags its own routes the same way. User routes take no `connection`. SQL Server and ClickHouse routes pick their server with a body field also named `connection`.
 
 Writes on another database check its `control` write lists (`tier.admin.create`, `tier.my.update`, ...) and its columns (`created_by_id`, `updated_by_id`, the ownership column); buffered rows are flushed there and queued jobs carry its name. Give each URL only the rights it needs.
 ```bash
@@ -105,7 +105,7 @@ The plan reads the catalog read-only, changes nothing, and flags changes that lo
 | Login | Nothing: users stay on master |
 | Admin routes | The route's id in `users.permissions` and the table in `control.tier.admin` (`["*"]` = every table) |
 | Other routes | The tables in `control.tier.<tier>.<action>`; `/my` writes need `created_by_id` (and `updated_by_id` for update), `/public/object-create` `created_by_id` |
-| Buffered writes | `mode=buffer`, `control.table.buffer_limit`, `config_postgres_buffer_flush_auto_sec_<name>` ([buffered writes](#buffered-writes)) |
+| Buffered writes | `mode=buffer` ([write-mode.md](write-mode.md)), `control.table.buffer_limit`, `config_postgres_buffer_flush_auto_sec_<name>` ([buffered writes](#buffered-writes)) |
 | Retention | `control.table.retention_day` (needs `created_at`), or a TimescaleDB policy in `sql` |
 | Guards | `control.global.is_truncate_disabled` (on by default), `row.update_disabled`, `row.delete_disabled`, `row.delete_max` (never on a hypertable) |
 | Check | `script.postgres_schema_plan --db <name>`; `GET /admin/postgres-schema-read?connection=<name>` |
@@ -130,7 +130,7 @@ A read-only transaction blocks data and schema changes, not every side effect (`
 - every pool runs with `default_transaction_read_only=on`, so any write a route still attempts is refused by Postgres;
 - schema sync, the buffer flush task, `log_api` rows and the shutdown flushes are skipped.
 
-It does not stop writes to Redis, MongoDB, blob storage, queues, files, or Postgres connections opened by scripts and workers: do not run write consumers or the users-delete worker in a read-only deployment. Use a real read-only role as well.
+It does not stop writes to Redis, blob storage, queues, files, or Postgres connections opened by scripts and workers: do not run write consumers or the users-delete worker in a read-only deployment. Use a real read-only role as well.
 
 ## Buffered writes
 
