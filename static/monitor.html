@@ -80,13 +80,13 @@ dialog.dlg input:disabled{color:var(--muted);background:rgba(var(--hl),.02)}
 .input-clear-wrap>input{flex:1 1 auto;width:100%;min-width:0;padding-right:34px}
 dialog.dlg .input-clear-wrap>input{max-width:none;padding-right:36px}
 input[type="search"]::-webkit-search-cancel-button{display:none}
-.pw-wrap .input-clear{right:34px}.pw-wrap .input-clear-wrap>input,dialog.dlg .pw-wrap .input-clear-wrap>input{padding-right:64px}    /* a password field: the × left of the eye */    /* the browser's own ×: this page's × replaces it */
+.pw-wrap .input-clear-wrap>input,dialog.dlg .pw-wrap .input-clear-wrap>input{padding-right:66px}    /* a password field: the eye left of the ×, the × last like every field's, so the ×s line up */    /* the browser's own ×: this page's × replaces it */
 button.input-clear{position:absolute;top:50%;right:6px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text);opacity:.75;cursor:pointer}
 button.input-clear:hover{opacity:1;background:rgba(var(--hl),.1)}
 button.input-clear.search,button.input-clear.search:hover:not(:disabled){color:var(--danger);opacity:1;background:none}    /* a search box's ×: red in both themes, no fill on hover */
 button.input-clear[hidden]{display:none}
 button.input-clear svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
-dialog.dlg .pw-wrap input{padding-right:40px}
+dialog.dlg .pw-wrap input{padding-right:66px}
 dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14px;font-size:var(--fs);font-weight:500;border-radius:var(--radius)}
 .dlg-actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;background:var(--panel);border-top:1px solid var(--line-strong)}
 .dlg-x{width:30px;height:30px;margin:-4px -6px 0 0;padding:0;border:none;background:none;color:var(--dlg-head-ink);opacity:.8;display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -103,8 +103,8 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .kv textarea.kv-input{height:auto;min-height:60px;font-family:var(--font);font-size:var(--fs)}
 .field-help{margin:0;color:var(--muted);font-size:var(--fs-small)}
 .pw-wrap{position:relative;display:flex}
-.pw-wrap input{flex:1;padding-right:40px}
-.pw-eye{position:absolute;right:2px;z-index:1;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.pw-wrap input{flex:1;padding-right:66px}
+.pw-eye{position:absolute;right:32px;z-index:1;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .pw-eye:hover:not(:disabled){background:none;color:var(--text)}
 .pw-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .kv-btn{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -187,7 +187,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-input{position:relative;display:flex;align-items:center}
 .login-input>svg{position:absolute;left:11px;z-index:1;color:var(--muted);pointer-events:none}    /* above the field's × wrap */
 .login-input input{width:100%;padding-left:36px}
-.login-input.pw-wrap input{padding-right:40px}
+.login-input.pw-wrap input{padding-right:66px}
 .login-btn{width:100%;height:45px;margin-top:6px;border-radius:var(--radius);font-size:14px;border:none;background:var(--brand);color:#fff;font-weight:600}
 .login-card input{height:45px;border-radius:var(--radius);font-size:14px}    /* the apps' login card: 45px fields and button with the 8px corners, 14px text; label 8px over its field, 16px between fields, 22px to the button */
 .login-card .field{gap:8px}
@@ -452,7 +452,7 @@ const Page = (() => {
   let dialogOn = {}, dialogLocked = false, formResolve = null;
   // dialog({title, sub, body, actions, on: {buttonId: handler}}): a title, an optional subtitle, a body and actions only when there is something to do
   // a × on the right of every editable text field on the page (login, dialogs, search, the page's own fields, added later too), shown while it has text: it empties
-  // the field and keeps the focus (in a password field it sits left of the eye; locked fields and text areas get none)
+  // the field and keeps the focus (always the field's last icon, a password field's eye just left of it; locked fields and text areas get none)
   const inputClears = root => {
     for (const input of root.querySelectorAll('input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="url"],input[type="search"],input[type="number"],input[type="password"]')) {
       if (input.disabled || input.readOnly || input.closest(".input-clear-wrap") || input.parentElement?.querySelector(":scope > .clear-input-btn")) continue;    // already has its own × (the API page's parameter rows)
