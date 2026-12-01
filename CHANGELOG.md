@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.0.2] - 2026-12-01
+
+**Docs:**
+- AGENTS.md: a database made outside Atom takes a `control`-only schema (just `tier`); a Default for the write `mode` (`now`, `buffer` only for rows a crash may lose, a broker only when the write may wait).
+
 ## [36.0.1] - 2026-12-01
 
 **Docs:**
