@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [35.0.2] - 2026-12-01
+
+**Fixes:**
+- Pages (api, message, monitor): a field's × is always its last icon, at the right end, so it lines up in every field; a password field's eye sits just left of it, and the text stops before both.
+
 ## [35.0.1] - 2026-11-30
 
 **Docs:**
