@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.0.1] - 2026-12-01
+
+**Docs:**
+- CHANGELOG: wording of the 36.0.0 upgrade note.
+
 ## [36.0.0] - 2026-12-01
 
 **Upgrade (projects must change):** only calls that send the removed params; none of Atom's pages do. Each removed param gets 400 naming its replacement, never a different action.

@@ -44,7 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 # setting
 # Atom's version, raised by semver on every release (CI tags it vX.Y.Z); a project's sync.py shows the version it has
-ATOM_VERSION = "36.0.0"
+ATOM_VERSION = "36.0.1"
 REPO_URL = "https://github.com/atom36942/atom.git"
 # Single files replaced from upstream on every sync.
 SYNC_FILES = [
