@@ -14,7 +14,7 @@ router = APIRouter()
 @router.post("/public/object-create")
 async def func_api_public_object_create(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"], "default": "now"}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"] + app_state.config_queue_brokers, "default": "now"}])
     obj_list = app_state.func_object_honeypot_check(app_state=app_state, obj_list=await app_state.func_request_object_list_read(request=request))
     app_state.func_object_batch_check(app_state=app_state, items=obj_list)
     app_state.func_object_access(app_state=app_state, connection=request.state.connection, table=oq["table"], group="public", action="create", obj_list=obj_list)

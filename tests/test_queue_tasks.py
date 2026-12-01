@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class QueueTaskTests(unittest.TestCase):
     def test_every_task_a_route_sends_on_has_a_consumer(self):
-        sent = set(re.findall(r'task="(\w+)"', (ROOT / "router" / "my.py").read_text()))
+        sent = set(re.findall(r'task="(\w+)"', (ROOT / "function" / "route.py").read_text()))
         self.assertEqual(sent, {"object_create", "object_update"})
         self.assertEqual(sorted(sent - set(func_consumer_tasks())), [])
 

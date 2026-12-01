@@ -27,9 +27,8 @@ MISSING_SERVICE_ROUTES = [
     ("post", "/admin/blob-container-sas-create", {"params": {"service": "azure", "container": "c"}}, "azure blob client not initialized"),
     ("post", "/admin/blob-preview-url-read", {"json": {"service": "s3", "urls": ["https://b.s3.amazonaws.com/x"]}}, "s3 blob client not initialized"),
     ("get", "/admin/blob-container-read", {"params": {"service": "s3"}}, "s3 blob client not initialized"),
-    ("post", "/admin/blob-container-update", {"params": {"service": "s3", "container": "c", "mode": "create"}}, "s3 blob client not initialized"),
+    ("post", "/admin/blob-container-write", {"params": {"service": "s3", "mode": "create", "container": "c"}}, "s3 blob client not initialized"),
     ("post", "/admin/blob-delete-url", {"json": {"service": "s3", "url": ["https://b.s3.amazonaws.com/x"]}}, "s3 blob client not initialized"),
-    ("post", "/admin/mongodb-import", {"data": {"mode": "create", "database": "d", "table": "t"}, "files": {"file": FILE}}, "mongodb client not initialized"),
     ("post", "/admin/postgres-query-ai", {"json": {"question": "count users"}}, "gemini client not initialized"),
     ("post", "/admin/mssql-query-runner-write", {"json": {"sql": "select 1"}}, "MSSQL client not initialized"),
     ("post", "/admin/mssql-query-runner-read", {"json": {"sql": "select 1"}}, "MSSQL client not initialized"),
@@ -38,10 +37,9 @@ MISSING_SERVICE_ROUTES = [
     ("post", "/admin/clickhouse-query-runner-read", {"json": {"sql": "select 1"}}, "clickhouse client not initialized"),
     ("post", "/admin/clickhouse-query-runner-read-export", {"json": {"sql": "select 1"}}, "clickhouse client not initialized"),
     ("post", "/admin/clickhouse-query-ai", {"json": {"question": "q"}}, "clickhouse client not initialized"),
-    ("post", "/my/mongodb-object-create", {"params": {"database": "d", "table": "t"}, "json": {"a": 1}}, "mongodb client not initialized"),
     ("post", "/my/blob-preview-url-read", {"json": {"service": "s3", "urls": ["x"]}}, "s3 blob client not initialized"),
     ("post", "/my/blob-delete-url", {"json": {"service": "s3", "url": ["x"]}}, "s3 blob client not initialized"),
-    ("post", "/my/object-create", {"params": {"table": "test", "broker": "redis"}, "json": {"title": "queued"}}, "redis producer client not initialized"),
+    ("post", "/my/object-create", {"params": {"table": "test", "mode": "redis"}, "json": {"title": "queued"}}, "redis producer client not initialized"),
     ("post", "/private/email-send", {"json": {"service": "ses", "sender": "a@b.test", "to": ["x@y.test"], "subject": "s", "text": "t"}}, "SES client not initialized"),
     ("post", "/private/blob-upload-file", {"data": {"service": "s3", "container": "c"}, "files": {"file": FILE}}, "s3 blob client not initialized"),
     ("post", "/private/blob-upload-presigned", {"params": {"service": "s3", "container": "c"}}, "s3 blob client not initialized"),
@@ -91,22 +89,49 @@ class HttpRouteTests(AppTestCase):
         self.assertEqual(enum("/my/object-read", "get", "ownership_column"), ["created_by_id", "received_by_id", "user_id"])    # created_by_id, then every column whose ownership lists read
         self.assertEqual(enum("/my/object-update", "put", "ownership_column"), ["created_by_id"])
         self.assertEqual(enum("/my/object-delete", "delete", "ownership_column"), ["created_by_id", "received_by_id"])
-        self.assertEqual((enum("/my/object-delete", "delete", "mode"), enum("/admin/object-delete", "delete", "mode"), enum("/admin/user-delete", "delete", "mode")), (["hard", "soft"], ["hard", "soft", "restore"], ["hard", "soft", "restore"]))
+        brokers = self.app.state.config_queue_brokers
+        self.assertEqual((enum("/my/object-create", "post", "mode"), enum("/admin/object-update", "put", "mode")), (["now", "buffer", *brokers], ["now", *brokers]))
+        for path in ("/my/object-delete", "/admin/object-delete", "/my/user-delete", "/admin/user-delete"):
+            with self.subTest(path=path): self.assertNotIn("mode", [p["name"] for p in paths[path]["delete"]["parameters"]])    # a delete deletes
 
-    def test_a_user_soft_delete_and_restore_are_filled_by_atom(self):
+    def test_a_user_soft_delete_and_restore_are_updates_filled_by_atom(self):
         carol = app_login(self.client, path="/auth/signup-username-password", body={"role": 5, "username": "carol", "password": "carol-pass"})
         carol_id = self.client.get("/my/profile", headers=self.auth(carol)).json()["message"]["id"]
-        self.assertIn("deleted_at cannot be updated", self.message(self.client.put("/admin/user-update", json={"id": carol_id, "deleted_at": "2020-01-01"}, headers=self.auth(self.admin)), 400))    # an update never sets it: only the delete action
-        self.assertEqual(self.message(self.client.delete("/admin/user-delete", params={"id": carol_id, "mode": "soft"}, headers=self.auth(self.admin))), "user soft deleted")
-        [row] = fetch(self.url, "SELECT deleted_at IS NOT NULL AS deleted, deleted_by_id FROM users WHERE id = $1", carol_id)
-        self.assertEqual(row, {"deleted": True, "deleted_by_id": 1})    # the admin, from the token
+        self.assertEqual(self.message(self.client.put("/admin/user-update", json={"id": carol_id, "deleted_at": "2020-01-01"}, headers=self.auth(self.admin))), "user updated")
+        [row] = fetch(self.url, "SELECT deleted_at > now() - interval '1 minute' AS now_stamped, deleted_by_id FROM users WHERE id = $1", carol_id)
+        self.assertEqual(row, {"now_stamped": True, "deleted_by_id": 1})    # the database clock, not the request's 2020; the admin from the token
         self.assertEqual(fetch(self.url, "SELECT type, created_by_id FROM log_users_delete WHERE user_id = $1 ORDER BY id", carol_id), [{"type": 1, "created_by_id": 1}])
-        self.message(self.client.delete("/admin/user-delete", params={"id": carol_id, "mode": "soft"}, headers=self.auth(self.admin)), 404)    # already deleted
-        self.assertEqual(self.message(self.client.delete("/admin/user-delete", params={"id": carol_id, "mode": "restore"}, headers=self.auth(self.admin))), "user restored")
+        first = fetch(self.url, "SELECT deleted_at FROM users WHERE id = $1", carol_id)
+        self.message(self.client.put("/admin/user-update", json={"id": carol_id, "deleted_at": "again"}, headers=self.auth(self.admin)))
+        self.assertEqual(fetch(self.url, "SELECT deleted_at FROM users WHERE id = $1", carol_id), first)    # already deleted: keeps its first deletion
+        self.assertIn("deleted_by_id", self.message(self.client.put("/admin/user-update", json={"id": carol_id, "deleted_by_id": 5}, headers=self.auth(self.admin)), 400))
+        self.message(self.client.put("/admin/user-update", json={"id": carol_id, "deleted_at": None}, headers=self.auth(self.admin)))
         self.assertEqual(fetch(self.url, "SELECT deleted_at, deleted_by_id FROM users WHERE id = $1", carol_id), [{"deleted_at": None, "deleted_by_id": None}])
-        self.assertEqual(self.message(self.client.delete("/my/user-delete", params={"mode": "soft"}, headers=self.auth(carol))), "user soft deleted")
+        self.message(self.client.put("/my/user-update", json={"deleted_at": "now"}, headers=self.auth(carol)))
         self.assertEqual(fetch(self.url, "SELECT deleted_by_id FROM users WHERE id = $1", carol_id), [{"deleted_by_id": carol_id}])    # the user themself
-        self.message(self.client.delete("/admin/user-delete", params={"id": 1, "mode": "soft"}, headers=self.auth(self.admin)), 403)    # never the root user
+        self.assertIn("root user deleted_at cannot be updated", self.message(self.client.put("/admin/user-update", json={"id": 1, "deleted_at": "now"}, headers=self.auth(self.admin)), 400))
+        for path, params in (("/admin/user-delete", {"id": carol_id, "mode": "soft"}), ("/my/user-delete", {"mode": "soft"})):
+            with self.subTest(path=path): self.assertIn("mode was removed", self.message(self.client.delete(path, params=params, headers=self.auth(self.alice if path.startswith("/my") else self.admin)), 400))
+        self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM users WHERE id = $1", carol_id), [{"n": 1}])    # an old mode=soft never hard deletes
+
+    def test_an_object_soft_delete_is_an_update_and_a_delete_deletes(self):
+        ids = self.message(self.client.post("/my/object-create", params={"table": "message"}, json={"obj_list": [{"received_by_id": self.bob_id, "description": "soft 1"}, {"received_by_id": self.bob_id, "description": "soft 2"}]}, headers=self.auth(self.alice)))
+        update = lambda token, body, params=None, status=200: self.message(self.client.put("/my/object-update", params={"table": "message", **(params or {})}, json=body, headers=self.auth(token)), status)
+        self.assertEqual(sorted(update(self.alice, {"obj_list": [{"id": i, "deleted_at": "2020-01-01"} for i in ids]})), sorted(ids))
+        rows = fetch(self.url, "SELECT deleted_at > now() - interval '1 minute' AS now_stamped, deleted_by_id, updated_by_id FROM message WHERE id = ANY($1::bigint[])", ids)
+        self.assertEqual(rows, [{"now_stamped": True, "deleted_by_id": self.alice_id, "updated_by_id": self.alice_id}] * 2)
+        self.assertEqual(update(self.bob, {"id": ids[0], "deleted_at": None}), [])    # /my reaches only the caller's rows
+        update(self.alice, {"id": ids[0], "deleted_at": None})
+        self.assertEqual(fetch(self.url, "SELECT deleted_at, deleted_by_id FROM message WHERE id = $1", ids[0]), [{"deleted_at": None, "deleted_by_id": None}])
+        self.assertIn("broker was removed", update(self.alice, {"id": ids[0], "description": "x"}, params={"broker": "redis"}, status=400))
+        self.assertIn("deleted_at", self.message(self.client.post("/my/object-create", params={"table": "message"}, json={"received_by_id": self.bob_id, "description": "x", "deleted_at": "now"}, headers=self.auth(self.alice)), 400))    # a create never sends it
+        rule = self.app.state.cache_postgres_table_rule["master"]["message"]["my"]
+        rule.remove("delete")
+        try: self.assertIn("my delete not allowed for table: message", update(self.alice, {"id": ids[0], "deleted_at": "now"}, status=403))    # update alone is not enough
+        finally: rule.append("delete")
+        self.assertIn("mode was removed", self.message(self.client.delete("/my/object-delete", params={"table": "message", "ids": ids[0], "mode": "soft"}, headers=self.auth(self.alice)), 400))
+        self.assertEqual(self.message(self.client.delete("/my/object-delete", params={"table": "message", "ids": ",".join(map(str, ids))}, headers=self.auth(self.alice))), "2 ids deleted")
+        self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM message WHERE id = ANY($1::bigint[])", ids), [{"n": 0}])
 
     def test_audit_columns_never_come_from_a_my_or_public_request(self):
         for path, params in (("/my/object-create", {"table": "test"}), ("/public/object-create", {"table": "test"})):
@@ -360,11 +385,11 @@ class HttpRouteTests(AppTestCase):
     def test_admin_cannot_forge_audit_columns_run_ddl_or_change_itself(self):
         created = self.message(self.client.post("/admin/object-create", params={"table": "test"}, json={"title": "audit target"}, headers=self.auth(self.admin)))
         row_id = created[0] if isinstance(created, list) else fetch(self.url, "SELECT id FROM test WHERE title = 'audit target'")[0]["id"]
-        for column, value in (("created_by_id", self.bob_id), ("created_at", "2020-01-01"), ("deleted_by_id", 1)):
+        for column, value in (("created_by_id", self.bob_id), ("created_at", "2020-01-01"), ("deleted_by_id", 1)):    # deleted_at alone is sendable on an update (a soft delete)
             with self.subTest(column=column):
                 self.assertIn(f"{column}: not writable by admin (set by Atom)", self.message(self.client.put("/admin/object-update", params={"table": "test"}, json={"id": row_id, column: value}, headers=self.auth(self.admin)), 400))
                 self.assertIn(f"{column}: not writable by admin (set by Atom)", self.message(self.client.post("/admin/object-create", params={"table": "test"}, json={"title": "x", column: value}, headers=self.auth(self.admin)), 400))
-        upload = lambda mode, csv: self.client.post("/admin/postgres-import", data={"mode": mode, "table": "test"}, files={"file": ("rows.csv", csv.encode(), "text/csv")}, headers=self.auth(self.admin))
+        upload = lambda mode, csv: self.client.post("/admin/postgres-import", params={"mode": mode}, data={"table": "test"}, files={"file": ("rows.csv", csv.encode(), "text/csv")}, headers=self.auth(self.admin))
         self.assertIn("created_by_id: not writable by admin (set by Atom)", self.message(upload("create", f"title,created_by_id\nforged,{self.bob_id}\n"), 400))
         self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM test WHERE title = 'forged'"), [{"n": 0}])
         self.message(upload("create", "title\nimported by admin\n"))
@@ -505,7 +530,7 @@ class HttpRouteTests(AppTestCase):
                 call()
                 gc.collect()
             return [str(w.message) for w in caught if "Unclosed file" in str(w.message)]
-        upload = lambda table: self.client.post("/admin/postgres-import", data={"mode": "create", "table": table}, files={"file": ("rows.csv", b"title\nimported\n", "text/csv")}, headers=self.auth(self.admin))
+        upload = lambda table: self.client.post("/admin/postgres-import", params={"mode": "create"}, data={"table": table}, files={"file": ("rows.csv", b"title\nimported\n", "text/csv")}, headers=self.auth(self.admin))
         self.assertEqual(unclosed_files(lambda: self.assertEqual(upload("test").status_code, 200)), [])
         self.assertEqual(unclosed_files(lambda: self.assertEqual(upload("missing_table").status_code, 400)), [])    # admin_create ["*"]: allowed, then table not found
         self.assertEqual(fetch(self.url, "SELECT count(*) AS n FROM test WHERE title = 'imported'"), [{"n": 1}])
@@ -545,7 +570,7 @@ class HttpRouteTests(AppTestCase):
     def test_background_upload_runs_and_closes_its_temp_files(self):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", ResourceWarning)
-            response = self.client.post("/admin/postgres-import", params={"is_background": "true"}, data={"mode": "create", "table": "test"}, files={"file": ("rows.csv", b"title\nimported in background\n", "text/csv")}, headers=self.auth(self.admin))
+            response = self.client.post("/admin/postgres-import", params={"is_background": "true", "mode": "create"}, data={"table": "test"}, files={"file": ("rows.csv", b"title\nimported in background\n", "text/csv")}, headers=self.auth(self.admin))
             self.assertEqual(self.message(response, 202), "added in background")
             self.assertEqual(len(self.wait_for_rows("SELECT id FROM test WHERE title = 'imported in background'")), 1)
             gc.collect()

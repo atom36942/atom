@@ -57,8 +57,7 @@ Each `/admin/*` route is open only to users whose `users.permissions` (in master
 | 65–68, 72 | `/admin/object-create`, `-update`, `-read`, `-read-export`, `-delete` | Any row of the opened tables ([crud.md](crud.md#admin-object-routes)) |
 | 69–71 | `/admin/user-create`, `-update`, `-delete` | Users ([auth.md](auth.md)) |
 | 73, 74 | `GET /admin/table-column-groupby`, `-distinct` | [crud.md](crud.md#group-by-and-distinct) |
-| 75 | `POST /admin/postgres-import` | CSV into a table, one transaction: form `mode` (`create`, `update`, `delete`; the last two need `id`), `table`, `file`, `?connection=`; audit and admin `write_blocked` columns refused; `created_by_id` / `updated_by_id` set when the table has them; `users.password` hashed |
-| 76 | `POST /admin/mongodb-import` | A CSV into a MongoDB collection: form `mode` (`create`, `update`, `delete`), `database`, `table`, `file` |
+| 75 | `POST /admin/postgres-import` | CSV into a table, one transaction: query `mode` (`create`, `update`, `delete`; the last two need `id`), form `table`, `file`, `?connection=`; a `deleted_at` column in an update soft deletes or restores ([delete.md](delete.md)); audit and admin `write_blocked` columns refused; `created_by_id` / `updated_by_id` set when the table has them; `users.password` hashed |
 | 77–81 | `/admin/blob-*` | Blob containers and files ([storage.md](storage.md)) |
 | 82 | `GET /admin/postgres-info-read` | Server and database facts |
 | 83 | `GET /admin/postgres-schema-read` | The schema cache, no query ([database.md](database.md#picking-a-database-per-request-connectionname)) |

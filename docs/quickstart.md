@@ -97,7 +97,7 @@ curl -X DELETE "http://localhost:8000/my/object-delete?table=test&ids=1" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-`&mode=soft` sets `deleted_at` instead, on a table that has it.
+A soft delete is an update sending `deleted_at` instead, on a table that has it ([delete.md](delete.md)).
 
 ## Next
 - [auth.md](auth.md): every login method, tokens, password reset.

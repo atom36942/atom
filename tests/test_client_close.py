@@ -23,12 +23,3 @@ class ClientCloseTests(unittest.IsolatedAsyncioTestCase):
         registry = {"client_ok": (None, closed), "client_bad": (None, MagicMock(side_effect=RuntimeError("boom")))}
         await func_client_close(registry=registry, clients={"client_ok": "ok", "client_bad": "bad"})
         closed.assert_called_once_with("ok")
-
-    async def test_mongodb_is_pymongos_async_client_and_its_close_is_awaited(self):
-        from pymongo import AsyncMongoClient
-        from function.client import func_client_mongodb
-        client = func_client_mongodb(url="mongodb://localhost:1")
-        self.assertIsInstance(client, AsyncMongoClient)
-        self.assertIsNone(func_client_mongodb(url=None))
-        await func_client_close(registry={"client_mongodb": (None, lambda c: c.close())}, clients={"client_mongodb": client})
-        with self.assertRaisesRegex(Exception, "after close"): await client["d"]["t"].find_one({})    # closed: no operation runs after shutdown

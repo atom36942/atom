@@ -66,7 +66,7 @@ async def func_api_admin_postgres_schema_read(*, request: Request):
 @router.post("/admin/object-create")
 async def func_api_admin_object_create(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"], "default": "now"}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now", "buffer"] + app_state.config_queue_brokers, "default": "now"}])
     app_state.func_object_table_users_check(table=oq["table"])
     obj_list = await app_state.func_request_object_list_read(request=request)
     app_state.func_object_batch_check(app_state=app_state, items=obj_list)
@@ -101,13 +101,13 @@ async def func_api_admin_table_column_distinct(*, request: Request):
 @router.put("/admin/object-update")
 async def func_api_admin_object_update(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "mode", "type": "str", "allowed": ["now"] + app_state.config_queue_brokers, "default": "now"}])
     app_state.func_object_table_users_check(table=oq["table"])
     obj_list = await app_state.func_request_object_list_read(request=request)
     app_state.func_object_batch_check(app_state=app_state, items=obj_list)
     app_state.func_object_access(app_state=app_state, connection=request.state.connection, table=oq["table"], group="admin", action="update", obj_list=obj_list)
     if "updated_by_id" in request.state.cache_postgres_schema.get(oq["table"], {}): obj_list = app_state.func_request_audit_fields_add(request=request, obj_list=obj_list, field="updated_by_id")    # stamped when the table has it (an admin may write a table without it, e.g. a time-series one)
-    return {"status": 1, "message": await app_state.func_route_object_update(request=request, table=oq["table"], obj_list=obj_list)}
+    return {"status": 1, "message": await app_state.func_route_object_update(request=request, table=oq["table"], mode=oq["mode"], obj_list=obj_list)}
 
 @router.post("/admin/user-create")
 async def func_api_admin_user_create(*, request: Request):
@@ -128,29 +128,23 @@ async def func_api_admin_user_update(*, request: Request):
 @router.delete("/admin/user-delete")
 async def func_api_admin_user_delete(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "id", "type": "int", "required": True}, {"name": "mode", "type": "str", "allowed": ["hard", "soft", "restore"], "default": "hard"}])
-    if oq["mode"] in ("soft", "restore"): return {"status": 1, "message": await app_state.func_user_soft_delete(client_postgres=request.state.client_postgres, user_id=oq["id"], actor_id=request.state.user["id"], mode=oq["mode"])}
+    app_state.func_route_delete_mode_check(request=request)
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "id", "type": "int", "required": True}])
     return {"status": 1, "message": await app_state.func_user_delete(client_postgres=request.state.client_postgres, user_id=oq["id"], config_is_user_delete=app_state.config_is_user_delete)}
 
 @router.delete("/admin/object-delete")
 async def func_api_admin_object_delete(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ids", "type": "list:int", "required": True}, {"name": "mode", "type": "str", "allowed": ["hard", "soft", "restore"], "default": "hard"}])
-    return {"status": 1, "message": await app_state.func_route_object_delete(request=request, group="admin", mode=oq["mode"], table=oq["table"], ids=oq["ids"])}
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "ids", "type": "list:int", "required": True}])
+    return {"status": 1, "message": await app_state.func_route_object_delete(request=request, group="admin", table=oq["table"], ids=oq["ids"])}
 
 @router.post("/admin/postgres-import")
 async def func_api_admin_postgres_import(*, request: Request):
     app_state = request.app.state
-    of = await app_state.func_request_param_read(request=request, mode="form", param_specs=[{"name": "mode", "type": "str", "required": True, "allowed": ["create", "update", "delete"]}, {"name": "table", "type": "str", "required": True}, {"name": "file", "type": "file", "required": True}])
-    app_state.func_object_access(app_state=app_state, connection=request.state.connection, table=of["table"], group="admin", action=of["mode"])    # table open to admin; each CSV chunk's columns are checked in func_postgres_import
-    res = await app_state.func_postgres_import(app_state=app_state, mode=of["mode"], table=of["table"], file=of["file"][-1], client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, user_id=request.state.user["id"], connection=request.state.connection)
-    return {"status": 1, "message": res}
-
-@router.post("/admin/mongodb-import")
-async def func_api_admin_mongodb_import(*, request: Request):
-    app_state = request.app.state
-    of = await app_state.func_request_param_read(request=request, mode="form", param_specs=[{"name": "mode", "type": "str", "required": True, "allowed": ["create", "update", "delete"]}, {"name": "database", "type": "str", "required": True}, {"name": "table", "type": "str", "required": True}, {"name": "file", "type": "file", "required": True}])
-    res = await app_state.func_mongodb_import(client_mongodb=app_state.client_mongodb, mode=of["mode"], database=of["database"], table=of["table"], file=of["file"][-1])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "mode", "type": "str", "required": True, "allowed": ["create", "update", "delete"]}])
+    of = await app_state.func_request_param_read(request=request, mode="form", param_specs=[{"name": "table", "type": "str", "required": True}, {"name": "file", "type": "file", "required": True}])
+    app_state.func_object_access(app_state=app_state, connection=request.state.connection, table=of["table"], group="admin", action=oq["mode"])    # table open to admin; each CSV chunk's columns are checked in func_postgres_import
+    res = await app_state.func_postgres_import(app_state=app_state, mode=oq["mode"], table=of["table"], file=of["file"][-1], client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, user_id=request.state.user["id"], connection=request.state.connection)
     return {"status": 1, "message": res}
 
 @router.get("/admin/blob-container-read")
@@ -160,11 +154,11 @@ async def func_api_admin_blob_container_read(*, request: Request):
     res = await app_state.func_blob_containers_read(client_s3=app_state.client_s3, client_azure_blob=app_state.client_azure_blob, service=oq["service"])
     return {"status": 1, "message": res}
 
-@router.post("/admin/blob-container-update")
-async def func_api_admin_blob_container_update(*, request: Request):
+@router.post("/admin/blob-container-write")
+async def func_api_admin_blob_container_write(*, request: Request):
     app_state = request.app.state
-    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "service", "type": "str", "required": True, "allowed": app_state.config_blob_services}, {"name": "container", "type": "str", "required": True}, {"name": "mode", "type": "str", "required": True, "allowed": ["create", "public", "empty", "delete"]}])
-    res = await app_state.func_blob_container_update(client_s3=app_state.client_s3, client_azure_blob=app_state.client_azure_blob, config_aws_s3_region_name=app_state.config_aws_s3_region_name, service=oq["service"], container=oq["container"], mode=oq["mode"])
+    oq = await app_state.func_request_param_read(request=request, mode="query", param_specs=[{"name": "service", "type": "str", "required": True, "allowed": app_state.config_blob_services}, {"name": "mode", "type": "str", "required": True, "allowed": ["create", "public", "empty", "delete"]}, {"name": "container", "type": "str", "required": True}])
+    res = await app_state.func_blob_container_write(client_s3=app_state.client_s3, client_azure_blob=app_state.client_azure_blob, config_aws_s3_region_name=app_state.config_aws_s3_region_name, service=oq["service"], container=oq["container"], mode=oq["mode"])
     return {"status": 1, "message": res}
 
 @router.post("/admin/blob-delete-url")

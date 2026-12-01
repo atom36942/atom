@@ -52,19 +52,19 @@ Rows of `users` are written only through these routes. The generic object routes
 | Route | Input | Rules |
 |---|---|---|
 | `POST /admin/user-create` | body `{role, username, password, ...columns}` | Any other `users` column in the same insert, except those `write_blocked` for `my` or `admin`, the `config_users_update_alone_column` ones, `id` and `deactivated_at` (set them with an update); returns `{"id": ...}` |
-| `PUT /admin/user-update` | body `{id, ...columns}` or `{"obj_list": [...]}` | Up to `config_batch_items_max` users, unique ids, one transaction: a missing id (404) or a refused user updates none. `email`/`mobile` need `otp` only with `config_is_otp_require_users_update`. Root's `role` and `deactivated_at` never change. `permissions` must be ids of routes with `user_check_permission` |
-| `DELETE /admin/user-delete` | query `id`, `mode` | Never root (403). `hard` (default, needs the two switches below), `soft` (`deleted_at`, `deleted_by_id` = the admin; 404 when already deleted), `restore` (404 when not deleted) |
-| `PUT /my/user-update` | body: own columns | Own row from the token (an `id` sent must be one's own). `email`/`mobile` always need `otp` sent to the new value (`/public/otp-send-email` / `-mobile`) and cannot be set to null (400 `email cannot be removed`) |
-| `DELETE /my/user-delete` | query `mode` | Own account: `hard` (default, needs the two switches) or `soft` (only an admin restores it) |
+| `PUT /admin/user-update` | body `{id, ...columns}` or `{"obj_list": [...]}` | Up to `config_batch_items_max` users, unique ids, one transaction: a missing id (404) or a refused user updates none. `email`/`mobile` need `otp` only with `config_is_otp_require_users_update`. Root's `role`, `deactivated_at` and `deleted_at` never change; an admin never changes their own. `deleted_at` soft deletes (any value) or restores (`null`) ([delete.md](delete.md)). `permissions` must be ids of routes with `user_check_permission` |
+| `DELETE /admin/user-delete` | query `id` | Deletes the user (needs the two switches below); never root (403) |
+| `PUT /my/user-update` | body: own columns | Own row from the token (an `id` sent must be one's own). `email`/`mobile` always need `otp` sent to the new value (`/public/otp-send-email` / `-mobile`) and cannot be set to null (400 `email cannot be removed`). `deleted_at` (any value) soft deletes one's own account; only an admin restores it |
+| `DELETE /my/user-delete` | none | Deletes one's own account (needs the two switches) |
 
 Both updates:
 - A `config_users_update_alone_column` column (`username`, `password`, `email`, `mobile`) is updated alone: `{password}`, `{email, otp}`, never `{password, name}`.
-- Audit columns (`created_*`, `updated_*`, `deleted_*`) and columns `write_blocked` for `admin` are refused by both; columns `write_blocked` for `my` only by `/my/user-update`. A project's own columns are allowed unless it blocks them ([users columns](config.md#users-columns)).
+- Audit columns (`created_*`, `updated_*`, `deleted_by_id`) and columns `write_blocked` for `admin` are refused by both; columns `write_blocked` for `my` only by `/my/user-update`. A project's own columns are allowed unless it blocks them ([users columns](config.md#users-columns)).
 - `password` is hashed and logged in `log_users_password`; `email` is lowercased; each column's `regex` applies, with its `regex_message` as the error.
 
 ### Deactivated or deleted accounts
 
-`deactivated_at` blocks a user and keeps the account (clear it to restore); soft delete sets `deleted_at` (restorable); hard delete removes the row. Atom answers 403 `account deactivated` or `account deleted`:
+`deactivated_at` blocks a user and keeps the account (clear it to restore); soft delete sets `deleted_at` (an update; restorable); delete removes the row ([delete.md](delete.md)). Atom answers 403 `account deactivated` or `account deleted`:
 
 | Where | When |
 |---|---|

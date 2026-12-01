@@ -45,7 +45,7 @@ Expiry is the requested lifetime; the provider may shorten it. Browser uploads n
 | `DELETE /my/blob-delete-all` | none | Own recorded files, 500 a call |
 | `POST /admin/blob-container-sas-create` | query `service=azure`, `container` | Permission id 77 |
 | `GET /admin/blob-container-read` | query `service` | Permission id 79 |
-| `POST /admin/blob-container-update` | query `service`, `container`, `mode` | Permission id 80 |
+| `POST /admin/blob-container-write` | query `service`, `mode`, `container` | Permission id 80 |
 
 Admin routes follow [auth-permission.md](auth-permission.md): the route's id in the user's `permissions` (root has them all), checked against the database on each write.
 
@@ -92,7 +92,7 @@ The S3 policy enforces the size limit; an Azure direct upload does not (use serv
 
 - `/my/blob-delete-url`, `/admin/blob-delete-url`: the body field is `url` (a list; previews use `urls`). The answer `"N s3 URLs processed"` counts URLs sent, not objects deleted; `blob` rows are not marked.
 - `DELETE /my/blob-delete-all`: deletes the objects of up to 500 of the caller's undeleted `blob` rows and marks the rows; returns `{"deleted_count", "has_more"}`, call again while `has_more`. A storage error raises.
-- `/admin/blob-container-update?mode=`: `create`, `public` (anonymous read where the provider allows), `empty` (deletes every object, returns `deleted_count`), `delete`. These do not touch `blob` rows.
+- `/admin/blob-container-write?mode=`: `create`, `public` (anonymous read where the provider allows), `empty` (deletes every object, returns `deleted_count`), `delete`. These do not touch `blob` rows.
 
 ## Errors
 

@@ -21,7 +21,7 @@ from function.memory import func_memory_trace
 from function.client import func_client_http
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OPTIONAL_SDKS = ("aiobotocore", "botocore", "openai", "anthropic", "google.genai", "aiokafka", "celery", "aio_pika", "pymongo", "clickhouse_connect", "aioodbc", "pyodbc", "redis", "asyncssh", "azure", "sentry_sdk")    # imported only by the client or feature that is configured
+OPTIONAL_SDKS = ("aiobotocore", "botocore", "openai", "anthropic", "google.genai", "aiokafka", "celery", "aio_pika", "clickhouse_connect", "aioodbc", "pyodbc", "redis", "asyncssh", "azure", "sentry_sdk")    # imported only by the client or feature that is configured
 STARTUP_PROBE = """
 import gc, json, sys
 import main

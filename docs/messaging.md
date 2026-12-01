@@ -9,7 +9,7 @@ Table `message`: sender `created_by_id`, recipient `received_by_id`, `descriptio
 | Need | Route |
 |---|---|
 | Send | `POST /my/object-create?table=message {"received_by_id": 42, "description": "Hello"}` (sender from the token) |
-| Inbox: latest message per conversation, newest first | `GET /my/message-inbox-read`: `mode` (`all`, `unread`, `read`), `order` (default `id desc`), `limit`, `after` or `page`; returns `{"obj_list", "after"}` ([paging](crud.md#paging)) |
+| Inbox: latest message per conversation, newest first | `GET /my/message-inbox-read`: `mode` (`all` default, `unread`, `read`), `order` (default `id desc`), `limit`, `after` or `page`; returns `{"obj_list", "after"}` ([paging](crud.md#paging)) |
 | One conversation, newest first | `GET /my/message-thread-read?user_id=42` (`order`, `limit`, `after`); marks the incoming unread ones read in the database it reads |
 | Delete one | `DELETE /my/object-delete?table=message&ids=7`: own (`created_by_id`), or received with `&ownership_column=received_by_id` |
 | Delete a conversation, both directions | `DELETE /my/message-thread-delete?user_id=42` → `{"deleted_count"}`; needs `message` in `control.tier.my.delete_all` |

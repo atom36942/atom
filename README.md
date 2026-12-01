@@ -85,6 +85,8 @@ Setup, tests and the release steps: [CONTRIBUTING.md](https://github.com/atom369
 |  | [user-management](docs/user-management.md) | A page that manages an app's users |
 | Data | [tier](docs/tier.md) | Route groups and the four tiers that open tables |
 |  | [crud](docs/crud.md) | Create, read, update, delete any table: filters, paging, export |
+|  | [write-mode](docs/write-mode.md) | Write now, buffered or through a queue |
+|  | [delete](docs/delete.md) | Delete, soft delete and restore |
 |  | [crud-search](docs/crud-search.md) | Ranked text search |
 |  | [crud-vector](docs/crud-vector.md) | Find rows by meaning (pgvector) |
 |  | [ownership](docs/ownership.md) | Users reach only the rows they own |

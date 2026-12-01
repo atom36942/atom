@@ -29,7 +29,7 @@ Hide columns with `read_blocked`. Write a project route only for joins, several 
 - At most `config_batch_items_max` rows (1,000); rows of one request must have the same keys.
 - `/my` and `/admin` stamp `created_by_id` with the caller (`/public`: the caller when logged in, else empty); the database fills `created_at`. `/my` and `/public` need a `created_by_id` column (400); `/admin` sets `created_by_id` / `updated_by_id` only when the table has them.
 - Refused (400): audit columns in the body (`created_at`, `created_by_id`, `updated_at`, `updated_by_id`, `deleted_at`, `deleted_by_id`) and columns whose `write_blocked` lists the tier ([column keys](config.md#column-keys)); a column's `regex` is checked on create and update.
-- `mode=buffer` keeps the rows in memory and inserts them in bulk later ([buffered writes](database.md#buffered-writes)). `?is_background=1` runs the write after the answer (opted in on `/my` and `/admin` create and update).
+- `mode`: `now` (default), `buffer` (kept in memory, inserted in bulk later) or a broker (`redis`, ...: written by a consumer) ([write-mode.md](write-mode.md)). `?is_background=1` runs the write after the answer (opted in on `/my` and `/admin` create and update).
 
 ```bash
 curl -X POST "http://localhost:8000/my/object-create?table=task" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"title": "Write docs", "priority": 1}'
@@ -166,11 +166,11 @@ curl -X PUT "http://localhost:8000/my/object-update?table=task" -H "Authorizatio
 
 | Route | Params | Rows |
 |---|---|---|
-| `DELETE /my/object-delete` | `table`, `ids` (`1,2,3` or a JSON list), `mode` (`hard`, `soft`), `ownership_column` | The caller's, in `control.tier.my.delete` |
-| `DELETE /admin/object-delete` | `table`, `ids`, `mode` (`hard`, `soft`, `restore`) | Any, in `control.tier.admin.delete` |
+| `DELETE /my/object-delete` | `table`, `ids` (`1,2,3` or a JSON list), `ownership_column` | The caller's, in `control.tier.my.delete` |
+| `DELETE /admin/object-delete` | `table`, `ids` | Any, in `control.tier.admin.delete` |
 | `DELETE /my/object-delete-all` | `table`, `ownership_column` | All the caller's rows, in `control.tier.my.delete_all`, `config_batch_items_max` per call: `{"deleted_count", "has_more"}`; call again while `has_more` |
 
-`mode=soft` sets `deleted_at = now()` and `deleted_by_id` (and `updated_by_id`) on rows not yet deleted; `restore` clears them; the table needs `deleted_at`. Users are deleted with `/my/user-delete` and `/admin/user-delete` ([auth.md](auth.md#managing-users)).
+A delete always deletes. A soft delete or restore is an update sending `deleted_at` (any value, or `null`): Atom stores `now()` and `deleted_by_id` ([delete.md](delete.md)). Users are deleted with `/my/user-delete` and `/admin/user-delete` ([auth.md](auth.md#managing-users)).
 
 ```bash
 curl -X DELETE "http://localhost:8000/my/object-delete?table=notification&ids=10,11&ownership_column=received_by_id" -H "Authorization: Bearer $TOKEN"

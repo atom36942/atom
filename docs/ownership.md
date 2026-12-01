@@ -9,7 +9,7 @@ How `/my/object-*` limits a user to their own rows. The client may pick which ow
 | `POST /my/object-create` | Always stamps `created_by_id`; no `ownership_column` |
 | `GET /my/object-read`, `/my/object-read-export` | `created_by_id`, or a column whose `ownership` lists `read` |
 | `PUT /my/object-update` | `created_by_id`, or a column whose `ownership` lists `update` |
-| `DELETE /my/object-delete?table=&ids=` | `created_by_id`, or a column whose `ownership` lists `delete`; `mode=soft` sets `deleted_at` |
+| `DELETE /my/object-delete?table=&ids=` | `created_by_id`, or a column whose `ownership` lists `delete`; a soft delete is an update sending `deleted_at` ([delete.md](delete.md)) |
 | `DELETE /my/object-delete-all` | The same `delete` owners, plus `control.tier.my.delete_all` |
 
 Each action also needs the table in its `control.tier.my` list, else 403 ([control](config.md#control)). A column the table lacks, or whose `ownership` does not list the action, is refused (403).

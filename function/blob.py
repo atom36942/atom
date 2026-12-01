@@ -189,7 +189,7 @@ async def func_blob_containers_read(*, client_s3: Any, client_azure_blob: Any, s
     if service == "s3": return [bucket["Name"] for bucket in (await client.list_buckets()).get("Buckets", [])]
     return [container.name async for container in client.list_containers()]
 
-async def func_blob_container_update(*, client_s3: Any, client_azure_blob: Any, config_aws_s3_region_name: str, service: str, container: str, mode: str) -> Any:
+async def func_blob_container_write(*, client_s3: Any, client_azure_blob: Any, config_aws_s3_region_name: str, service: str, container: str, mode: str) -> Any:
     """Creates, makes public, empties, or deletes S3 buckets or Azure Blob containers."""
     func_blob_client(client_s3=client_s3, client_azure_blob=client_azure_blob, service=service)
     res = None
