@@ -4,6 +4,12 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [35.0.3] - 2026-12-01
+
+**Fixes:**
+- Pages (api, message, monitor): a password field's eye shows only while the field has text, like its ×.
+- Pages: My profile has three centred tabs just below the dialog's header: Account (Identity, Access), Login (Login details) and Profile; Update password returns to Login.
+
 ## [35.0.2] - 2026-12-01
 
 **Fixes:**

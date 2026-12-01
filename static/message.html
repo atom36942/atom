@@ -107,6 +107,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .pw-wrap input{flex:1;padding-right:66px}
 .pw-eye{position:absolute;right:32px;z-index:1;top:50%;transform:translateY(-50%);width:30px;height:30px;padding:0;border:none;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .pw-eye:hover:not(:disabled){background:none;color:var(--text)}
+.pw-wrap:has(button.input-clear[hidden]) .pw-eye{display:none}    /* the eye shows only while the field has text, like its × */
 .pw-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .kv-btn{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
 /* key-value rows: My profile, Sync and any page's record view */
@@ -133,12 +134,11 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .kv-group-head>.kv-group{margin:0;color:var(--text);font-size:var(--fs);font-weight:600}
 .kv-section>.kv{border:0;border-radius:0;background:transparent}    /* a group's caption right over its card; the dialog's gap separates the groups */    /* a small caption over a group of rows (My profile: Account, Access, Profile) */
 .kv-group:first-child{margin-top:0}
-/* My profile's tabs, in the dialog's header: the title on the left as in every dialog, Account and Profile small and centred on the title's line, the chosen one underlined; one pane shows at a time */
-.dlg-head{position:relative}
-.dlg-head>.pf-tabs{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:2px}    /* on the title's line, in the header's middle */
-.pf-tabs button{height:30px;padding:0 9px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--dlg-head-sub);font-size:12px;font-weight:600;letter-spacing:.01em}
-.pf-tabs button[aria-selected="true"]{color:var(--dlg-head-ink);border-bottom-color:var(--dlg-head-ink)}
-.pf-tabs button:hover:not(:disabled){background:none;color:var(--dlg-head-ink)}
+/* My profile's tabs, just below the dialog's header, centred, only the chosen one underlined; one pane shows at a time */
+.pf-tabs{display:flex;justify-content:center;gap:4px;margin:-6px 0 0}
+.pf-tabs button{height:34px;padding:0 12px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font-weight:600}
+.pf-tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--primary)}
+.pf-tabs button:hover:not(:disabled){background:none;color:var(--text)}
 .pf-pane{display:grid;gap:14px}
 .pf-pane[hidden]{display:none}
 .sync-progress{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
@@ -440,13 +440,11 @@ const Page = (() => {
   };
   inputClears(document.body);
   new MutationObserver(changes => { for (const change of changes) for (const node of change.addedNodes) if (node.nodeType === 1 && !node.matches(".input-clear-wrap")) inputClears(node.matches("input") ? node.parentNode : node) }).observe(document.body, { childList: true, subtree: true });
-  const dialog = ({ title, head = "", sub = "", body = "", actions = "", on = {} }) => {    // head: extra markup centred in the header, beside the title (My profile's tabs)
+  const dialog = ({ title, sub = "", body = "", actions = "", on = {} }) => {
     formResolve?.(false);    // a form still waiting is answered "no" when the dialog shows something else
     formResolve = null;
     el("atomDialog").style.height = "";    // only My profile keeps a fixed height
     el("atomTitle").textContent = title;
-    el("atomDialog").querySelector(".dlg-head>.pf-tabs")?.remove();
-    if (head) el("atomClose").insertAdjacentHTML("beforebegin", head);
     el("atomSub").textContent = sub;
     el("atomSub").hidden = !sub;
     el("atomBody").innerHTML = body + '<div class="error-box" id="atomError" hidden></div>';
@@ -676,8 +674,9 @@ const Page = (() => {
   // an admin) and Profile (the columns below). Only two things change, each from the pencil in its own card: the password (Update password) and the Profile columns (Edit profile).
   const profileGroup = (title, rows, action = "") => `<div class="kv-section"><div class="kv-group-head"><p class="kv-group">${title}</p>${action}</div>${kv(rows)}</div>`;    // a caption (and its card's pencil) over its own card
   const profileHead = u => profileGroup("Identity", [["ID", idCell(u)], ["Created", createdCell(u.created_at)]])
-    + profileGroup("Login details", [["Username", usernameCell(u)], ["Password", `<span class="cell"><span>••••••••</span><button type="button" class="kv-btn" id="passwordEdit" aria-label="Change password" data-tip="Change password">${ICON.pencil}</button></span>`]])
-    + profileGroup("Access", [["Role", roleText(u.role)], ["Permissions", permissionsCell(u)]]);
+    + profileGroup("Access", [["Role", roleText(u.role)], ["Permissions", permissionsCell(u)]])
+    + '</div><div class="pf-pane" id="pfLogin">'    // the Login tab
+    + profileGroup("Login details", [["Username", usernameCell(u)], ["Password", `<span class="cell"><span>••••••••</span><button type="button" class="kv-btn" id="passwordEdit" aria-label="Change password" data-tip="Change password">${ICON.pencil}</button></span>`]]);
   // Profile: the users columns a user changes without OTP, in cards: [card, [[column, label, kind]]]; kind is a max length (text), "date", "gender" (a choice of
   // users.gender's int_mapping from /info: 1 Male, 2 Female), or a /info options list (country, currency, language, timezone: a pick list of the standard codes). Email and Mobile are the contact ones (email_secondary, mobile_secondary): the login email and mobile need an OTP
   // and are not here. Each card has its own pencil and edits only its fields; Save sends only what changed (PUT /my/user-update).
@@ -703,20 +702,19 @@ const Page = (() => {
     return dash(u[key]);
   };
   const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
-  // My profile in two tabs: Account (ID, login details, access: the same in every project) and Profile (the editable cards, which a project may add to).
-  // The dialog keeps the Account tab's height on both, so switching never resizes it; a long Profile scrolls inside.
+  // My profile in three tabs: Account (Identity, Access), Login (Login details) and Profile (the editable cards, which a project may add to).
+  // The dialog keeps the Account tab's height on all, so switching never resizes it; a long Profile scrolls inside.
   const profileOpen = (tab = "account") => {
-    const u = read().user || {}, on = { passwordEdit: passwordOpen, pfTabAccount: () => profileTab("account"), pfTabProfile: () => profileTab("profile") };
+    const u = read().user || {}, on = { passwordEdit: passwordOpen, pfTabAccount: () => profileTab("account"), pfTabLogin: () => profileTab("login"), pfTabProfile: () => profileTab("profile") };
     const cards = PROFILE.map(([card, fields], i) => { on[`profileEdit${i}`] = () => profileEditOpen(i); return profileGroup(card, fields.map(([key, label, kind]) => [label, profileValue(key, kind, u)]), `<button type="button" class="kv-btn" id="profileEdit${i}" aria-label="Edit ${card.toLowerCase()}" data-tip="Edit ${card.toLowerCase()}">${ICON.pencil}</button>`) }).join("");
     dialog({ title: "My profile",
-      head: `<span class="pf-tabs" role="tablist"><button type="button" role="tab" id="pfTabAccount">Account</button><button type="button" role="tab" id="pfTabProfile">Profile</button></span>`,
-      body: `<div class="pf-pane" id="pfAccount">${profileHead(u)}</div><div class="pf-pane" id="pfProfile">${cards}</div>`,
+      body: `<div class="pf-tabs" role="tablist"><button type="button" role="tab" id="pfTabAccount">Account</button><button type="button" role="tab" id="pfTabLogin">Login</button><button type="button" role="tab" id="pfTabProfile">Profile</button></div><div class="pf-pane" id="pfAccount">${profileHead(u)}</div><div class="pf-pane" id="pfProfile">${cards}</div>`,
       on });
-    profileTab("account"); el("atomDialog").style.height = `${el("atomDialog").offsetHeight}px`;    // the Account tab's height, for both
+    profileTab("account"); el("atomDialog").style.height = `${el("atomDialog").offsetHeight}px`;    // the Account tab's height, for all
     profileTab(tab);
   };
   const profileTab = tab => {
-    for (const [name, pane, button] of [["account", "pfAccount", "pfTabAccount"], ["profile", "pfProfile", "pfTabProfile"]]) {
+    for (const [name, pane, button] of [["account", "pfAccount", "pfTabAccount"], ["login", "pfLogin", "pfTabLogin"], ["profile", "pfProfile", "pfTabProfile"]]) {
       el(pane).hidden = name !== tab; el(button).setAttribute("aria-selected", String(name === tab));
     }
   };
@@ -749,7 +747,7 @@ const Page = (() => {
     dialog({ title: "Update password",
       body: '<div class="field"><label for="pwNew">New password</label><span class="pw-wrap"><input id="pwNew" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwNewEye" aria-label="Show password" data-tip="Show password"></button></span></div><div class="field"><label for="pwConfirm">Confirm new password</label><span class="pw-wrap"><input id="pwConfirm" type="password" autocomplete="new-password" maxlength="120"><button type="button" class="pw-eye" id="pwConfirmEye" aria-label="Show password" data-tip="Show password"></button></span></div><p class="field-help">6–120 characters, no spaces.</p>',
       actions: '<button type="button" id="pwCancel">Cancel</button><button type="button" class="primary" id="pwSave">Update password</button>',
-      on: { pwCancel: () => profileOpen(), pwSave: passwordSave } });
+      on: { pwCancel: () => profileOpen("login"), pwSave: passwordSave } });
     eyeToggle(el("pwNew"), el("pwNewEye")); eyeToggle(el("pwConfirm"), el("pwConfirmEye"));
     el("pwNew").focus();
   };
@@ -757,7 +755,7 @@ const Page = (() => {
     const value = el("pwNew").value, error = /\s/.test(value) || value.length < 6 || value.length > 120 ? "Use 6–120 characters, no spaces" : value !== el("pwConfirm").value ? "Passwords don't match" : "";
     if (error) return dialogError(error);
     el("pwSave").disabled = true;
-    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify({ password: value }) }); profileOpen(); toast("Password updated") }
+    try { await api("/my/user-update", { method: "PUT", body: JSON.stringify({ password: value }) }); profileOpen("login"); toast("Password updated") }
     catch (failure) { dialogError(failure.message); if (el("pwSave")) el("pwSave").disabled = false }
   };
   const logoutOpen = () => dialog({ title: "Logout?", body: '<p class="confirm-text">Are you sure you want to logout?</p>', actions: '<button type="button" id="logoutCancel">Cancel</button><button type="button" class="primary" id="logoutConfirm">Logout</button>', on: { logoutCancel: dialogClose, logoutConfirm: () => logOut("") } });
