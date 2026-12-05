@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.0.3] - 2026-12-05
+
+**Fixes:**
+- Pages: My profile's tabs are Login, Account, Profile, and it opens on Login; 12px between the tabs and the first card.
+
 ## [36.0.2] - 2026-12-01
 
 **Docs:**

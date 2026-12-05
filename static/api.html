@@ -134,7 +134,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .kv-section>.kv{border:0;border-radius:0;background:transparent}    /* a group's caption right over its card; the dialog's gap separates the groups */    /* a small caption over a group of rows (My profile: Account, Access, Profile) */
 .kv-group:first-child{margin-top:0}
 /* My profile's tabs, just below the dialog's header, centred, only the chosen one underlined; one pane shows at a time */
-.pf-tabs{display:flex;justify-content:center;gap:4px;margin:-6px 0 0}
+.pf-tabs{display:flex;justify-content:center;gap:4px;margin:-6px 0 -2px}    /* 12px above the first card (the body's 14px gap less 2) */
 .pf-tabs button{height:34px;padding:0 12px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font-weight:600}
 .pf-tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--primary)}
 .pf-tabs button:hover:not(:disabled){background:none;color:var(--text)}
@@ -1170,13 +1170,13 @@ const Page = (() => {
     return dash(u[key]);
   };
   const createdCell = iso => { if (!iso) return "-"; const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5); return `<span title="${esc(new Date(iso).toLocaleString())}">${days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}</span>` };
-  // My profile in three tabs: Account (Identity, Access), Login (Login details) and Profile (the editable cards, which a project may add to).
+  // My profile in three tabs: Login (Login details), Account (Identity, Access) and Profile (the editable cards, which a project may add to).
   // The dialog keeps the Account tab's height on all, so switching never resizes it; a long Profile scrolls inside.
-  const profileOpen = (tab = "account") => {
+  const profileOpen = (tab = "login") => {
     const u = read().user || {}, on = { passwordEdit: passwordOpen, pfTabAccount: () => profileTab("account"), pfTabLogin: () => profileTab("login"), pfTabProfile: () => profileTab("profile") };
     const cards = PROFILE.map(([card, fields], i) => { on[`profileEdit${i}`] = () => profileEditOpen(i); return profileGroup(card, fields.map(([key, label, kind]) => [label, profileValue(key, kind, u)]), `<button type="button" class="kv-btn" id="profileEdit${i}" aria-label="Edit ${card.toLowerCase()}" data-tip="Edit ${card.toLowerCase()}">${ICON.pencil}</button>`) }).join("");
     dialog({ title: "My profile",
-      body: `<div class="pf-tabs" role="tablist"><button type="button" role="tab" id="pfTabAccount">Account</button><button type="button" role="tab" id="pfTabLogin">Login</button><button type="button" role="tab" id="pfTabProfile">Profile</button></div><div class="pf-pane" id="pfAccount">${profileHead(u)}</div><div class="pf-pane" id="pfProfile">${cards}</div>`,
+      body: `<div class="pf-tabs" role="tablist"><button type="button" role="tab" id="pfTabLogin">Login</button><button type="button" role="tab" id="pfTabAccount">Account</button><button type="button" role="tab" id="pfTabProfile">Profile</button></div><div class="pf-pane" id="pfAccount">${profileHead(u)}</div><div class="pf-pane" id="pfProfile">${cards}</div>`,
       on });
     profileTab("account"); el("atomDialog").style.height = `${el("atomDialog").offsetHeight}px`;    // the Account tab's height, for all
     profileTab(tab);
