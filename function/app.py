@@ -100,7 +100,7 @@ def func_app_sentry_init(*, config_sentry_dsn: str, config_sentry_traces_sample_
     if isinstance(config_sentry_traces_sample_rate, bool) or not isinstance(config_sentry_traces_sample_rate, (int, float)) or not 0 <= config_sentry_traces_sample_rate <= 1: raise Exception("config_sentry_traces_sample_rate must be a number from 0 to 1")
     import sentry_sdk
     from sentry_sdk.integrations.fastapi import FastApiIntegration
-    return sentry_sdk.init(dsn=config_sentry_dsn, integrations=[FastApiIntegration()], traces_sample_rate=config_sentry_traces_sample_rate, profiles_sample_rate=1.0, send_default_pii=False)
+    return sentry_sdk.init(dsn=config_sentry_dsn, integrations=[FastApiIntegration()], traces_sample_rate=config_sentry_traces_sample_rate, profile_session_sample_rate=1.0, profile_lifecycle="trace", data_collection={"user_info": False, "cookies": {"mode": "off"}})
 
 async def func_app_extend_run(*, app_state: State, name: str) -> Any:
     """Call the project's optional func_extend or func_extend_shutdown (function_extend/) with app_state; sync or async; None when not defined."""

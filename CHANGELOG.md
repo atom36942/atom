@@ -4,6 +4,12 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.0.4] - 2026-12-05
+
+**Fixes:**
+- Packages: anthropic 2.14.0, asyncssh 2.24.2, httpx 0.29.0, openai 3.60.0, redis 8.2.0, coverage 7.17.5, sentry-sdk 3.0.1.
+- Sentry: start-up works on sentry-sdk 3 (`profiles_sample_rate` and `send_default_pii` were removed); traced requests are still profiled, and user info and cookies are still not sent.
+
 ## [36.0.3] - 2026-12-05
 
 **Fixes:**
