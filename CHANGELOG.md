@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.0.5] - 2026-12-07
+
+**Fixes:**
+- Pages: corners follow one rule on every page (`static/`): `--radius` (6px) on every control (buttons, inputs, selects, textareas, search boxes, tabs, menu items, the login fields and button), `--radius-lg` (12px) on containers (cards, panels, dialogs, menus, table wraps, toasts), `--radius-sm` (4px) on small inner parts (buttons inside a field, the × in a field, chips, small badges); pills stay 999px and avatars and dots 50%.
+
 ## [36.0.4] - 2026-12-05
 
 **Fixes:**

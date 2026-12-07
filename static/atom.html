@@ -31,7 +31,7 @@
 <!-- ==== end atom page: theme ==== -->
 <style>
 /* ==== tokens: always dark, the page is the night sky ==== */
-:root{--bg:#030409;--text:#f2f4fa;--muted:#8d95aa;--faint:#4a5165;--line:rgba(255,255,255,.1);--glass:rgba(12,14,24,.55);
+:root{--bg:#030409;--text:#f2f4fa;--muted:#8d95aa;--faint:#4a5165;--line:rgba(255,255,255,.1);--glass:rgba(12,14,24,.55);--radius-sm:4px;--radius:6px;--radius-lg:12px;
 --p1:#8b7bff;--p2:#3fd8f7;--p3:#ff6fb5;--grad:linear-gradient(100deg,#b3a8ff,#6fe4fb 50%,#ff9bcb);
 --sans:Inter,"SF Pro Display",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
 /* ==== base: one screen, nothing scrolls; the atom on the right is the menu ==== */
@@ -39,7 +39,7 @@
 html,body{height:100%;overflow:hidden}
 html{background:var(--bg)}
 body{margin:0;background:radial-gradient(1200px 800px at 70% 30%,#0c0b22 0%,transparent 60%),radial-gradient(900px 700px at 15% 85%,#07131c 0%,transparent 60%),var(--bg);color:var(--text);font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased}
-:focus-visible{outline:2px solid var(--p2);outline-offset:4px;border-radius:8px}
+:focus-visible{outline:2px solid var(--p2);outline-offset:4px;border-radius:var(--radius)}
 .x:focus-visible{outline-offset:0}
 #sky{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none}
 .grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -49,10 +49,10 @@ body{margin:0;background:radial-gradient(1200px 800px at 70% 30%,#0c0b22 0%,tran
 h1{margin:0;font-size:clamp(76px,10.5vw,170px);font-weight:700;letter-spacing:-.065em;line-height:.95}
 .lead{margin:22px 0 0;font-size:clamp(19px,1.9vw,25px);color:var(--text);letter-spacing:-.02em;line-height:1.3}
 .sub{margin:10px 0 0;font-size:clamp(15px,1.25vw,17px);color:var(--muted);letter-spacing:-.01em}
-.repo{display:inline-flex;align-items:center;gap:10px;margin-top:34px;padding:6px 6px 6px 16px;border-radius:14px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--text);font-size:15px;font-weight:500}
+.repo{display:inline-flex;align-items:center;gap:10px;margin-top:34px;padding:6px 6px 6px 16px;border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--text);font-size:15px;font-weight:500}
 .repo>svg{width:20px;height:20px;flex:none}
 .repo .url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;letter-spacing:-.01em;user-select:all}
-.repo-btn{display:inline-grid;place-items:center;width:34px;height:34px;border:none;border-radius:10px;background:none;color:var(--muted);cursor:pointer;text-decoration:none}
+.repo-btn{display:inline-grid;place-items:center;width:34px;height:34px;border:none;border-radius:var(--radius);background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 .repo-btn:first-of-type{margin-left:4px}
 .repo-btn:hover{background:rgba(255,255,255,.08);color:var(--text)}
 .repo-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -68,14 +68,14 @@ h1{margin:0;font-size:clamp(76px,10.5vw,170px);font-weight:700;letter-spacing:-.
 @keyframes beat{50%{box-shadow:0 0 44px 10px rgba(139,123,255,.6)}}
 .reading .core{opacity:0;pointer-events:none}
 /* ==== a chapter: a modal in the middle, the sky in its shape glowing behind it ==== */
-.panel{width:min(740px,calc(100vw - 32px));max-height:86vh;margin:auto;padding:0;border:1px solid rgba(255,255,255,.16);border-radius:22px;background:rgba(8,10,20,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);color:var(--text);box-shadow:0 40px 120px -20px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.03) inset;overflow:auto}
+.panel{width:min(740px,calc(100vw - 32px));max-height:86vh;margin:auto;padding:0;border:1px solid rgba(255,255,255,.16);border-radius:var(--radius-lg);background:rgba(8,10,20,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);color:var(--text);box-shadow:0 40px 120px -20px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.03) inset;overflow:auto}
 .panel::backdrop{background:rgba(3,4,9,.45);backdrop-filter:blur(2px)}
 .panel[open]{display:flex;flex-direction:column;animation:enter .45s cubic-bezier(.2,.7,.2,1)}
 @keyframes enter{from{opacity:0;transform:scale(.96) translateY(10px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 20px 0 32px}
 .kicker{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;color:var(--muted)}
 .kicker i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 12px 2px var(--c)}
-.x{display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.04);color:var(--text);cursor:pointer}
+.x{display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid var(--line);border-radius:var(--radius);background:rgba(255,255,255,.04);color:var(--text);cursor:pointer}
 .x:hover{background:rgba(255,255,255,.12)}
 .x svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .panel-body{flex:1;min-height:0;overflow:auto;padding:18px 32px 28px}
@@ -94,14 +94,14 @@ h2{margin:0;font-size:clamp(26px,2.6vw,34px);font-weight:700;letter-spacing:-.04
 .journey li.lit .step{border-color:#8fd8ff;color:var(--text);box-shadow:0 0 16px -2px rgba(111,228,251,.6)}
 .journey b{display:block;font-size:17px;font-weight:650;letter-spacing:-.01em;line-height:1.3;padding-top:4px}
 .journey p{margin:6px 0 0;font-size:15px;line-height:1.6;color:var(--muted)}
-.journey .note{margin:4px 0 26px;padding:16px 18px 18px;border:1px solid rgba(111,228,251,.25);border-radius:14px;background:rgba(111,228,251,.05)}
+.journey .note{margin:4px 0 26px;padding:16px 18px 18px;border:1px solid rgba(111,228,251,.25);border-radius:var(--radius-lg);background:rgba(111,228,251,.05)}
 .journey .note .step{left:-46px;top:14px;color:#8fd8ff}
 .journey .note p{font-style:italic;color:#c3cad8}
 .journey .open{padding-bottom:0}
 .journey .open .step{border-style:dashed}
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
-.cards div{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:12px;align-content:center;align-items:start;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.035)}
-.cards i{grid-row:span 2;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--c)}
+.cards div{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:12px;align-content:center;align-items:start;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-lg);background:rgba(255,255,255,.035)}
+.cards i{grid-row:span 2;display:grid;place-items:center;width:38px;height:38px;border-radius:var(--radius);background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--c)}
 .cards svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .cards b{font-size:15px;font-weight:650;letter-spacing:-.01em;color:var(--text);line-height:1.25}
 .cards span{margin-top:2px;font-size:13px;color:var(--muted);line-height:1.4}

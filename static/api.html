@@ -31,7 +31,7 @@
 <style>
 /* ==== atom page: look ==== */
 /* Identical in every Atom page (docs/frontend.md, Reference code); a page's own styles come after this block and only add layout. A test checks the copies match. */
-:root{--bg:#0b0d10;--card:#0f1114;--panel:#1a1d23;--field:#14171c;--line:rgba(var(--hl),.08);--line-strong:rgba(var(--hl),.14);--text:#e6eef3;--muted:#9aa0a6;--primary:#38a169;--accent:#4299e1;--brand:#2b6cb0;--brand-soft:#c3dafe;--brand-ink:#90cdf4;--hl:255,255,255;--warn:#ed8936;--danger:#f87171;--font:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"SF Mono",Menlo,Consolas,monospace;--fs:13px;--fs-small:12px;--fs-title:15px;--radius:8px;--control-h:34px;--cell-y:8px;color-scheme:dark;--dlg-head-bg:var(--panel);--dlg-head-ink:var(--text);--dlg-head-sub:var(--muted);--dlg-head-line:var(--line-strong)}
+:root{--bg:#0b0d10;--card:#0f1114;--panel:#1a1d23;--field:#14171c;--line:rgba(var(--hl),.08);--line-strong:rgba(var(--hl),.14);--text:#e6eef3;--muted:#9aa0a6;--primary:#38a169;--accent:#4299e1;--brand:#2b6cb0;--brand-soft:#c3dafe;--brand-ink:#90cdf4;--hl:255,255,255;--warn:#ed8936;--danger:#f87171;--font:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"SF Mono",Menlo,Consolas,monospace;--fs:13px;--fs-small:12px;--fs-title:15px;--radius-sm:4px;--radius:6px;--radius-lg:12px;--control-h:34px;--cell-y:8px;color-scheme:dark;--dlg-head-bg:var(--panel);--dlg-head-ink:var(--text);--dlg-head-sub:var(--muted);--dlg-head-line:var(--line-strong)}
 /* light: <html data-theme="light"> (Settings > Theme, or the computer when Theme is System); --hl is the overlay colour (white on dark, ink on light) */
 /* compact: <html data-density="compact"> (Settings > Density): smaller fields, buttons and table rows */
 :root[data-density="compact"]{--control-h:28px;--cell-y:4px}
@@ -60,7 +60,7 @@ button.link:hover:not(:disabled){background:none;text-decoration:underline}
 .mono{font-family:var(--mono);font-size:var(--fs-small)}
 .error-box{padding:10px 12px;border-radius:var(--radius);font-size:var(--fs);background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.25);color:var(--danger);white-space:pre-wrap}
 /* dialogs: a header in its own colour, a padded body, actions on their own band; every dialog of the page uses them */
-dialog.dlg{width:min(460px,calc(100vw - 32px));max-height:calc(100vh - 32px);padding:0;border:1px solid var(--line-strong);border-radius:12px;background:var(--card);color:var(--text);font-size:var(--fs);box-shadow:0 20px 50px rgba(0,0,0,.55);overflow:hidden}
+dialog.dlg{width:min(460px,calc(100vw - 32px));max-height:calc(100vh - 32px);padding:0;border:1px solid var(--line-strong);border-radius:var(--radius-lg);background:var(--card);color:var(--text);font-size:var(--fs);box-shadow:0 20px 50px rgba(0,0,0,.55);overflow:hidden}
 dialog.dlg[open]{display:flex;flex-direction:column}
 dialog.dlg::backdrop{background:rgba(0,0,0,.6)}
 #permissionsDialog{max-height:min(520px,calc(100vh - 32px))}
@@ -81,7 +81,7 @@ dialog.dlg input:disabled{color:var(--muted);background:rgba(var(--hl),.02)}
 dialog.dlg .input-clear-wrap>input{max-width:none;padding-right:36px}
 input[type="search"]::-webkit-search-cancel-button{display:none}
 .pw-wrap .input-clear-wrap>input,dialog.dlg .pw-wrap .input-clear-wrap>input{padding-right:66px}    /* a password field: the eye left of the ×, the × last like every field's, so the ×s line up */    /* the browser's own ×: this page's × replaces it */
-button.input-clear{position:absolute;top:50%;right:6px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text);opacity:.75;cursor:pointer}
+button.input-clear{position:absolute;top:50%;right:6px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text);opacity:.75;cursor:pointer}
 button.input-clear:hover{opacity:1;background:rgba(var(--hl),.1)}
 button.input-clear.search,button.input-clear.search:hover:not(:disabled){color:var(--danger);opacity:1;background:none}    /* a search box's ×: red in both themes, no fill on hover */
 button.input-clear[hidden]{display:none}
@@ -110,7 +110,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .pw-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .kv-btn{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
 /* key-value rows: My profile, Sync and any page's record view */
-.kv{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);font-size:var(--fs)}
+.kv{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel);font-size:var(--fs)}
 .kv-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:42px;padding:6px 12px;border-top:1px solid var(--line)}
 .kv-row:first-child{border-top:0}
 .kv-label{display:flex;flex:none;align-items:center;gap:8px;color:var(--muted);font-size:var(--fs-small);font-weight:600}
@@ -128,8 +128,8 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .permissions-table tr:last-child td{border-bottom:none}
 .kv-group{margin:14px 2px 6px;color:var(--muted);font-size:var(--fs-small);font-weight:600}
 /* My profile's sections: each one card, its header (the title, and the pencil on the right when the card can change) over its rows */
-.kv-section{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}    /* no overflow:hidden: in the dialog's grid body it would let a card shrink below its rows instead of the body scrolling */
-.kv-group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--line);border-radius:var(--radius) var(--radius) 0 0;background:rgba(var(--hl),.04)}
+.kv-section{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel)}    /* no overflow:hidden: in the dialog's grid body it would let a card shrink below its rows instead of the body scrolling */
+.kv-group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--line);border-radius:var(--radius-lg) var(--radius-lg) 0 0;background:rgba(var(--hl),.04)}
 .kv-group-head>.kv-group{margin:0;color:var(--text);font-size:var(--fs);font-weight:600}
 .kv-section>.kv{border:0;border-radius:0;background:transparent}    /* a group's caption right over its card; the dialog's gap separates the groups */    /* a small caption over a group of rows (My profile: Account, Access, Profile) */
 .kv-group:first-child{margin-top:0}
@@ -146,12 +146,12 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .sync-status:empty{display:none}    /* shown only while syncing or after an error, so the dialog has no empty space under its rows */
 .sync-status.error{color:var(--danger)}
 /* toast: bottom right (centred on a phone), the same in every Atom page and in the projects' pages: a green check or a red !, the message, a ×; 6 s, kept while the mouse is over it; a popover, so it shows above an open dialog */
-.toast{position:fixed;inset:auto 24px 24px auto;margin:0;max-width:min(440px,calc(100vw - 32px));padding:8px 8px 8px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);color:var(--text);font-size:var(--fs);box-shadow:0 8px 24px rgba(0,0,0,.4);overflow:visible}
+.toast{position:fixed;inset:auto 24px 24px auto;margin:0;max-width:min(440px,calc(100vw - 32px));padding:8px 8px 8px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-lg);background:var(--panel);color:var(--text);font-size:var(--fs);box-shadow:0 8px 24px rgba(0,0,0,.4);overflow:visible}
 .toast:popover-open{display:flex;align-items:center;gap:10px}
 .toast-icon{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--primary);color:#fff;font-size:12px;font-weight:700;line-height:1}
 .toast.error .toast-icon{background:var(--danger)}
 .toast-text{flex:1;min-width:0}
-.toast-close{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:16px;line-height:1}
+.toast-close{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:var(--radius);background:transparent;color:var(--muted);font-size:16px;line-height:1}
 .toast-close:hover{color:var(--text);background:rgba(var(--hl),.08)}
 @media (max-width:600px){.toast{inset:auto 16px 16px 16px;max-width:none}}
 /* header account area: the avatar and its menu (My profile, Sync, Settings, Logout, as in the apps), or Login when logged out */
@@ -159,7 +159,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .account{position:relative;display:flex;margin-left:8px}    /* the avatar 16px from the header's last button (its 8px gap + 8px), as in the apps */
 .avatar{width:32px;height:32px;border-radius:50%;border:none;padding:0;background:var(--accent);color:#fff;font-size:12px;font-weight:700;letter-spacing:.5px;display:inline-flex;align-items:center;justify-content:center}
 .avatar:hover:not(:disabled),.avatar[aria-expanded="true"]{background:var(--accent);border:none;box-shadow:0 0 0 3px rgba(66,153,225,.35)}
-.account-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:60;min-width:150px;padding:6px;border-radius:12px;background:var(--panel);border:1px solid var(--line-strong);box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.account-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:60;min-width:150px;padding:6px;border-radius:var(--radius-lg);background:var(--panel);border:1px solid var(--line-strong);box-shadow:0 12px 32px rgba(0,0,0,.45)}
 .account-item{display:flex;align-items:center;gap:9px;width:100%;height:36px;padding:0 12px 0 11px;border:none;border-radius:var(--radius);background:none;color:var(--text);font-size:var(--fs);font-weight:400;text-align:left}
 .account-item:hover:not(:disabled){background:rgba(var(--hl),.06);border:none}
 .account-item svg{flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -169,18 +169,18 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-page{position:fixed;inset:0;z-index:50;overflow-y:auto;background:radial-gradient(circle at 15% 10%,rgba(43,108,176,.18),transparent 45%),var(--bg);display:flex;flex-direction:column}
 .login-page.card-only{background:rgba(0,0,0,.6);align-items:center;justify-content:center;padding:16px}
 .login-wordmark{display:flex;align-items:center;gap:10px;padding:20px 28px;font-weight:700;font-size:16px}
-.login-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--brand);color:#fff;font-size:15px}
+.login-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:var(--radius);background:var(--brand);color:#fff;font-size:15px}
 .login-wrap{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:48px;align-items:center;width:min(1100px,100%);margin:48px auto 0;padding:24px 28px 56px}    /* the apps' login layout: a fixed distance under the wordmark (never centred in a tall window), the text and a 370px card */
 .login-page.card-only .login-wrap{display:block;flex:none;width:min(400px,100%);padding:0;margin:0}
 .login-badge{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(43,108,176,.18);color:var(--brand-ink);font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
 .login-intro h1{margin:16px 0;font-family:Georgia,"Times New Roman",serif;font-size:38px;font-weight:600;line-height:1.15}
 .login-intro>p{margin:0 0 28px;color:var(--muted);font-size:15px;max-width:520px}
 .login-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.login-feature{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.login-feature{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--card)}
 .login-feature strong{display:block;font-size:14px;font-weight:600}
-.feature-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:rgba(43,108,176,.18);color:var(--brand-ink)}
+.feature-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:var(--radius);background:rgba(43,108,176,.18);color:var(--brand-ink)}
 .feature-icon svg,.login-input>svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.login-card{border:1px solid var(--line-strong);border-radius:12px;background:var(--card);box-shadow:0 20px 50px rgba(0,0,0,.45);overflow:hidden}
+.login-card{border:1px solid var(--line-strong);border-radius:var(--radius-lg);background:var(--card);box-shadow:0 20px 50px rgba(0,0,0,.45);overflow:hidden}
 .login-card .dlg-x{display:inline-flex}
 .login-body{display:grid;gap:16px;padding:20px 26px 26px}
 .login-body .field{grid-template-columns:none;padding:0;border:0}
@@ -189,7 +189,7 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-input input{width:100%;padding-left:36px}
 .login-input.pw-wrap input{padding-right:66px}
 .login-btn{width:100%;height:45px;margin-top:6px;border-radius:var(--radius);font-size:14px;border:none;background:var(--brand);color:#fff;font-weight:600}
-.login-card input{height:45px;border-radius:var(--radius);font-size:14px}    /* the apps' login card: 45px fields and button with the 8px corners, 14px text; label 8px over its field, 16px between fields, 22px to the button */
+.login-card input{height:45px;border-radius:var(--radius);font-size:14px}    /* the apps' login card: 45px fields and button with the shared corners (--radius), 14px text; label 8px over its field, 16px between fields, 22px to the button */
 .login-card .field{gap:8px}
 .login-card .field label{font-size:13px}
 /* the login fields: the label sits inside the field and moves up, small, once the field has focus or text (so it never disappears) */
@@ -202,10 +202,10 @@ dialog.dlg .dlg-actions button:not(.kv-btn){height:var(--control-h);padding:0 14
 .login-btn:hover:not(:disabled){background:#2c5282;border:none}
 @media (max-width:860px){.login-wrap{grid-template-columns:1fr;align-content:start;gap:24px;margin-top:16px;padding:8px 16px 32px}.login-features{display:none}.login-intro h1{font-size:28px}.login-wordmark{padding:16px}}
 /* Settings: one row per setting, each a choice of a few options (Theme: Dark, Light, System; Density: Comfortable, Compact) */
-.setting-row{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px}
+.setting-row{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-lg)}
 .setting-row strong{display:block;font-weight:600}
-.choices{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:4px;padding:4px;border-radius:var(--radius);background:var(--panel)}
-dialog.dlg .choices button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-weight:600}
+.choices{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:4px;padding:4px;border-radius:calc(var(--radius) + 4px);background:var(--panel)}
+dialog.dlg .choices button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:var(--radius);background:transparent;color:var(--muted);font-weight:600}
 dialog.dlg .choices button:hover:not(:disabled){background:transparent;color:var(--text);border-color:transparent}
 dialog.dlg .choices button[aria-checked="true"]{background:var(--card);border-color:var(--line-strong);color:var(--brand-ink)}
 .choices svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -228,7 +228,7 @@ body{height:100vh;overflow:hidden;display:flex;flex-direction:column}
 
 /* ==== app shell ==== */
 .container{width:100%;max-width:min(98vw,calc(var(--catalog-shell-width,98vw) + 64px));margin:10px auto;padding:10px;height:calc(100vh - 20px);display:flex;flex-direction:column;box-sizing:border-box;flex-shrink:0}
-.card{background:var(--card);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);border:1px solid rgba(var(--hl),.05);flex:1;display:flex;flex-direction:column;min-height:0;box-sizing:border-box;align-self:center;width:100%}
+.card{background:var(--card);border-radius:var(--radius-lg);box-shadow:0 8px 32px rgba(0,0,0,.6);border:1px solid rgba(var(--hl),.05);flex:1;display:flex;flex-direction:column;min-height:0;box-sizing:border-box;align-self:center;width:100%}
 .modal-header.app-header{padding:8px var(--card-pad)}
 .modal-header.app-header h3{flex-direction:column;align-items:flex-start;gap:0;line-height:1.2}
 .atom-ver{display:block;margin-top:2px;font-size:11px;font-weight:400;line-height:1.4;letter-spacing:0;color:var(--muted);opacity:.7}    /* the version, under the page name */
@@ -236,7 +236,7 @@ body{height:100vh;overflow:hidden;display:flex;flex-direction:column}
 .modal-actions.app-actions{gap:6px}
 .modal-body.app-body{padding:var(--card-pad);max-height:none;flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .search-row{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;margin-bottom:var(--card-pad);flex-shrink:0}
-.header-search{position:relative;display:flex;align-items:center;background:var(--field);border:1px solid var(--line);border-radius:6px;box-sizing:border-box;height:42px;padding:2px 10px;gap:6px;transition:border-color .2s;flex:1 1 320px;min-width:280px}
+.header-search{position:relative;display:flex;align-items:center;background:var(--field);border:1px solid var(--line);border-radius:var(--radius);box-sizing:border-box;height:42px;padding:2px 10px;gap:6px;transition:border-color .2s;flex:1 1 320px;min-width:280px}
 .header-search:focus-within{border-color:var(--accent)}
 #catalogSearch{padding:4px 24px 4px 6px;font-size:15px;font-weight:600;color:var(--danger);background:transparent;border:none;flex:1;min-width:60px;height:100%;outline:none;border-radius:0;box-shadow:none}
 .modal-card.app-panel{flex:1;display:flex;flex-direction:column;min-height:0;margin-bottom:0;width:var(--catalog-shell-width,100%);max-width:100%;align-self:center}
@@ -247,18 +247,18 @@ body{height:100vh;overflow:hidden;display:flex;flex-direction:column}
 dialog.modal{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:none;background:none;color:var(--text);overflow:hidden}
 dialog.modal:focus{outline:none}
 dialog.modal::backdrop{background:rgba(0,0,0,.8);backdrop-filter:blur(4px)}
-.modal-content{background:var(--card);margin:4vh auto;width:95%;max-width:1000px;max-height:92vh;border-radius:12px;border:1px solid rgba(var(--hl),.1);overflow:hidden;display:flex;flex-direction:column}
+.modal-content{background:var(--card);margin:4vh auto;width:95%;max-width:1000px;max-height:92vh;border-radius:var(--radius-lg);border:1px solid rgba(var(--hl),.1);overflow:hidden;display:flex;flex-direction:column}
 .runner-content{max-width:760px;height:92vh}
 .narrow-content{max-width:760px}
 .detail-content{max-width:700px}
 .info-content{max-width:800px;margin:1vh auto;height:98vh;max-height:98vh}
 .paste-content{max-width:760px;margin:5vh auto}
 .param-info-content{width:fit-content;max-width:600px}
-.modal-header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 24px;background:var(--panel);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.modal-header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 24px;background:var(--panel);border-bottom:1px solid var(--line);border-radius:var(--radius-lg) var(--radius-lg) 0 0}
 .modal-header h3{font-size:14px;font-weight:600;color:var(--text);margin:0;letter-spacing:.2px;display:flex;align-items:center;gap:10px}
 .modal-actions{display:flex;gap:12px;align-items:center;flex-shrink:0}
 .modal-body{padding:20px 24px;max-height:calc(92vh - 58px);overflow-y:auto;flex:1 1 auto;min-height:0}
-.modal-card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:20px;display:flex;flex-direction:column}
+.modal-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;margin-bottom:20px;display:flex;flex-direction:column}
 .modal-card:last-child{margin-bottom:0}
 .modal-card-header{display:flex;justify-content:space-between;align-items:center;height:40px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-shrink:0}
 .modal-card-header h4{font-size:10px;font-weight:700;color:var(--muted);letter-spacing:1px;margin:0;text-transform:uppercase;opacity:.8;display:flex;align-items:center;gap:8px}
@@ -267,17 +267,17 @@ dialog.modal::backdrop{background:rgba(0,0,0,.8);backdrop-filter:blur(4px)}
 .action-divider{width:1px;height:16px;background:rgba(var(--hl),.1);margin:0 4px}
 
 /* ==== buttons ==== */
-.icon-btn{background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;padding:8px;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:all .2s}
+.icon-btn{background:none;border:1px solid transparent;border-radius:var(--radius);cursor:pointer;padding:8px;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:all .2s}
 .icon-btn svg,.view-btn svg{pointer-events:none}
 .icon-btn:hover{color:var(--text);background:rgba(var(--hl),.04)}
 .icon-btn.active{border-color:rgba(66,153,225,.4);color:var(--accent);background:rgba(66,153,225,.1);box-shadow:0 0 8px rgba(66,153,225,.25)}
 .icon-btn.delete:hover{color:var(--danger);background:rgba(220,53,69,.06)}
 .icon-btn:disabled,.view-btn:disabled{opacity:.35;cursor:default}
 button:disabled[data-tip]{pointer-events:none}    /* the hover tooltip finds disabled buttons by position */
-.view-btn{background:none;border:none;cursor:pointer;padding:6px;display:flex;align-items:center;justify-content:center;color:var(--muted);border-radius:6px;transition:all .2s}
+.view-btn{background:none;border:none;cursor:pointer;padding:6px;display:flex;align-items:center;justify-content:center;color:var(--muted);border-radius:var(--radius);transition:all .2s}
 .view-btn:hover{color:var(--text);background:rgba(var(--hl),.05)}
 .view-btn.active{color:var(--accent);background:rgba(66,153,225,.1)}
-.btn{padding:14px 24px;flex:1;font-size:15px;font-weight:600;border-radius:8px;border:none;cursor:pointer;height:48px;display:flex;align-items:center;justify-content:center;font-family:inherit}
+.btn{padding:14px 24px;flex:1;font-size:15px;font-weight:600;border-radius:var(--radius);border:none;cursor:pointer;height:48px;display:flex;align-items:center;justify-content:center;font-family:inherit}
 .btn.compact{height:36px;padding:0 16px;font-size:13px;flex:0 0 auto;gap:8px}
 .btn-icon{display:flex;align-items:center}
 .btn-primary{background:rgba(56,161,105,.1);color:var(--primary);border:1px solid rgba(56,161,105,.2);transition:all .2s}
@@ -287,12 +287,12 @@ button:disabled[data-tip]{pointer-events:none}    /* the hover tooltip finds dis
 .btn-upload{gap:6px;background:rgba(var(--hl),.06);border:1px solid rgba(var(--hl),.12);color:var(--text);transition:all .2s}
 .btn-primary .spinner{display:none;width:16px;height:16px;border:2px solid rgba(56,161,105,.2);border-top-color:var(--primary);border-radius:50%;animation:spin .6s linear infinite;margin-right:6px}
 .btn-primary.loading .spinner{display:inline-block}
-.add-btn-small{background:var(--accent);color:#fff;border:none;border-radius:5px;cursor:pointer;height:22px;width:22px;display:flex;align-items:center;justify-content:center}
-.copy-endpoint-btn,.endpoint-curl-btn{background:none;border:none;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:4px;border-radius:4px;transition:all .2s;flex-shrink:0;margin-left:auto}
+.add-btn-small{background:var(--accent);color:#fff;border:none;border-radius:var(--radius);cursor:pointer;height:22px;width:22px;display:flex;align-items:center;justify-content:center}
+.copy-endpoint-btn,.endpoint-curl-btn{background:none;border:none;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:4px;border-radius:var(--radius-sm);transition:all .2s;flex-shrink:0;margin-left:auto}
 .endpoint-curl-btn+.copy-endpoint-btn{margin-left:0}
 .copy-endpoint-btn:hover,.endpoint-curl-btn:hover{color:var(--text);background:rgba(var(--hl),.05)}
 .link-btn{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;font-weight:600;display:flex;align-items:center;gap:4px;padding:0;font-family:inherit}
-.hover-tip{position:fixed;z-index:10000;pointer-events:none;padding:3px 8px;border-radius:5px;background:rgba(20,23,28,.96);border:1px solid rgba(var(--hl),.1);color:#c9d1d9;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap;opacity:0;transform:translateY(-2px);transition:opacity .12s,transform .12s}
+.hover-tip{position:fixed;z-index:10000;pointer-events:none;padding:3px 8px;border-radius:var(--radius);background:rgba(20,23,28,.96);border:1px solid rgba(var(--hl),.1);color:#c9d1d9;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap;opacity:0;transform:translateY(-2px);transition:opacity .12s,transform .12s}
 .hover-tip.on{opacity:1;transform:none}
 
 /* ==== API catalog table ==== */
@@ -314,7 +314,7 @@ button:disabled[data-tip]{pointer-events:none}    /* the hover tooltip finds dis
 .access-off{color:var(--muted);text-decoration:line-through}    /* the words say Token, Role or Permission; only a route that is off stands apart */
 #catalogTable .table-message{padding:20px;color:var(--muted);text-align:center;cursor:default}
 #catalogTable .table-message.error{color:var(--danger)}
-.method-badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;min-width:32px;text-align:center;text-transform:uppercase}
+.method-badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:var(--radius-sm);min-width:32px;text-align:center;text-transform:uppercase}
 .method-badge.get{background:rgba(56,161,105,.2);color:var(--primary)}
 .method-badge.post{background:rgba(66,153,225,.2);color:var(--accent)}
 .method-badge.put{background:rgba(237,137,54,.2);color:var(--warn)}
@@ -331,7 +331,7 @@ button:disabled[data-tip]{pointer-events:none}    /* the hover tooltip finds dis
 .card-fixed{flex:0 0 auto}
 .adhoc-banner{padding:10px 16px;background:rgba(237,137,54,.1);border-bottom:1px solid rgba(237,137,54,.3);color:var(--warn);font-size:11px;font-weight:600;line-height:1.5}
 #apiForm{display:flex;flex-direction:column;gap:24px}
-.raw-body{width:100%;height:auto;min-height:120px;padding:12px 14px;font-family:var(--mono);font-size:13px;line-height:1.5;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--text);box-sizing:border-box;resize:vertical}
+.raw-body{width:100%;height:auto;min-height:120px;padding:12px 14px;font-family:var(--mono);font-size:13px;line-height:1.5;border-radius:var(--radius);border:1px solid var(--line);background:var(--field);color:var(--text);box-sizing:border-box;resize:vertical}
 .raw-body:focus{outline:none;border-color:var(--accent)}
 .section-label{display:flex;align-items:center;gap:12px;font-size:12px;font-weight:700;color:var(--accent);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px}
 .section-group{display:none}
@@ -339,14 +339,14 @@ button:disabled[data-tip]{pointer-events:none}    /* the hover tooltip finds dis
 .dynamic-container{display:flex;flex-direction:column;gap:12px}
 .input-row{display:flex;gap:10px;align-items:center;animation:slideIn .3s ease;position:relative}
 .row-key-box{flex:0 0 180px;position:relative;display:flex;align-items:center}
-.row-key-fixed{flex:0 0 180px;padding:11px 14px;font-size:14px;border-radius:8px;border:1px solid rgba(var(--hl),.04);background:rgba(var(--hl),.02);color:var(--muted);cursor:default;box-sizing:border-box;white-space:nowrap}
+.row-key-fixed{flex:0 0 180px;padding:11px 14px;font-size:14px;border-radius:var(--radius);border:1px solid rgba(var(--hl),.04);background:rgba(var(--hl),.02);color:var(--muted);cursor:default;box-sizing:border-box;white-space:nowrap}
 .req-star{color:var(--danger);margin-right:4px;font-weight:700}
 .row-info{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:flex;align-items:center;z-index:11}
 .row-key-fixed .info-icon-btn{margin-left:6px}
 .info-icon-btn{display:inline-flex;align-items:center;color:var(--muted);cursor:pointer}
 .info-icon-btn:hover{color:var(--accent)}
 .input-wrapper{position:relative;flex:1;display:flex;align-items:center}
-input,select{width:100%;height:auto;padding:12px 36px 12px 14px;font-size:14px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--text);box-sizing:border-box;font-family:inherit}
+input,select{width:100%;height:auto;padding:12px 36px 12px 14px;font-size:14px;border-radius:var(--radius);border:1px solid var(--line);background:var(--field);color:var(--text);box-sizing:border-box;font-family:inherit}
 input:focus,select:focus{outline:none;border-color:var(--accent)}
 input[readonly]{background:rgba(var(--hl),.02);border-color:rgba(var(--hl),.04);cursor:default}
 input::placeholder{color:rgba(154,160,166,.5)}
@@ -355,12 +355,12 @@ select.row-val{padding-right:64px}
 .json-type-selector{flex:0 0 auto;min-width:90px;width:auto;cursor:pointer}
 .clear-input-btn{position:absolute;right:8px;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:4px;display:none;z-index:10}
 .clear-input-btn.show{display:block}
-.toggle-mode-btn{position:absolute;right:32px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:11;width:24px;height:24px;border-radius:4px;transition:all .2s;opacity:.6}
+.toggle-mode-btn{position:absolute;right:32px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:11;width:24px;height:24px;border-radius:var(--radius-sm);transition:all .2s;opacity:.6}
 .toggle-mode-btn:hover{background:rgba(var(--hl),.05);color:var(--accent);opacity:1}
 .input-wrapper input.row-val~.toggle-mode-btn{color:var(--accent);opacity:1;background:rgba(56,161,105,.15);border:1px solid rgba(56,161,105,.3)}
 .input-wrapper select.row-val~.toggle-mode-btn,.input-wrapper select.row-val~.clear-input-btn{right:36px}
 .input-wrapper select.row-val[data-has-value]~.toggle-mode-btn{right:60px}
-.remove-btn{background:none;color:var(--muted);border:none;width:36px;height:36px;flex:0 0 36px;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:8px}
+.remove-btn{background:none;color:var(--muted);border:none;width:36px;height:36px;flex:0 0 36px;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:var(--radius)}
 .remove-btn:hover:not(:disabled){color:var(--danger);background:rgba(220,53,69,.1)}
 .remove-btn:disabled{opacity:.3;cursor:not-allowed}
 
@@ -394,7 +394,7 @@ select.row-val{padding-right:64px}
 #viewPretty>.tree-node,#apiDetailContent>.tree-node{margin-left:0}
 .tree-node{margin-left:20px;position:relative}
 .tree-node:first-child{margin-top:2px}
-.tree-toggle,.tree-row{display:flex;align-items:center;padding:2px 0;font-family:var(--mono);font-size:12px;gap:8px;border-radius:4px;transition:background .2s}
+.tree-toggle,.tree-row{display:flex;align-items:center;padding:2px 0;font-family:var(--mono);font-size:12px;gap:8px;border-radius:var(--radius-sm);transition:background .2s}
 .tree-toggle{cursor:pointer}
 .tree-toggle:hover{background:rgba(var(--hl),.05)}
 .tree-arrow{width:12px;display:flex;align-items:center;justify-content:center;font-size:8px;opacity:.6;flex-shrink:0;transition:transform .2s}
@@ -433,23 +433,23 @@ select.row-val{padding-right:64px}
 .grid-cell-text{display:inline-block;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;font-family:var(--mono);font-size:12px}
 .cell-expand-btn{padding:2px;flex-shrink:0;margin-left:auto}
 .grid-kv>tbody>tr>td>.grid-cell>.grid-cell-text{flex:1;max-width:none;min-width:120px;contain:inline-size}
-.nested-toggle{cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--text);margin:2px 2px 4px;display:inline-block;padding:2px 6px;background:rgba(var(--hl),.05);border-radius:4px}
+.nested-toggle{cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--text);margin:2px 2px 4px;display:inline-block;padding:2px 6px;background:rgba(var(--hl),.05);border-radius:var(--radius-sm)}
 .col-resizer{width:4px;height:100%;position:absolute;right:0;top:0;cursor:col-resize;background:rgba(var(--hl),.03);z-index:10;transition:background .2s}
 .col-resizer:hover,.col-resizer.dragging{background:var(--accent)}
 
 /* ==== detail, cURL and parameter modals ==== */
-#apiDetailContent{background:var(--field);border-radius:8px;border:1px solid var(--line)}
+#apiDetailContent{background:var(--field);border-radius:var(--radius-lg);border:1px solid var(--line)}
 #apiDetailContent.tree{padding:20px;overflow-y:auto;max-height:60vh}
 #apiDetailContent.curl{overflow-y:auto;max-height:70vh;background:transparent;border:none}
 #apiDetailModal .view-toggle:not(.active){opacity:.5}
 .curl-cards{display:flex;flex-direction:column;gap:10px}
 .curl-cards .modal-card{margin-bottom:0;flex-shrink:0}
 .curl-action{padding:4px;color:var(--muted);flex:0 0 auto}
-.curl-pre{margin:0;padding:12px;border-radius:6px;background:var(--field);border:1px solid var(--line);font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);color:var(--text)}
-.param-key{color:var(--accent);font-weight:700;background:rgba(var(--hl),.05);padding:2px 10px;border-radius:6px;margin-left:8px;border:1px solid rgba(var(--hl),.1)}
+.curl-pre{margin:0;padding:12px;border-radius:var(--radius-lg);background:var(--field);border:1px solid var(--line);font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);color:var(--text)}
+.param-key{color:var(--accent);font-weight:700;background:rgba(var(--hl),.05);padding:2px 10px;border-radius:var(--radius-sm);margin-left:8px;border:1px solid rgba(var(--hl),.1)}
 .param-info{display:flex;flex-direction:column;gap:16px;width:560px;max-width:100%}
 .param-info .modal-card{margin-bottom:0}
-.param-regex{background:rgba(0,0,0,.2);padding:12px 16px;border-radius:8px;border:1px solid rgba(var(--hl),.05);font-family:var(--mono);color:var(--accent);font-size:13px;word-break:break-all;line-height:1.5}
+.param-regex{background:rgba(0,0,0,.2);padding:12px 16px;border-radius:var(--radius-lg);border:1px solid rgba(var(--hl),.05);font-family:var(--mono);color:var(--accent);font-size:13px;word-break:break-all;line-height:1.5}
 .param-desc{color:var(--text);font-size:14px;line-height:1.6;word-break:break-word;overflow-wrap:anywhere}
 .param-empty{color:var(--muted);text-align:center;padding:20px}
 
@@ -464,7 +464,7 @@ select.row-val{padding-right:64px}
 #baseUrl{color:var(--accent);font-weight:600;letter-spacing:.5px;min-width:0;word-break:break-all}
 #catalogTags{padding:16px;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
 .tag-group{display:flex;flex-wrap:wrap;gap:8px;width:100%;min-width:0;max-width:100%}
-.tag-filter{display:inline-block;padding:4px 10px;font-size:11px;font-weight:600;border-radius:12px;background:rgba(var(--hl),.05);color:var(--muted);cursor:pointer;transition:all .2s;border:1px solid transparent}
+.tag-filter{display:inline-block;padding:4px 10px;font-size:11px;font-weight:600;border-radius:999px;background:rgba(var(--hl),.05);color:var(--muted);cursor:pointer;transition:all .2s;border:1px solid transparent}
 .tag-filter:hover{background:rgba(var(--hl),.1);color:var(--text)}
 .tag-filter.active{background:rgba(66,153,225,.15);color:var(--accent);border-color:rgba(66,153,225,.2)}
 .tag-filter-count{font-size:10px;font-weight:500;color:rgba(154,160,166,.85);margin-left:4px}
@@ -474,13 +474,13 @@ select.row-val{padding-right:64px}
 .paste-body{padding:20px;display:flex;flex-direction:column}
 .paste-label-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .paste-label{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;display:flex;align-items:center;gap:8px}
-.file-badge{padding:2px 8px;border-radius:4px;background:rgba(66,153,225,.15);color:var(--accent);border:1px solid rgba(66,153,225,.25);font-size:11px;font-family:var(--mono);text-transform:none}
-#pasteCurlInput{width:100%;min-height:280px;padding:14px;font-family:var(--mono);font-size:13px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--text);box-sizing:border-box;resize:vertical;outline:none;line-height:1.5;transition:border-color .2s,background .2s}
+.file-badge{padding:2px 8px;border-radius:var(--radius-sm);background:rgba(66,153,225,.15);color:var(--accent);border:1px solid rgba(66,153,225,.25);font-size:11px;font-family:var(--mono);text-transform:none}
+#pasteCurlInput{width:100%;min-height:280px;padding:14px;font-family:var(--mono);font-size:13px;border-radius:var(--radius);border:1px solid var(--line);background:var(--field);color:var(--text);box-sizing:border-box;resize:vertical;outline:none;line-height:1.5;transition:border-color .2s,background .2s}
 #pasteCurlInput.drag-over{border-color:var(--accent);background:rgba(66,153,225,.05)}
-.paste-error{margin-top:10px;padding:10px 12px;background:rgba(220,53,69,.1);border:1px solid rgba(220,53,69,.3);border-radius:6px;color:var(--danger);font-size:12px;font-family:var(--mono)}
+.paste-error{margin-top:10px;padding:10px 12px;background:rgba(220,53,69,.1);border:1px solid rgba(220,53,69,.3);border-radius:var(--radius);color:var(--danger);font-size:12px;font-family:var(--mono)}
 
 /* ==== WebSocket runner ==== */
-#wsEndpoint{margin-bottom:20px;padding:12px;background:rgba(var(--hl),.03);border-radius:8px;border:1px solid var(--line);font-family:var(--mono);font-size:13px}
+#wsEndpoint{margin-bottom:20px;padding:12px;background:rgba(var(--hl),.03);border-radius:var(--radius);border:1px solid var(--line);font-family:var(--mono);font-size:13px}
 .ws-row{display:flex;gap:12px;margin-bottom:20px}
 .ws-row.tight{gap:8px;margin-bottom:0}
 .ws-send{margin-bottom:20px}
@@ -520,7 +520,7 @@ select.row-val{padding-right:64px}
 .docked-runner .modal-header{padding:12px 16px}
 .docked-runner .input-wrapper{min-width:0}
 .split-empty{margin:auto;padding:24px;color:var(--muted);text-align:center}
-.layout-switch{display:inline-flex;align-items:center;justify-content:center;color:var(--muted);text-decoration:none;border:1px solid transparent;border-radius:6px;padding:8px;flex-shrink:0;transition:all .2s}
+.layout-switch{display:inline-flex;align-items:center;justify-content:center;color:var(--muted);text-decoration:none;border:1px solid transparent;border-radius:var(--radius);padding:8px;flex-shrink:0;transition:all .2s}
 .layout-switch:hover{color:var(--text);background:rgba(var(--hl),.04)}
 .layout-switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (min-width:901px){.docked-runner #runnerCloseBtn,.docked-runner #wsRunnerCloseBtn{display:none}}
@@ -541,15 +541,15 @@ select.row-val{padding-right:64px}
   :root{--catalog-shell-width:100vw;--card-pad:14px}
   body{overflow-x:hidden}
   .container{max-width:100%;margin:0;padding:8px}
-  .card{border-radius:10px}
+  .card{border-radius:var(--radius-lg)}
   dialog.modal{overflow-y:auto}
-  .modal .modal-content{width:calc(100vw - 16px);max-width:calc(100vw - 16px);margin:8px auto;border-radius:10px}
+  .modal .modal-content{width:calc(100vw - 16px);max-width:calc(100vw - 16px);margin:8px auto;border-radius:var(--radius-lg)}
   .modal-header{padding:10px 12px;gap:8px;align-items:flex-start}
   .modal-header h3{min-width:0;line-height:1.35;word-break:break-word}
   .modal-actions{gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:58%}
   .icon-btn{padding:7px;min-width:34px;min-height:34px}
   .modal-body,.paste-body{padding:14px;max-height:none;overflow-y:auto}
-  .modal-card{border-radius:10px;margin-bottom:12px}
+  .modal-card{border-radius:var(--radius-lg);margin-bottom:12px}
   .modal-card-header{height:auto;min-height:40px;padding:8px 10px;gap:8px}
   .modal-card-header h4{line-height:1.35;min-width:0}
   .modal-card-body{padding:12px}
