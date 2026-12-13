@@ -4,6 +4,12 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.0.6] - 2026-12-13
+
+**Fixes:**
+- Packages: anthropic 2.17.0, clickhouse-connect 1.14.0, cryptography 51.0.1, fastapi 0.165.1, google-genai 3.7.0, openai 3.65.0, coverage 7.18.0, sentry-sdk 3.0.2, uvicorn 0.55.0.
+- CI: pip-audit skips orjson 3.13.0's four advisories (PYSEC-2026-4403 to 4406) until orjson has a fixed release.
+
 ## [36.0.5] - 2026-12-07
 
 **Fixes:**
