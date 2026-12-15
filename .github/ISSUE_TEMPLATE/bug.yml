@@ -14,7 +14,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      placeholder: "Python 3.14.0, macOS 15, PostgreSQL 17"
+      placeholder: "Python 3.14.0, macOS 15, PostgreSQL 18"
     validations:
       required: true
   - type: textarea

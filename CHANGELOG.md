@@ -4,6 +4,11 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.0.7] - 2026-12-15
+
+**Fixes:**
+- CI and `docker-compose.yml` test on PostgreSQL 18 with PostGIS 3.6 (`postgis/postgis:18-3.6`, was 17-3.5), the version Atom is deployed on.
+
 ## [36.0.6] - 2026-12-13
 
 **Fixes:**

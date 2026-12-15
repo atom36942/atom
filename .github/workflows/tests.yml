@@ -21,7 +21,7 @@ jobs:
     services:
       postgres:
         # PostGIS image: Atom's schema installs the postgis, pg_trgm and btree_gin extensions.
-        image: postgis/postgis:17-3.5
+        image: postgis/postgis:18-3.6
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]

@@ -2,7 +2,7 @@
 # The same images as CI, reachable from this machine only (127.0.0.1). .env: config_postgres_url_master=postgresql://postgres:postgres@localhost:5432/postgres, config_redis_url_*=redis://localhost:6379/0.
 services:
   postgres:
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:18-3.6
     environment:
       POSTGRES_PASSWORD: postgres
     ports: ["127.0.0.1:5432:5432"]
