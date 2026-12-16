@@ -37,8 +37,10 @@ def func_export_csv_row(*, row: Any) -> list:
         else: cells.append(func_export_csv_cell(value=value))
     return cells
 
-async def func_export_csv_stream(*, batches: AsyncIterator[list], columns: list) -> AsyncIterator[str]:
-    """CSV text from any database's rows, given as batches (lists of rows, each an iterable of values): a UTF-8 BOM (so Excel reads accents), the header (the query's own column names), then every row's values as stored, through func_export_csv_row, sent in chunks of about CHUNK_BYTES so memory stays flat at any size. Nothing is renamed or relabelled: an export is the data as it is in the database."""
+async def func_export_csv_stream(*, batches: AsyncIterator[list], columns: list, labels: dict | None = None) -> AsyncIterator[str]:
+    """CSV text from any database's rows, given as batches (lists of rows, each an iterable of values): a UTF-8 BOM (so Excel reads accents), the header (the query's own column names), then every row's values as stored, through func_export_csv_row, sent in chunks of about CHUNK_BYTES so memory stays flat at any size.
+    labels ({column: {code: word}}, an export's label=true from the columns' int_mapping): a code with a word is written as the word, one without stays as stored; otherwise nothing is renamed or relabelled."""
+    labeled = [(position, {str(code): word for code, word in labels[name].items()}) for position, name in enumerate(columns) if name in (labels or {})]
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(columns)
@@ -46,12 +48,21 @@ async def func_export_csv_stream(*, batches: AsyncIterator[list], columns: list)
     buffer.seek(0); buffer.truncate(0)
     async for batch in batches:
         for start in range(0, len(batch), CSV_WRITE_ROWS):
-            writer.writerows([func_export_csv_row(row=row) for row in batch[start:start + CSV_WRITE_ROWS]])
+            rows = batch[start:start + CSV_WRITE_ROWS]
+            if labeled: rows = [func_export_csv_labeled(row=row, labeled=labeled) for row in rows]
+            writer.writerows([func_export_csv_row(row=row) for row in rows])
             if buffer.tell() >= CHUNK_BYTES:
                 yield buffer.getvalue()
                 buffer.seek(0); buffer.truncate(0)
         del batch    # let it go before the next one is fetched: one batch in memory at a time
     if buffer.tell(): yield buffer.getvalue()
+
+def func_export_csv_labeled(*, row: Any, labeled: list) -> list:
+    """One row with each labeled column's code replaced by its word (func_export_csv_stream's labels); null and codes without a word as stored."""
+    values = list(row)
+    for position, words in labeled:
+        if values[position] is not None: values[position] = words.get(str(values[position]), values[position])
+    return values
 
 async def func_export_stream_started(*, chunks: AsyncIterator) -> AsyncIterator:
     """Run a download (CSV export, PgWeb stream) up to its first chunk before the response starts, so a bad query or a missing connection is a normal API error, not a broken download."""

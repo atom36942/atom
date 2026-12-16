@@ -208,6 +208,16 @@ class PostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("password", lines[0])
         self.assertEqual(lines[1][lines[0].index("username")], "admin")
 
+    async def test_table_export_writes_labels_and_relations_as_columns(self):
+        await self.seed_tests()
+        export = lambda **extra: func_postgres_read_export(client_postgres=self.pool, cache_postgres_schema=self.schema, config_export_rows_max=10, table="test", filter=[], order="title asc", column="title,status", read_blocked=["password"], **extra)
+        # labels: a code with a word written as the word, one without as stored, null empty; relations one column each after the row's
+        lines = await self.csv_lines(await export(labels={"status": {1: "Open"}}, relation=["created_by_id,users,id,fetch,username", "id,test,id,count,*"]))
+        self.assertEqual(lines, [["title", "status", "created_by_id_username", "test_count"], ["alpha", "Open", "admin", "1"], ["beta", "2", "admin", "1"], ["gamma", "", "", "1"]])
+        for relation, words in ((["created_by_id,users,id,fetch,id,username"], "one column of the file"), (["created_by_id,users,id,fetch,password"], "restricted"), (["created_by_id,users,id,fetch|5,username"], "one column of the file"), (["created_by_id,nothing,id,fetch,username"], "not found")):
+            with self.assertRaisesRegex(Exception, words):
+                await export(relation=relation)
+
     async def test_update_and_delete_respect_ownership(self):
         alpha_id, beta_id, gamma_id = await self.seed_tests()
         update = lambda owner: func_postgres_update(client_postgres=self.pool, client_postgres_conn=None, client_password_hasher=HASHER,

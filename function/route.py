@@ -83,9 +83,10 @@ async def func_route_object_read(*, request: Request, group: str, params: dict) 
 async def func_route_object_read_export(*, request: Request, group: str, params: dict) -> StreamingResponse:
     """/<group>/object-read-export for public, private, my and admin: the gate, then the rows streamed as <table>.csv (up to config_export_rows_max); for my, only the user's rows."""
     app_state, table = request.app.state, params["table"]
-    blocked = func_object_access(app_state=app_state, connection=request.state.connection, table=table, group=group, action="read", ownership_column=params["ownership_column"] if group == "my" else None)
+    blocked = func_object_access(app_state=app_state, connection=request.state.connection, table=table, relation=params["relation"], group=group, action="read", ownership_column=params["ownership_column"] if group == "my" else None)
     filters = func_route_owner_filter(request=request, params=params) if group == "my" else params["filter"]
-    generator = await func_postgres_read_export(client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, config_export_rows_max=app_state.config_export_rows_max, table=table, filter=filters, order=params["order"], column=params["column"], read_blocked=blocked, limit=params.get("limit"))
+    labels = ((getattr(app_state, "cache_int_mapping", None) or {}).get(request.state.connection) or {}).get(table) if params["label"] else None    # label=true: int_mapping codes as words, as /info gives them
+    generator = await func_postgres_read_export(client_postgres=request.state.client_postgres, cache_postgres_schema=request.state.cache_postgres_schema, config_export_rows_max=app_state.config_export_rows_max, table=table, filter=filters, order=params["order"], column=params["column"], read_blocked=blocked, limit=params.get("limit"), relation=params["relation"], labels=labels)
     return func_export_csv_response(content=generator, filename=f"{table}.csv")
 
 async def func_route_object_delete(*, request: Request, group: str, table: str, ids: list, ownership_column: str = None) -> str:

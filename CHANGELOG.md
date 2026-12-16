@@ -4,6 +4,12 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [36.1.0] - 2026-12-16
+
+**Features:**
+- `/<tier>/object-read-export` takes `label=true`: columns with an `int_mapping` are written as their words (`status` 2 → `Approved`), the same words `/info` gives pages; a code without a word stays the number.
+- `/<tier>/object-read-export` takes `relation`, each one column after the row's in the same streamed query: `created_by_id,users,id,fetch,username` adds `created_by_id_username`; `count`, `sum`, `avg`, `min`, `max` add `<table>_<op>`. A list of rows in one cell is refused. `func_postgres_read_export` takes `relation` and `labels`, `func_postgres_export` and `func_export_csv_stream` take `labels`.
+
 ## [36.0.7] - 2026-12-15
 
 **Fixes:**

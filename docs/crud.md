@@ -133,7 +133,14 @@ curl -G "$BASE_URL/my/object-read" -H "Authorization: Bearer $TOKEN" --data-urle
 
 ## Export
 
-`GET /<tier>/object-read-export` streams the matching rows as `<table>.csv`, with the access of the tier's object-read (`/my` takes `ownership_column` and does not mark messages read). Params: `table`, `filter`, `order`, `column`, `connection`, and optional `limit` (1 to `config_export_rows_max`, 1,000,000); no `after` or `relation`. Blocked columns (`password`) are never exported.
+`GET /<tier>/object-read-export` streams the matching rows as `<table>.csv`, with the access of the tier's object-read (`/my` takes `ownership_column` and does not mark messages read). Params: `table`, `filter`, `order`, `column`, `connection`, optional `limit` (1 to `config_export_rows_max`, 1,000,000), `label` and `relation`; no `after`. Blocked columns (`password`) are never exported.
+- `label=true`: a column with an `int_mapping` is written as the word of its code (`status` 2 → `Approved`), the same words `/info` gives pages; a code without a word stays the number, null stays empty. `filter` and `order` still take codes.
+- `relation`: a read's relation strings, each one column after the row's, in the same query (the file still streams): `fetch` with one column is that column of the matching row, named `<source_col>_<column>` (`created_by_id,users,id,fetch,username` → `created_by_id_username`, empty when none); `count`, `sum`, `avg`, `min`, `max` are `<table>_<op>`. A list of rows (`fetch|5`, several columns) is refused. Table access and blocked columns apply as in a read.
+
+```bash
+curl -G "$BASE_URL/admin/object-read-export" -H "Authorization: Bearer $TOKEN" --data-urlencode 'table=task' --data-urlencode 'label=true' \
+  --data-urlencode 'relation=["created_by_id,users,id,fetch,username","assigned_to_id,users,id,fetch,username"]'
+```
 
 One query in a read-only transaction, read in batches of 5,000 rows and streamed: no count, no OFFSET, flat memory, one snapshot. Bad input is a JSON error before the download starts. Dates are ISO 8601, JSON and arrays JSON text, and text starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'`. Every export (Atom's and projects') goes through `func_postgres_export`, `func_mssql_export` or `func_clickhouse_export`.
 

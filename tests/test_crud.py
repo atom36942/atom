@@ -171,6 +171,12 @@ class CrudTests(unittest.IsolatedAsyncioTestCase):
         lines = list(csv.reader(io.StringIO("".join(chunks)[1:])))
         self.assertEqual((lines[1], lines[-1], len(lines)), (["0", "'=n0"], ["9999", "'=n9999"], 10001))    # values as stored; only formula text is guarded
 
+    async def test_csv_stream_writes_labeled_codes_as_words(self):
+        async def batches():
+            yield [(1, 2), (2, 9), (3, None)]
+        chunks = [chunk async for chunk in func_export_csv_stream(batches=batches(), columns=["id", "status"], labels={"status": {2: "Done"}})]
+        self.assertEqual(list(csv.reader(io.StringIO("".join(chunks)[1:]))), [["id", "status"], ["1", "Done"], ["2", "9"], ["3", ""]])    # a code without a word as stored, null empty
+
     def test_export_limit_is_the_users_choice_up_to_the_setting(self):
         self.assertEqual(func_export_limit_check(config_export_rows_max=1000000, limit=None), 1000000)
         self.assertEqual(func_export_limit_check(config_export_rows_max=1000000, limit=500), 500)

@@ -252,6 +252,12 @@ class HttpRouteTests(AppTestCase):
         header = admin.text.splitlines()[0].split(",")
         self.assertIn("username", header)
         self.assertNotIn("password", header)    # blocked columns never leave, even for admins
+        # label=true writes int_mapping codes as words; a relation is one more column (a user id as its username)
+        labeled = self.client.get("/admin/object-read-export", params={"table": "users", "column": "id,role", "filter": '["id = 1"]', "label": "true"}, headers=self.auth(self.admin))
+        self.assertEqual([r["role"] for r in csv_rows(labeled)], ["Admin"])
+        related = self.client.get("/admin/object-read-export", params={"table": "test", "column": "title", "filter": '["title = shared-export"]', "relation": '["created_by_id,users,id,fetch,username"]'}, headers=self.auth(self.admin))
+        self.assertEqual(related.status_code, 200, related.text)
+        self.assertEqual({r["created_by_id_username"] for r in csv_rows(related)}, {"alice"})
 
     def test_my_delete_all_only_removes_own_rows(self):
         self.client.post("/my/object-create", params={"table": "test"}, json={"obj_list": [{"title": "bob-1"}, {"title": "bob-2"}]}, headers=self.auth(self.bob))

@@ -168,7 +168,7 @@ def func_postgres_vector_rows(*, schema: dict, rows: list) -> list:
             if isinstance(row.get(name), str): row[name] = orjson.loads(row[name])
     return rows
 
-async def func_postgres_read_sql(*, cache_postgres_schema: dict, table: str, filter: list, order: str, column: str, read_blocked: list = None, after: Any = None, is_key_selected: bool = False, condition: str | None = None, is_rank_selected: bool = True) -> tuple:
+async def func_postgres_read_sql(*, cache_postgres_schema: dict, table: str, filter: list, order: str, column: str, read_blocked: list = None, after: Any = None, is_key_selected: bool = False, condition: str | None = None, is_rank_selected: bool = True, extra_columns: list | None = None) -> tuple:
     """The SELECT behind func_postgres_read and func_postgres_read_export, without LIMIT: (sql, values, keys), the table, columns, filters and order checked; values bound as $1, $2.
     The order (default id desc, id added last) comes from func_postgres_page_keys; after limits it to the rows after that cursor; is_key_selected adds the order columns a column list leaves out (func_postgres_read removes them again).
     column "*" is every column the reader may see, listed in the SQL: blocked columns (password always) never leave the database, search (tsvector) and vector columns are returned only when named."""
@@ -197,6 +197,7 @@ async def func_postgres_read_sql(*, cache_postgres_schema: dict, table: str, fil
     elif hidden := {*blocked_cols, *search_cols, *vector_cols} & set(schema):    # never * when a column must stay in the database
         column_list = ",".join(f'"{c}"' for c in schema if c not in hidden)
         if not column_list: raise Exception(f"table '{table}' has no column this reader may see")
+    if extra_columns: column_list += ", " + ", ".join(extra_columns)    # an export's relations (func_postgres_export_relation_sql): checked SQL, after the row's columns
     where_statement, values = await func_postgres_where_build(cache_postgres_schema=cache_postgres_schema, table=table, filter=filter, prefix="", read_blocked=read_blocked)
     for key in (key for key in keys if key.get("is_rank")):
         is_vector = key["name"] in vector_cols
