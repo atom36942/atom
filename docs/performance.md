@@ -53,7 +53,7 @@ Every table read by owner needs `"index": ["btree(created_by_id,id)"]` (or the o
 | SDKs imported only when configured; async clients only (Celery's send runs in a thread) | `func_client_*` | 251 → 152 MB per worker at startup |
 | `client_http`'s transport (CA bundle, proxy settings) made on its first request | `func_client_http` | About 2 MB less per worker that never calls out |
 | What startup built is frozen (`gc.freeze()`), so full garbage collections skip it | `main.py` lifespan | Full-collection pause 23–29 ms → under 0.5 ms |
-| No asyncpg reset query on release; typed SQL (query runners, PgWeb, exports) is reset in the background before its connection goes back | `func_client_postgres`, `func_postgres_acquire_clean` | One round trip less per request (Azure: 102 → 61 ms) |
+| No asyncpg reset query on release; typed SQL (query runners, exports) is reset in the background before its connection goes back | `func_client_postgres`, `func_postgres_acquire_clean` | One round trip less per request (Azure: 102 → 61 ms) |
 | Connections handed out first come, first served | `func_client_postgres` | p95 46 → 18 ms at 50 users |
 | A transaction only when several statements must succeed together | `func_postgres_transaction_if` | 1 round trip instead of 3–5 per write |
 | Bulk update through `unnest` (one array per column) | `func_postgres_update` | 1,000 rows 24.7 → 11.4 ms |
@@ -65,7 +65,6 @@ Every table read by owner needs `"index": ["btree(created_by_id,id)"]` (or the o
 | Redis pool waits up to 5 s for a connection instead of a 503 | `func_client_redis` | 1,000 users: 28% errors → none |
 | Page files stamped `?v=<fingerprint>` and cached a year | `func_app_page_response` | One request per page load instead of four |
 | Schema sync reads the catalog once, one transaction | `func_postgres_schema_init` | Unchanged start 98 → 14 queries |
-| PgWeb: one round trip per action, `COPY` for CSV, results serialised once | PgWeb | 10,000 rows 7.9 → 6.3 ms |
 | Users-delete worker purges hourly, claims every 5 s | `script/worker_users_delete.py` | One purge an hour instead of 17,000 a day |
 
 Measured and left out: `hiredis` (slower with redis-py's async client), orjson for request bodies (rounds integers above 64 bits), a list comprehension in `func_export_csv_row` (slower), `gc.set_threshold` tuning (young collections cost about 1.5 µs per request), jemalloc in the Docker image (not measurable here; glibc already returns argon2's 64 MiB block at once).

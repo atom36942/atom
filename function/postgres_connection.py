@@ -33,7 +33,7 @@ async def func_postgres_reset_release(*, acquire_context, conn) -> None:
 
 @asynccontextmanager
 async def func_postgres_acquire_clean(*, client_postgres: asyncpg.Pool):
-    """Borrow a pool connection for SQL someone typed (query runners, pgweb): its session (SET, SET ROLE, advisory locks, LISTEN) is reset before it goes back, and a connection that cannot be reset is closed.
+    """Borrow a pool connection for SQL someone typed (query runners, exports): its session (SET, SET ROLE, advisory locks, LISTEN) is reset before it goes back, and a connection that cannot be reset is closed.
     The reset runs in the background once the caller is done, so the response does not wait for its round trip; the pool gets the connection back only when it is clean."""
     acquire_context = client_postgres.acquire()
     conn = await acquire_context.__aenter__()

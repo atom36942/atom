@@ -99,6 +99,7 @@ def func_config_postgres_schema_check(*, app_state: State) -> None:
         if len(holders) > 1: raise Exception(f"log_api is in config_postgres_schema_{holders[0]} and config_postgres_schema_{holders[1]}: keep Atom's log_api in master only and pick its database with config_postgres_db_log_api")
 
 SETTINGS_REMOVED = {
+    "config_is_pgweb_enabled": "was removed in Atom 37.0.0 with PgWeb: use pgquark (https://github.com/atom36942/pgquark), a standalone Postgres client",
     "config_mongodb_url": "was removed in Atom 36.0.0 with MongoDB: keep documents in Postgres jsonb, or open a project client with func_extend_client",
     "config_mongodb_my_create_allowed": "was removed in Atom 36.0.0 with MongoDB (/my/mongodb-object-create is gone)",
     "config_table": "was removed in Atom 9.0.0: set a table's buffer size in control.table.buffer_limit of config_postgres_schema_<name> ({table: rows})",

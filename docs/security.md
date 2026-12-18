@@ -44,7 +44,6 @@ What Atom protects by default, and what a deployment must still do. Each line li
 
 - `/admin/postgres-query-runner-write` ships inactive and is never re-enabled (AGENTS.md); it would run one `INSERT`, `UPDATE` (with `WHERE`) or `DELETE` (with `WHERE`), nothing else.
 - Read runners use read-only transactions, statement timeouts and bounded results; ClickHouse reads run with `readonly=1` and a 30 s limit; MSSQL reads refuse batches and admin commands. Keyword checks are not an authorization boundary: give read connections a database login with read grants only.
-- PgWeb is off unless `config_is_pgweb_enabled`; it answers only a localhost connection with a localhost `Host` header and no proxy headers ([admin.md](admin.md)).
 
 ## Production checklist
 

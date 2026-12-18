@@ -22,6 +22,16 @@ def func_postgres_identifier_check(*, name: Any, is_loose: bool = False) -> Any:
     if not (IDENTIFIER_LOOSE_PATTERN if is_loose else IDENTIFIER_PATTERN).fullmatch(str(name)): raise Exception(f"invalid identifier {name}")
     return name
 
+def func_postgres_ident(*, parts: list) -> str:
+    """Quote PostgreSQL identifiers: any name a table or column can have (capitals, spaces, hyphens, quotes), embedded quotes doubled; empty parts are skipped."""
+    out = []
+    for item in parts:
+        if item in (None, ""): continue
+        item = str(item)
+        if "\x00" in item: raise Exception(f"invalid identifier: {item!r}")
+        out.append('"' + item.replace('"', '""') + '"')
+    return ".".join(out)
+
 POSTGRES_SCALAR_KIND = {
     **dict.fromkeys(("boolean", "bool"), "bool"),
     **dict.fromkeys(("smallint", "integer", "bigint", "int", "int2", "int4", "int8", "smallserial", "serial", "bigserial"), "int"),

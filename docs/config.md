@@ -56,7 +56,6 @@ By `config.py` section. Keys whose name says it all (credentials, URLs, regions,
 | `config_is_fastapi_telemetry` | `False` | FastAPI's OpenTelemetry (exporters from `OTEL_*`); on only with a provider |
 | `config_root_html_path` | `"static/home.html"` | The file served at `/` (the home page lists every page) |
 | `config_is_home_atom_listed` | `True` | `false`: `/static-pages` (the home list) shows only `static_extend/` pages; Atom's still open at `/page/<name>` |
-| `config_is_pgweb_enabled` | `False` | PgWeb at `/page/pgweb` (`POST /pgweb`), only for direct localhost requests ([admin.md](admin.md)) |
 | `config_request_body_max_kb` | `10240` | Largest non-multipart body; bigger is 413 before it is read |
 | `config_request_form_max_kb` | `102400` | Largest multipart upload, all parts (files go to disk past 1 MB); bigger is 413 |
 | `config_page_csp` | `'self'` policy, `frame-ancestors 'none'` | The Content-Security-Policy sent with every page (`/`, `/page/<name>`); a page loading from another origin extends it |
@@ -210,7 +209,7 @@ One entry per route and method, keyed `"METHOD /path"`: `GET`, `POST`, `PUT`, `P
 | `is_connection_param` | bool | `?connection=<name>` picks the database (unknown 404); without it `?connection=` is 400. The route reads `request.state.connection` ([database.md](database.md)) |
 | `is_background` | bool | Lets a caller send `?is_background=true` (202 at once, run in a task); else the flag is 400 |
 | `is_disable_cache` | bool | Lets a caller send `?is_disable_cache=true` to skip `cache`; else the flag is 400 |
-| `is_log_api` | bool | `False` keeps the route out of `log_api` (Atom: pages, health checks, `/pgweb`) |
+| `is_log_api` | bool | `False` keeps the route out of `log_api` (Atom: pages, health checks) |
 | `webhook_verify` | `{"scheme", "secret": "<config_ setting>"}` | Runs only with a valid signature of the raw body; `auth` must be `[]` ([webhook.md](webhook.md)) |
 | `ip_allow` | list of IPs or CIDRs | Other callers 403, before the body is read |
 | `token_verify` | `{"secret", "in": "header"\|"query", "name"}` | The header (default `x-webhook-token`) or query value must equal the secret, else 403 |
@@ -334,7 +333,7 @@ One per database, four parts in this order; every part and key is optional (a ke
 
 A table not listed is closed to that tier and action, admin included: 403 naming the fix (`add "task" to control.tier.my.delete in config_postgres_schema_master`). An `/admin` table route needs both its id in `users.permissions` and the table in `tier.admin.<action>`. `["*"]`, alone, only in the `tier.admin` lists. Each route checks the `control` of the database it runs on (`?connection=`), with no fallback to master. A `relation=` read needs the tier's read on every joined table. `users` is in no write list: its rows change only through the user routes (`/admin/postgres-import` still imports it under `["*"]`, hashing passwords).
 
-Bound by `control` and the column keys: the `/public`, `/private`, `/my`, `/admin` `object-*` and `table-column-*` routes, `relation=` joins and `/admin/postgres-import`. Not bound: the query runners and query AI, PgWeb, the `/admin/postgres-*-read` info routes, user and `/auth` routes, message routes, ClickHouse and SQL Server routes, and project routes (unless they call `func_object_access`).
+Bound by `control` and the column keys: the `/public`, `/private`, `/my`, `/admin` `object-*` and `table-column-*` routes, `relation=` joins and `/admin/postgres-import`. Not bound: the query runners and query AI, the `/admin/postgres-*-read` info routes, user and `/auth` routes, message routes, ClickHouse and SQL Server routes, and project routes (unless they call `func_object_access`).
 
 Startup refuses: an unknown part or key; `*` outside `tier.admin` or with other names; a `table` or `row` key naming a table not in `table`; `users` in a write list; `row.update_disabled` on `users`, `otp`, `script_run` or `queue_job`; an update list on a table in `row.update_disabled` or a delete list on one in `row.delete_disabled`; a `tier.my` list on a table without `created_by_id` (or, for read, update and delete, a column with that `ownership`); `table.retention_day` on `users`, `config`, a table in `row.delete_disabled` or `row.delete_max`, a protected table, or one without `created_at`; and, once the tables are read, a tier list naming a table missing from that database. A project keeps Atom's tables in the `my`, `public` and `private` lists; the `admin` lists are its to narrow.
 

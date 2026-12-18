@@ -26,7 +26,7 @@ Separate projects do not share one Atom app: each is its own app with its own `m
 
 ### Read replicas and other databases: closed until their schema opens them
 
-Every table route (object and table-column routes of all tiers, CSV import) checks the `control` of the database it runs on, with no fallback to master. A database with a URL but no `config_postgres_schema_<name>` is closed to every table route, admin included: 403 `database replica1 has no config_postgres_schema_replica1: add one whose control lists the tables to open`. The query runners, PgWeb and `/admin/postgres-schema-read` still work on it (by permission id). Startup never changes a database without a schema.
+Every table route (object and table-column routes of all tiers, CSV import) checks the `control` of the database it runs on, with no fallback to master. A database with a URL but no `config_postgres_schema_<name>` is closed to every table route, admin included: 403 `database replica1 has no config_postgres_schema_replica1: add one whose control lists the tables to open`. The query runners and `/admin/postgres-schema-read` still work on it (by permission id). Startup never changes a database without a schema.
 
 A replica, or a database made outside Atom, gets a schema with `control` only (Atom connects and gates, never alters it); startup checks every listed table exists there and stops naming a missing one:
 ```python
@@ -36,7 +36,7 @@ config_postgres_schema_replica1 = {"control": {"tier": {"public": {"read": ["pro
 
 | Schema | What it opens |
 |---|---|
-| none | Nothing to the table routes (403); query runners, PgWeb and project code only |
+| none | Nothing to the table routes (403); query runners and project code only |
 | `{}` | Nothing |
 | `control` only | The tables its lists name. They have no column rules (`read_blocked`, `write_blocked`, `ownership`): every column is visible to the tiers they are opened to, so open only tables safe to show whole |
 | `table` + `control` (+ `sql`) | Atom creates and migrates the tables of `table` |
@@ -114,7 +114,7 @@ The users-delete worker and `script.postgres_backup` always use master.
 
 ## Query runners and query AI
 
-`POST /admin/postgres-query-runner-read` runs one read in a read-only transaction (30 s timeout, `config_query_runner_rows_max` rows); `-read-export` streams it as CSV. `POST /admin/postgres-query-runner-write` (id 86) runs one `INSERT`, `UPDATE` or `DELETE`; it ships with `is_active: False` and stays off (never re-enabled: AGENTS.md): write through PgWeb on localhost, psql or a script instead. Both take `?connection=<name>`.
+`POST /admin/postgres-query-runner-read` runs one read in a read-only transaction (30 s timeout, `config_query_runner_rows_max` rows); `-read-export` streams it as CSV. `POST /admin/postgres-query-runner-write` (id 86) runs one `INSERT`, `UPDATE` or `DELETE`; it ships with `is_active: False` and stays off (never re-enabled: AGENTS.md): write through psql or a script instead. Both take `?connection=<name>`.
 ```bash
 curl -X POST "http://localhost:8000/admin/postgres-query-runner-read?connection=replica1" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"sql": "SELECT count(*) FROM users"}'
 ```

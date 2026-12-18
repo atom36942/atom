@@ -76,7 +76,7 @@ Search `function/` for a `func_*` before writing a helper, client or pool.
 - `config.py` sections: one `# <topic>` per feature or system; 4 or more related keys may get their own section.
 - On/off settings are `config_is_<what>` (a project's `config_is_<feature>_<what>`), default in code, set with true or false (any other value stops startup).
 - Atom's settings are flat, one value each, named `config_<area>_<what>[_<name>]`; the only dicts are `config_options`, `config_users_role_label`, `config_postgres_schema_<name>` and `config_api`. A project's own follow the same rule.
-- `.env`: secrets, URLs, machine flags. A value that is neither secret nor per machine goes in `config_extend.py` (in Git, the same everywhere). Developer machines: `config_is_prod=false`; `config_is_pgweb_enabled=true` only there.
+- `.env`: secrets, URLs, machine flags. A value that is neither secret nor per machine goes in `config_extend.py` (in Git, the same everywhere). Developer machines: `config_is_prod=false`.
 - `config_extend.py` sections, in order: `# base` (only `from config import config_x as base_config_x`), `# atom` (every value of a setting Atom's `config.py` defines), `# extend` (settings only this project has). No other sections or comments; each `config_*` defined once. Project limits and constants are not config: function defaults or `files_extend/`.
 - Extend, never replace: `config_x = {**base_config_x, "key": value}`, spread at the top level only; to change one of Atom's keys write its whole value. Startup stops when `config_extend.py` drops Atom's routes, schema entries or role codes ([extend.md](extend.md#extend-atoms-dictionaries)).
 - New tables: [config.md](config.md#parts); owner columns get `"index": ["btree(created_by_id,id)"]`.

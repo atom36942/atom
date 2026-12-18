@@ -137,9 +137,6 @@ class PageThemeTests(unittest.TestCase):
         home = (ROOT / "static" / "home.html").read_text()
         self.assertIn("<!-- ==== atom page: theme ==== -->", home)
         self.assertIn(':root[data-theme="light"]', home)
-        pgweb = (ROOT / "static" / "pgweb.html").read_text()
-        self.assertIn('<html lang="en" data-theme="light">', pgweb)    # pgweb opens light; its toggle saves dark under pgweb.theme
-        self.assertIn("setPreference('theme', next)", pgweb)
 
     def test_dialog_header_and_actions_stand_apart_from_the_body(self):
         self.assertRegex(LOOK, r"\.dlg-head\{[^}]*background:var\(--dlg-head-bg\)")    # a filled header: a raised dark surface on dark, the brand blue on light

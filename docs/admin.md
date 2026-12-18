@@ -11,21 +11,10 @@ Pages live in `static/` (Atom's) and `static_extend/` (the project's): a top-lev
 | Home (`/`) | Every page, from `GET /static-pages` (`{name, url, folder, path}` each); `config_is_home_atom_listed = False` lists only the project's | none |
 | Atom (`/page/atom`) | A one-screen page about Atom, its chapters and story; no server calls | none |
 | API (`/page/api`) | Every route from `/openapi.json`, a request runner (HTTP and WebSocket), cURL import and export, tree, raw and table views of a response | optional: any `/auth/login-*` run in the page logs it in |
-| PgWeb (`/page/pgweb`) | A Postgres browser for a developer machine: tables, views, rows (cursor paging, filters, edit, add, delete by primary key), SQL runner with history, streamed downloads (CSV, SQL COPY, SQL INSERTs, JSON Lines, optional gzip), Database info and Database health (the database in the URL), Database server (the server it is on: key metrics, the login's permissions, settings, every database, queries, roles) | its own connection URL, [guards below](#pgweb) |
 | Monitor (`/page/monitor`) | The app and its database, one tab per topic, from `GET /admin/monitor` | role 1 |
 | Message (`/page/message`) | Direct messages between users ([messaging.md](messaging.md)) | token |
 
 Pages that log in share the header's Sync and My profile (account and profile fields of `users`, each section edited on its own) and keep one localStorage key per page.
-
-### PgWeb
-
-PgWeb can run any SQL on any database it connects to, so `/pgweb` is off unless `config_is_pgweb_enabled = True`, for a developer machine only. Even then a request is accepted only when:
-- it comes from this machine (`127.0.0.1`/`::1`) with no proxy or tunnel headers (`X-Forwarded-For`, ...);
-- its `Host` is `localhost`, `127.0.0.1` or `[::1]` (any port), against DNS rebinding: open it as `http://localhost:<port>/page/pgweb`;
-- its `Origin`, if any, is Atom's own address;
-- it is `Content-Type: application/json` (no cross-site send without a CORS preflight).
-
-Read-only mode runs on a pool whose transactions are all read-only, and refuses a script that holds transaction control anywhere (`BEGIN`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`, `RELEASE`, `PREPARE TRANSACTION`, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `DO`, `CALL`, or any mention of `transaction_read_only`), comments and string literals aside. A write without `WHERE` asks for confirmation. Edits and deletes find the row by its single-column primary key and are refused when the row changed since it was shown; `users.password` is saved as an argon2 hash. Integers beyond ±(2^53−1) are sent as strings. Results show at most 10,000 rows or 16 MB; Download streams every row. Saved connections keep the password only while "Remember password" is ticked. PgWeb requests are not written to `log_api`.
 
 ### Monitor
 

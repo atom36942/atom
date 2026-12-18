@@ -59,7 +59,7 @@ Response: `{"obj_list": [...], "after": ...}`. Blocked columns cannot be selecte
 
 ### Paging
 
-Every list in Atom pages after a cursor by default and can jump to a page number near the start; never with a total count. The same holds for `object-read`, `/private/user-read`, `table-column-groupby`, `table-column-distinct`, `/my/message-inbox-read`, `/my/message-thread-read`, PgWeb's rows and every project list route.
+Every list in Atom pages after a cursor by default and can jump to a page number near the start; never with a total count. The same holds for `object-read`, `/private/user-read`, `table-column-groupby`, `table-column-distinct`, `/my/message-inbox-read`, `/my/message-thread-read` and every project list route.
 
 | | |
 |---|---|

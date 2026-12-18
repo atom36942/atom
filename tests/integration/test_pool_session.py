@@ -1,4 +1,4 @@
-"""Pools skip asyncpg's reset query on release (one round trip less per request); SQL someone typed (query runners, pgweb) still leaves nothing behind for the next request on that connection."""
+"""Pools skip asyncpg's reset query on release (one round trip less per request); SQL someone typed (query runners) still leaves nothing behind for the next request on that connection."""
 import asyncio
 import unittest
 from unittest.mock import patch
@@ -6,7 +6,6 @@ from unittest.mock import patch
 import asyncpg.connection
 
 from function import func_client_postgres
-from function import func_pgweb_query
 from function import func_postgres_query_runner_read
 from function import func_postgres_query_runner_write
 from tests.integration.support import create_database
@@ -41,10 +40,10 @@ class PoolSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_typed_sql_leaves_no_session_state_behind(self):
         clean = await self.session()
         with self.assertRaisesRegex(Exception, "SET is not allowed"): await func_postgres_query_runner_write(client_postgres=self.pool, sql="SET search_path TO pg_catalog")    # the write runner takes INSERT, UPDATE, DELETE only
-        await func_pgweb_query(pool=self.pool, sql="SET search_path TO pg_catalog", is_confirmed=True)
+        await func_postgres_query_runner_read(client_postgres=self.pool, config_query_runner_rows_max=10, sql="SELECT set_config('search_path', 'pg_catalog', false)")
         await func_postgres_query_runner_read(client_postgres=self.pool, config_query_runner_rows_max=10, sql="SELECT pg_advisory_lock(42)")
         await func_postgres_query_runner_read(client_postgres=self.pool, config_query_runner_rows_max=10, sql="SELECT set_config('application_name', 'leaked', false)")
-        await func_pgweb_query(pool=self.pool, sql="SET statement_timeout = '1ms'", is_confirmed=True)
+        await func_postgres_query_runner_read(client_postgres=self.pool, config_query_runner_rows_max=10, sql="SELECT set_config('statement_timeout', '7s', false)")
         after = await self.session()
         self.assertEqual(after["pid"], clean["pid"], "the same connection was reused")
         self.assertEqual({k: after[k] for k in after if k != "pid"}, {k: clean[k] for k in clean if k != "pid"})

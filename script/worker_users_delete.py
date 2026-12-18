@@ -19,7 +19,7 @@ from function import func_client_aws_close
 from function import func_client_aws
 from function import func_blob_objects_delete
 from function import func_blob_url_parse
-from function import func_pgweb_ident
+from function import func_postgres_ident
 from function import func_postgres_schema_tables_read
 from function import func_postgres_row_count
 
@@ -76,11 +76,11 @@ async def task_fail(*, conn: asyncpg.Connection, task_id: int, retry_count: int,
         await conn.execute("UPDATE log_users_delete SET worker_status = 3, worker_retry_count = worker_retry_count + 1, worker_next_retry_at = NOW() + ($2 * INTERVAL '1 second'), worker_last_error = $3 WHERE id = $1", task_id, retry_delay_sec(retry_count=retry_count), str(error)[:5000])
 
 async def deleted_at_set(*, conn: asyncpg.Connection, table: str, ownership_columns: list, has_is_protected: bool, user_id: int, value_sql: str, require_null: bool) -> int:
-    table_sql = func_pgweb_ident(parts=[table])
-    owner_where = " OR ".join(f"{func_pgweb_ident(parts=[col])} = $1" for col in ownership_columns)
+    table_sql = func_postgres_ident(parts=[table])
+    owner_where = " OR ".join(f"{func_postgres_ident(parts=[col])} = $1" for col in ownership_columns)
     protected_where = ' AND ("is_protected" IS NULL OR "is_protected" IS FALSE)' if has_is_protected else ""
     null_where = ' AND "deleted_at" IS NULL' if require_null else ' AND "deleted_at" IS NOT NULL'
-    result = await conn.execute(f'UPDATE {table_sql} SET "deleted_at" = {value_sql} WHERE ({owner_where}) {null_where} {protected_where}', user_id)  # noqa: S608 - identifiers quoted by func_pgweb_ident, value is NOW() or NULL
+    result = await conn.execute(f'UPDATE {table_sql} SET "deleted_at" = {value_sql} WHERE ({owner_where}) {null_where} {protected_where}', user_id)  # noqa: S608 - identifiers quoted by func_postgres_ident, value is NOW() or NULL
     return func_postgres_row_count(status=result)
 
 async def task_process(*, conn: asyncpg.Connection, task: asyncpg.Record, owned_tables: list) -> None:
@@ -91,9 +91,9 @@ async def task_process(*, conn: asyncpg.Connection, task: asyncpg.Record, owned_
         await deleted_at_set(conn=conn, table=table, ownership_columns=ownership_columns, has_is_protected=has_is_protected, user_id=task["user_id"], value_sql=value_sql, require_null=require_null)
 
 async def retained_row_purge(*, conn: asyncpg.Connection, table: str, has_is_protected: bool, retention_day: int) -> int:
-    table_sql = func_pgweb_ident(parts=[table])
+    table_sql = func_postgres_ident(parts=[table])
     protected_where = ' AND ("is_protected" IS NULL OR "is_protected" IS FALSE)' if has_is_protected else ""
-    result = await conn.execute(f'DELETE FROM {table_sql} WHERE ctid IN (SELECT ctid FROM {table_sql} WHERE "deleted_at" < NOW() - ($1 * INTERVAL \'1 day\') {protected_where} LIMIT 5000)', retention_day)  # noqa: S608 - identifiers quoted by func_pgweb_ident
+    result = await conn.execute(f'DELETE FROM {table_sql} WHERE ctid IN (SELECT ctid FROM {table_sql} WHERE "deleted_at" < NOW() - ($1 * INTERVAL \'1 day\') {protected_where} LIMIT 5000)', retention_day)  # noqa: S608 - identifiers quoted by func_postgres_ident
     return func_postgres_row_count(status=result)
 
 async def retained_owned_row_purge(*, conn: asyncpg.Connection, owned_tables: list, retention_day: int) -> int:

@@ -4,6 +4,14 @@ Every Atom release with notes, newest first. Versions follow [semver](https://se
 
 Pin or roll back a project to a version: `python3 sync.py --ref v15.6.1` ([docs/sync.md](docs/sync.md)).
 
+## [37.0.0] - 2026-12-18
+
+**Upgrade (projects must change):** only a project that set `config_is_pgweb_enabled`, linked to `/page/pgweb` or `POST /pgweb` (both now 404), or called a `func_pgweb_*` function.
+- **PgWeb is removed**: the page `/page/pgweb`, `POST /pgweb` (id 9), `config_is_pgweb_enabled`, `client_postgres_pgweb` and every `func_pgweb_*` function. It moved to [pgquark](https://github.com/atom36942/pgquark), a standalone Postgres client that runs on the developer's machine; use it instead.
+- Drop `config_is_pgweb_enabled` from `config_extend.py` and `.env`: startup names it if it is still set.
+- `func_pgweb_ident` → `func_postgres_ident` (same arguments); the users-delete worker uses it.
+- Route id 9 stays free; it was never a permission id, so `users.permissions` needs no change.
+
 ## [36.1.0] - 2026-12-16
 
 **Features:**

@@ -8,7 +8,6 @@ config_is_uvicorn_access_log = False
 config_is_fastapi_telemetry = False
 config_root_html_path = "static/home.html"
 config_is_home_atom_listed = True
-config_is_pgweb_enabled = False
 config_request_body_max_kb = 10240
 config_request_form_max_kb = 102400
 config_page_csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
@@ -510,7 +509,6 @@ config_api = {
 "GET /static": {"id": 6, "auth": []},
 "GET /static-pages": {"id": 7, "auth": [], "is_log_api": False},
 "GET /page/{name}": {"id": 8, "auth": [], "is_log_api": False},
-"POST /pgweb": {"id": 9, "auth": [], "is_log_api": False},
 # auth
 "POST /auth/login-password": {"id": 10, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 10, "window_sec": 60}},
 "POST /auth/signup-username-password": {"id": 11, "auth": [], "rate_limit": {"mode": "inmemory", "limit": 5, "window_sec": 60}},

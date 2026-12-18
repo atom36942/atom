@@ -117,7 +117,7 @@ def middleware(asgi_app):
         receive = app_state.func_middleware_body_limit(scope=scope, receive=receive, config_request_body_max_kb=app_state.config_request_body_max_kb, config_request_form_max_kb=app_state.config_request_form_max_kb)
         path = app_state.func_middleware_route_path(scope=scope)    # without root_path: the lookup must match the route that runs, or a missed entry would skip auth
         api_route, api_cfg = app_state.func_middleware_api_config(path=path, method=scope["method"], cache_config_api_path=app_state.cache_config_api_path, cache_config_api_template=app_state.cache_config_api_template)    # api_route: the config_api key, "GET /info"
-        # api log: config_api routes only, by id (is_log_api: False skips one, e.g. /pgweb); config_is_log_api_detail adds the query string, headers and text bodies
+        # api log: config_api routes only, by id (is_log_api: False skips one, e.g. /health); config_is_log_api_detail adds the query string, headers and text bodies
         is_log_api = bool(api_cfg) and api_cfg.get("is_log_api", True)
         receive, detail = app_state.func_middleware_log_detail_start(scope=scope, receive=receive, config_log_api_detail_max_kb=app_state.config_log_api_detail_max_kb, config_is_log_api_detail_mask=app_state.config_is_log_api_detail_mask) if is_log_api and app_state.config_is_log_api_detail else (receive, None)
         request = Request(scope, receive)

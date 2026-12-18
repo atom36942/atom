@@ -65,7 +65,7 @@ def func_export_csv_labeled(*, row: Any, labeled: list) -> list:
     return values
 
 async def func_export_stream_started(*, chunks: AsyncIterator) -> AsyncIterator:
-    """Run a download (CSV export, PgWeb stream) up to its first chunk before the response starts, so a bad query or a missing connection is a normal API error, not a broken download."""
+    """Run a download (a CSV export) up to its first chunk before the response starts, so a bad query or a missing connection is a normal API error, not a broken download."""
     first = await chunks.__anext__()
     async def stream():
         try:

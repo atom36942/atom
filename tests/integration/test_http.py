@@ -301,11 +301,11 @@ class HttpIntegrationTests(AppTestCase):
         return self.logged_count(path)
 
     def test_route_with_is_log_api_false_is_not_logged(self):
-        self.client.post("/pgweb", json={"action": "schema"})    # config_api /pgweb: is_log_api False (pgweb itself is off here, so it answers 404)
+        self.client.get("/static-pages")    # config_api /static-pages: is_log_api False
         self.client.get("/health")    # is_log_api False too
         self.client.get("/info")    # logged as usual; once it is in log_api, the rows above would be too if they were written
         self.assertTrue(self.wait_logged("/info"))
-        self.assertEqual((self.logged_count("/pgweb"), self.logged_count("/health")), (0, 0))
+        self.assertEqual((self.logged_count("/static-pages"), self.logged_count("/health")), (0, 0))
 
     def test_config_is_log_api_detail_stores_text_bodies_and_headers_with_secrets_masked(self):
         from fastapi import Request

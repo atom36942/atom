@@ -10,7 +10,6 @@ import json
 import time
 import warnings
 from contextlib import redirect_stdout
-from urllib.parse import urlsplit
 
 from fastapi.routing import APIRoute
 
@@ -485,27 +484,6 @@ class HttpRouteTests(AppTestCase):
             self.assertEqual(received, sent)
             self.assertEqual(fetch(self.url, "SELECT created_by_id, received_by_id FROM message WHERE id = $1", sent["message"]["id"]), [{"created_by_id": self.alice_id, "received_by_id": self.bob_id}])
         finally: self.app.state.config_api["WS /my/message-socket"]["is_active"] = False
-
-    def test_pgweb_connects_runs_streams_a_dump_and_disconnects_through_its_route(self):
-        self.app.state.config_is_pgweb_enabled = True    # off by default; the test client's Host (testserver) counts as this machine
-        def pgweb(status=200, **body):
-            response = self.client.post("/pgweb", json=body)
-            self.assertEqual(response.status_code, status, response.text)
-            return response
-        try:
-            self.assertEqual(pgweb(400, action="query", sql="SELECT 1").json()["message"], "not_connected")
-            connected = pgweb(action="connect", dsn=self.url).json()["message"]
-            self.assertIn(urlsplit(connected["connection_url"]).password, (None, "***"))    # the password never comes back: masked, or absent when the URL has none (it may equal the user name, as in CI)
-            self.assertEqual(pgweb(action="query", sql="SELECT 2 AS two", is_read_only=True).json()["message"]["rows"], [[2]])
-            self.assertIn("invalid action", pgweb(400, action="nope").json()["message"])
-            dump = pgweb(action="stream", sql="SELECT id, username FROM users WHERE id = 1", file_format="insert", table_name="users_copy")
-            self.assertIn("attachment", dump.headers["content-disposition"])
-            self.assertRegex(dump.text, r'INSERT INTO "?users_copy"?')
-            self.assertEqual(pgweb(action="disconnect").json()["message"], {})
-            self.assertEqual(pgweb(400, action="query", sql="SELECT 1").json()["message"], "not_connected")
-        finally:
-            self.client.post("/pgweb", json={"action": "disconnect"})
-            self.app.state.config_is_pgweb_enabled = False
 
     def test_blob_delete_all_with_nothing_stored_and_public_uploads_shipped_off(self):
         self.assertEqual(self.message(self.client.delete("/my/blob-delete-all", headers=self.auth(self.bob))), {"deleted_count": 0, "has_more": False})

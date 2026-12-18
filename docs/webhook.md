@@ -52,7 +52,7 @@ When something happens, Atom POSTs a signed call to another system's URL, so it 
 | Remove | `DELETE /admin/object-delete?table=webhook&ids=3` |
 | Rotate the secret | Create a new webhook for the same URL, give the receiver the new secret, delete the old one |
 | See failed deliveries | `/admin/postgres-query-runner-read`: `SELECT * FROM queue_job WHERE task = 'webhook_deliver' AND status = 2` |
-| Resend failed ones | In PgWeb (localhost) or psql: `UPDATE queue_job SET status = 1, attempt = 0, run_at = now() WHERE task = 'webhook_deliver' AND status = 2` |
+| Resend failed ones | In psql: `UPDATE queue_job SET status = 1, attempt = 0, run_at = now() WHERE task = 'webhook_deliver' AND status = 2` |
 
 ### The receiver
 

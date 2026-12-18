@@ -124,7 +124,7 @@ Optional features are built only when an app needs them. Read the doc before wor
 | Send or receive webhooks | [webhook.md](docs/webhook.md) |
 | In-app messages, email, SMS | [messaging.md](docs/messaging.md) |
 | Cache, rate limits and shared state in Redis | [redis.md](docs/redis.md) |
-| Use the built-in pages (Monitor, PgWeb, API) and admin APIs | [admin.md](docs/admin.md) |
+| Use the built-in pages (Monitor, API) and admin APIs | [admin.md](docs/admin.md) |
 | Find or fix a slow route | [performance.md](docs/performance.md) |
 | Compare measured throughput | [benchmark.md](docs/benchmark.md) |
 | Check what is protected and how; harden production | [security.md](docs/security.md) |

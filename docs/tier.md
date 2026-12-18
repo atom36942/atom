@@ -6,7 +6,7 @@ One router file per step, always in this order (`router/`, `router_order` in `ma
 
 | Group | Needs | What it is for |
 |---|---|---|
-| `index` (`/`, `/health`, `/health-ready`, `/info`, `/openapi.json`, `/static-pages`, `/page/{name}`, `/static`, `/pgweb`) | Nothing | Pages, static files, server info, the API spec, health. `/health` answers without touching anything (liveness); `/health-ready` asks every configured database and Redis (2 s each, cached 5 s) and is 503 naming the ones that did not answer (readiness) |
+| `index` (`/`, `/health`, `/health-ready`, `/info`, `/openapi.json`, `/static-pages`, `/page/{name}`, `/static`) | Nothing | Pages, static files, server info, the API spec, health. `/health` answers without touching anything (liveness); `/health-ready` asks every configured database and Redis (2 s each, cached 5 s) and is 503 naming the ones that did not answer (readiness) |
 | `/auth/*` | Nothing (rate limited) | Signup and every login method ([auth.md](auth.md)) |
 | `/my/*` | Token | The user's own things: profile, own rows, messages, files, account |
 | `/public/*` | Nothing | Anyone: public tables, OTP, small tools (`/public/number-convert` turns short text into an int and back, `?datatype=smallint\|int\|bigint&mode=encode\|decode&x=`; `/public/password-hash` returns the argon2 hash of a body `password`, 5 a minute) |
